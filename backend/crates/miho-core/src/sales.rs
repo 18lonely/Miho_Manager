@@ -1,0 +1,113 @@
+//! Quy tắc đơn bán không phụ thuộc CSDL: chiết khấu theo % / số tiền, quy tắc duyệt 1 cấp (§5.1.4).
+
+use rust_decimal::Decimal;
+
+use crate::pricing::round_dong;
+
+/// Tiền chiết khấu: `PERCENT` → % × cơ sở (làm tròn đến đồng), ngược lại `value` là số tiền.
+pub fn discount_amount(kind: Option<&str>, value: Decimal, base: Decimal) -> Decimal {
+    match kind {
+        Some("PERCENT") => round_dong(base * value / Decimal::ONE_HUNDRED),
+        _ => value,
+    }
+}
+
+/// Ngưỡng duyệt (`system_settings.sales_approval`); `None` = quy tắc chưa áp dụng.
+#[derive(Debug, Clone, Default)]
+pub struct ApprovalConfig {
+    pub max_discount_percent: Option<Decimal>,
+    pub order_amount_threshold: Option<Decimal>,
+    pub check_credit_limit: bool,
+    pub check_below_cost: bool,
+}
+
+/// Số liệu của đơn để xét duyệt.
+#[derive(Debug, Clone, Default)]
+pub struct ApprovalFacts {
+    /// % chiết khấu lớn nhất trong các dòng và chiết khấu toàn đơn.
+    pub max_discount_percent: Decimal,
+    pub total: Decimal,
+    /// (hạn mức nợ, dư nợ hiện tại) của khách khi đơn ghi nợ khách; `None` khi khách không đặt hạn mức.
+    pub credit: Option<(Decimal, Decimal)>,
+    /// SKU có giá bán sau chiết khấu thấp hơn giá vốn.
+    pub below_cost_skus: Vec<String>,
+}
+
+/// % chiết khấu trên cơ sở (0 khi cơ sở bằng 0).
+pub fn discount_percent(discount: Decimal, base: Decimal) -> Decimal {
+    if base.is_zero() { Decimal::ZERO } else { (discount * Decimal::ONE_HUNDRED / base).round_dp(2) }
+}
+
+/// Các quy tắc bị vi phạm: (mã quy tắc như `approval_rules.rule_type`, diễn giải). Rỗng = không cần duyệt.
+pub fn approval_reasons(cfg: &ApprovalConfig, f: &ApprovalFacts) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if let Some(max) = cfg.max_discount_percent {
+        if f.max_discount_percent > max {
+            out.push(("DISCOUNT_PERCENT", format!("Chiết khấu {}% vượt ngưỡng {}%", f.max_discount_percent.normalize(), max.normalize())));
+        }
+    }
+    if cfg.check_credit_limit {
+        if let Some((limit, outstanding)) = f.credit {
+            if outstanding + f.total > limit {
+                out.push(("CREDIT_LIMIT", format!(
+                    "Dư nợ {} + đơn {} vượt hạn mức nợ {}",
+                    outstanding.normalize(), f.total.normalize(), limit.normalize()
+                )));
+            }
+        }
+    }
+    if cfg.check_below_cost && !f.below_cost_skus.is_empty() {
+        out.push(("BELOW_COST", format!("Giá bán dưới giá vốn: {}", f.below_cost_skus.join(", "))));
+    }
+    if let Some(t) = cfg.order_amount_threshold {
+        if f.total > t {
+            out.push(("ORDER_AMOUNT", format!("Tổng đơn {} vượt ngưỡng {}", f.total.normalize(), t.normalize())));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(v: i64) -> Decimal {
+        Decimal::from(v)
+    }
+
+    #[test]
+    fn discount_by_kind() {
+        assert_eq!(discount_amount(Some("PERCENT"), d(10), d(123_455)), d(12_346)); // 12.345,5 → 12.346
+        assert_eq!(discount_amount(Some("AMOUNT"), d(5_000), d(100_000)), d(5_000));
+        assert_eq!(discount_amount(None, d(0), d(100_000)), d(0));
+        assert_eq!(discount_percent(d(15_000), d(100_000)), d(15));
+        assert_eq!(discount_percent(d(1), d(0)), d(0));
+    }
+
+    #[test]
+    fn rules_not_configured_never_trigger() {
+        let facts = ApprovalFacts { max_discount_percent: d(90), total: d(1_000_000_000), ..Default::default() };
+        assert!(approval_reasons(&ApprovalConfig::default(), &facts).is_empty());
+    }
+
+    #[test]
+    fn each_rule_triggers() {
+        let cfg = ApprovalConfig {
+            max_discount_percent: Some(d(10)),
+            order_amount_threshold: Some(d(50_000_000)),
+            check_credit_limit: true,
+            check_below_cost: true,
+        };
+        let ok = ApprovalFacts { max_discount_percent: d(10), total: d(50_000_000), credit: Some((d(60_000_000), d(10_000_000))), below_cost_skus: vec![] };
+        assert!(approval_reasons(&cfg, &ok).is_empty());
+
+        let bad = ApprovalFacts {
+            max_discount_percent: Decimal::new(1001, 2),
+            total: d(50_000_001),
+            credit: Some((d(60_000_000), d(10_000_000))),
+            below_cost_skus: vec!["SP1".into()],
+        };
+        let codes: Vec<_> = approval_reasons(&cfg, &bad).into_iter().map(|(c, _)| c).collect();
+        assert_eq!(codes, vec!["DISCOUNT_PERCENT", "CREDIT_LIMIT", "BELOW_COST", "ORDER_AMOUNT"]);
+    }
+}

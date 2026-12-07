@@ -105,7 +105,7 @@ export function DocTypeLabel({ doc_type, source_type, reversal_of_code }: {
 }
 
 /** Lô còn hàng trong kho, sắp theo hạn dùng gần nhất (FEFO); tự chọn lô chưa hết hạn đầu tiên. */
-function LotSelect({ variantId, warehouseId, stockStatus, value, onChange, fallback }: {
+export function LotSelect({ variantId, warehouseId, stockStatus, value, onChange, fallback }: {
   variantId?: number;
   warehouseId?: number;
   stockStatus?: string;
@@ -139,7 +139,7 @@ function LotSelect({ variantId, warehouseId, stockStatus, value, onChange, fallb
 }
 
 /** Serial đang có trong kho để chọn khi xuất. */
-function SerialPick({ variantId, warehouseId, lotId, value, onChange }: {
+export function SerialPick({ variantId, warehouseId, lotId, value, onChange }: {
   variantId?: number;
   warehouseId?: number;
   lotId?: number;

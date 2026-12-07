@@ -18,6 +18,7 @@ import PartnersPage from '@/pages/partners/PartnersPage';
 import ProductsPage from '@/pages/products/ProductsPage';
 import PurchaseOrdersPage from '@/pages/purchase/PurchaseOrdersPage';
 import PriceListsPage from '@/pages/sales/PriceListsPage';
+import SalesOrdersPage from '@/pages/sales/SalesOrdersPage';
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
 const CATALOG_ROUTES: Record<string, string> = {
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/inventory/issues" element={<StockDocumentsPage key="issue" kind="issue" />} />
         <Route path="/products/list" element={<ProductsPage />} />
         <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
+        <Route path="/sales/orders" element={<SalesOrdersPage />} />
         <Route path="/sales/price-lists" element={<PriceListsPage />} />
         <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
         <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />

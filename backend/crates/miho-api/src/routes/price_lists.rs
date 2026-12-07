@@ -14,7 +14,7 @@ use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{MySql, QueryBuilder};
+use sqlx::{MySql, MySqlPool, QueryBuilder};
 
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
@@ -279,6 +279,19 @@ async fn resolve(State(state): State<AppState>, user: AuthUser, Query(q): Query<
         return Err(AppError::Forbidden.into());
     }
     let date = q.date.unwrap_or_else(|| Utc::now().with_timezone(&vn_offset()).date_naive());
+    let (price, source, list_id) = resolve_price(&state.db, q.partner_id, q.variant_id, q.unit_id, date).await?;
+    Ok(Json(json!({ "price": price, "source": source, "price_list_id": list_id })))
+}
+
+/// Giá bán chưa VAT của SKU × ĐVT cho khách hàng vào ngày `date`: (giá, mã nguồn giá, bảng giá dùng).
+pub async fn resolve_price(
+    db: &MySqlPool,
+    partner_id: Option<u64>,
+    variant_id: u64,
+    unit_id: u64,
+    date: NaiveDate,
+) -> ApiResult<(Decimal, &'static str, Option<u64>)> {
+    let q = ResolveQ { partner_id, variant_id, unit_id, date: Some(date) };
     let (unit_list, factor, variant_list): (Option<Decimal>, Decimal, Decimal) = sqlx::query_as(
         "SELECT pu.list_price, pu.factor, v.list_price
            FROM product_variants v JOIN product_units pu ON pu.product_id = v.product_id AND pu.unit_id = ?
@@ -286,14 +299,14 @@ async fn resolve(State(state): State<AppState>, user: AuthUser, Query(q): Query<
     )
     .bind(q.unit_id)
     .bind(q.variant_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(db)
     .await?
     .ok_or_else(|| AppError::NotFound("SKU không có ĐVT này".into()))?;
 
     let partner: Option<(Option<u64>, Option<u64>)> = match q.partner_id {
         Some(p) => sqlx::query_as("SELECT price_list_id, customer_type_id FROM partners WHERE id = ?")
             .bind(p)
-            .fetch_optional(&state.db)
+            .fetch_optional(db)
             .await?,
         None => None,
     };
@@ -309,7 +322,7 @@ async fn resolve(State(state): State<AppState>, user: AuthUser, Query(q): Query<
         .bind(date)
         .bind(q.variant_id)
         .bind(q.unit_id)
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
     }
     let mut type_price: Option<(Decimal, u64)> = None;
@@ -323,14 +336,10 @@ async fn resolve(State(state): State<AppState>, user: AuthUser, Query(q): Query<
         .bind(date)
         .bind(q.variant_id)
         .bind(q.unit_id)
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
     }
     let (price, source) =
         pick_price(customer_price.map(|x| x.0), type_price.map(|x| x.0), unit_list, variant_list, factor);
-    Ok(Json(json!({
-        "price": price,
-        "source": source.code(),
-        "price_list_id": customer_price.or(type_price).map(|x| x.1),
-    })))
+    Ok((price, source.code(), customer_price.or(type_price).map(|x| x.1)))
 }

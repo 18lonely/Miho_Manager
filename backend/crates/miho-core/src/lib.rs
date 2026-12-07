@@ -9,6 +9,7 @@ pub mod permissions;
 pub mod pricing;
 pub mod product;
 pub mod purchase;
+pub mod sales;
 pub mod security;
 pub mod sequence;
 pub mod stock;

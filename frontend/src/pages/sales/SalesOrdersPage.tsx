@@ -1,0 +1,883 @@
+import { useState } from 'react';
+import {
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Row,
+  Select, Space, Table, Tabs, Tag, Typography,
+} from 'antd';
+import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import dayjs, { type Dayjs } from 'dayjs';
+import { api, problemOf } from '@/api/client';
+import { useLookups, useOptions, usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import {
+  FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber,
+} from '@/components/common';
+import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
+
+interface SoRow {
+  id: number;
+  code: string;
+  order_date: string;
+  customer_name: string;
+  shipping_phone: string;
+  channel_name: string;
+  carrier_name: string | null;
+  warehouse_name: string;
+  salesperson_name: string | null;
+  status: string;
+  payment_status: string;
+  collection_method: string;
+  total_amount: string;
+  paid_amount: string;
+  tracking_no: string | null;
+}
+
+interface SoLine {
+  id: number;
+  variant_id: number;
+  sku: string;
+  variant_name: string;
+  tracking_type: 'NONE' | 'LOT' | 'SERIAL';
+  unit_id: number;
+  unit_name: string;
+  base_unit_name: string | null;
+  qty: string;
+  base_qty: string;
+  list_price: string;
+  unit_price: string;
+  discount_type: 'PERCENT' | 'AMOUNT' | null;
+  discount_value: string;
+  discount_amount: string;
+  order_discount_alloc: string;
+  tax_rate_id: number | null;
+  tax_rate: string;
+  tax_amount: string;
+  line_total: string;
+  shipped_qty: string;
+  cogs_amount: string | null;
+  note: string | null;
+  available_qty: string | null;
+}
+
+interface SoDetail {
+  id: number;
+  code: string;
+  customer_id: number;
+  customer_code: string;
+  customer_name: string;
+  customer_tax_code: string | null;
+  channel_id: number;
+  channel_name: string;
+  carrier_id: number | null;
+  carrier_name: string | null;
+  warehouse_id: number;
+  warehouse_name: string;
+  salesperson_id: number;
+  salesperson_name: string | null;
+  order_date: string;
+  expected_delivery_date: string | null;
+  receiver_name: string;
+  shipping_phone: string;
+  shipping_address: string;
+  collection_method: string;
+  receivable_partner_name: string;
+  cod_amount: string;
+  tracking_no: string | null;
+  note: string | null;
+  internal_note: string | null;
+  status: string;
+  payment_status: string;
+  approval_status: string;
+  subtotal: string;
+  order_discount_type: 'PERCENT' | 'AMOUNT' | null;
+  order_discount_value: string;
+  order_discount_amount: string;
+  shipping_fee: string;
+  vat_amount: string;
+  total_amount: string;
+  paid_amount: string;
+  cogs_amount: string | null;
+  direct_cost_amount: string;
+  due_date: string | null;
+  cancel_reason_id: number | null;
+  cancel_note: string | null;
+  created_by_name: string | null;
+  version: number;
+  lines: SoLine[];
+  reservations: { line_id: number; lot_id: number | null; lot_no: string | null; exp_date: string | null; qty: string }[];
+  documents: {
+    id: number; code: string; doc_date: string; status: string; total_value: string | null; reversal_of_code: string | null;
+  }[];
+  events: {
+    id: number; event_type: string; from_status: string | null; to_status: string | null;
+    changes: Record<string, unknown> | null; user_name: string | null; created_at: string;
+  }[];
+  approval_reasons: { rule: string; message: string }[] | null;
+}
+
+const DATE = 'YYYY-MM-DD';
+const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
+const round = (v: number) => Math.round(v);
+const money = {
+  formatter: (x?: number) => fmtNumber(x as number),
+  parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
+};
+const DISCOUNT_TYPES = [{ value: 'AMOUNT', label: 'đ' }, { value: 'PERCENT', label: '%' }];
+const EVENT_LABEL: Record<string, string> = {
+  CREATE: 'Tạo đơn', UPDATE: 'Sửa đơn', SUBMIT: 'Gửi duyệt', APPROVE: 'Duyệt', REJECT: 'Từ chối duyệt', CONFIRM: 'Xác nhận',
+  REOPEN: 'Mở lại để sửa', SHIP: 'Xuất kho', HANDOVER: 'Bàn giao ĐVVC', DELIVER: 'Đã giao', COMPLETE: 'Hoàn tất',
+  FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn',
+};
+
+const disc = (type: string | null | undefined, value: number | undefined, base: number) =>
+  (type === 'PERCENT' ? round((base * (value ?? 0)) / 100) : round(value ?? 0));
+
+/** Xem trước bảng tính đơn theo §5.1.3 (máy chủ tính lại khi lưu). */
+function preview(
+  lines: { qty?: number; unit_price?: number; discount_type?: string; discount_value?: number; rate: number }[],
+  odType: string | undefined, odValue: number | undefined, shipping: number | undefined,
+) {
+  const rows = lines.map((l) => {
+    const gross = round((l.qty ?? 0) * (l.unit_price ?? 0));
+    return { gross, net: gross - disc(l.discount_type, l.discount_value, gross), alloc: 0, tax: 0 };
+  });
+  const subtotal = rows.reduce((s, r) => s + r.net, 0);
+  const od = disc(odType, odValue, subtotal);
+  if (od && subtotal) {
+    rows.forEach((r) => { r.alloc = round((od * r.net) / subtotal); });
+    const diff = od - rows.reduce((s, r) => s + r.alloc, 0);
+    const big = rows.reduce((b, r, i) => (r.net > rows[b].net ? i : b), 0);
+    rows[big].alloc += diff;
+  }
+  rows.forEach((r, i) => { r.tax = round((r.net - r.alloc) * lines[i].rate); });
+  const tax = rows.reduce((s, r) => s + r.tax, 0);
+  return { rows, subtotal, od, tax, total: subtotal - od + tax + round(shipping ?? 0) };
+}
+
+/** In đơn (A4), phiếu giao (A5) hoặc bill K80 bằng mẫu mặc định qua hộp thoại in của trình duyệt. */
+function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  const n = (v: string | number) => esc(fmtNumber(v));
+  const date = esc(dayjs(d.order_date).format('DD/MM/YYYY HH:mm'));
+  const totals = (cols: number) => `
+    <tr><td colspan="${cols}" class="r">Tạm tính</td><td class="r">${n(d.subtotal)}</td></tr>
+    <tr><td colspan="${cols}" class="r">Chiết khấu đơn</td><td class="r">${n(d.order_discount_amount)}</td></tr>
+    <tr><td colspan="${cols}" class="r">Thuế GTGT</td><td class="r">${n(d.vat_amount)}</td></tr>
+    <tr><td colspan="${cols}" class="r">Phí vận chuyển</td><td class="r">${n(d.shipping_fee)}</td></tr>
+    <tr><td colspan="${cols}" class="r"><b>Tổng thanh toán</b></td><td class="r"><b>${n(d.total_amount)}</b></td></tr>`;
+  let body: string;
+  let page: string;
+  if (kind === 'K80') {
+    page = '@page{size:80mm auto;margin:3mm}body{width:72mm;font-size:12px;margin:0}td{padding:2px 0}';
+    const rows = d.lines.map((l) => `<tr><td colspan="3">${esc(l.variant_name)}</td></tr>
+      <tr><td>${n(l.qty)} ${esc(l.unit_name)} x ${n(l.unit_price)}</td><td></td><td class="r">${n(l.line_total)}</td></tr>`).join('');
+    body = `<h1>HOÁ ĐƠN BÁN HÀNG</h1><div class="c">${esc(d.code)} — ${date}</div>
+      <div>KH: ${esc(d.customer_name)} — ${esc(d.shipping_phone)}</div>
+      <table class="k"><tbody>${rows}</tbody><tfoot>${totals(2)}</tfoot></table>
+      <div class="c" style="margin-top:8px">Cảm ơn quý khách!</div>`;
+  } else if (kind === 'A5') {
+    page = '@page{size:A5 landscape;margin:8mm}body{font-size:12px}';
+    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.variant_name)}</td>
+      <td>${esc(l.unit_name)}</td><td class="r">${n(l.qty)}</td></tr>`).join('');
+    body = `<h1>PHIẾU GIAO HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
+      <table class="info"><tr><td>Người nhận: <b>${esc(d.receiver_name)}</b></td><td>Điện thoại: <b>${esc(d.shipping_phone)}</b></td></tr>
+      <tr><td colspan="2">Địa chỉ: ${esc(d.shipping_address)}</td></tr>
+      <tr><td>ĐVVC: ${esc(d.carrier_name)}</td><td>Mã vận đơn: ${esc(d.tracking_no)}</td></tr>
+      <tr><td colspan="2">Thu hộ (COD): <b style="font-size:16px">${d.collection_method === 'COD' ? n(d.cod_amount) : '0'}</b></td></tr></table>
+      <table><thead><tr><th>#</th><th>SKU</th><th>Tên hàng</th><th>ĐVT</th><th>SL</th></tr></thead><tbody>${rows}</tbody></table>
+      <p>Ghi chú: ${esc(d.note)}</p>
+      <div class="sign"><div><b>Người giao</b><br><i>(Ký, họ tên)</i></div><div><b>Người nhận</b><br><i>(Ký, họ tên)</i></div></div>`;
+  } else {
+    page = '@page{size:A4;margin:12mm}body{font-size:13px}';
+    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.variant_name)}</td><td>${esc(l.unit_name)}</td>
+      <td class="r">${n(l.qty)}</td><td class="r">${n(l.unit_price)}</td><td class="r">${n(Number(l.discount_amount) + Number(l.order_discount_alloc))}</td>
+      <td class="r">${n(Number(l.tax_rate) * 100)}%</td><td class="r">${n(l.line_total)}</td></tr>`).join('');
+    body = `<h1>ĐƠN BÁN HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
+      <table class="info"><tr><td>Khách hàng: <b>${esc(d.customer_name)}</b> (${esc(d.customer_code)})</td><td>MST: ${esc(d.customer_tax_code)}</td></tr>
+      <tr><td>Người nhận: ${esc(d.receiver_name)} — ${esc(d.shipping_phone)}</td><td>NV phụ trách: ${esc(d.salesperson_name)}</td></tr>
+      <tr><td colspan="2">Địa chỉ giao: ${esc(d.shipping_address)}</td></tr></table>
+      <table><thead><tr><th>#</th><th>SKU</th><th>Tên hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Chiết khấu</th><th>VAT</th>
+      <th>Thành tiền</th></tr></thead><tbody>${rows}</tbody><tfoot>${totals(8)}</tfoot></table>
+      <p>Ghi chú: ${esc(d.note)}</p>
+      <div class="sign"><div><b>Người lập</b><br><i>(Ký, họ tên)</i><br><br><br>${esc(d.created_by_name)}</div>
+      <div><b>Khách hàng</b><br><i>(Ký, họ tên)</i></div></div>`;
+  }
+  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${esc(d.code)}</title><style>
+    body{font-family:Arial,sans-serif}h1{text-align:center;font-size:18px;margin:6px 0}.c{text-align:center}
+    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px}th{background:#f0f0f0}
+    .r{text-align:right}.info td,.k td{border:none;padding:2px 0}.sign{display:flex;justify-content:space-around;margin-top:30px;text-align:center}
+    ${page}</style></head><body>${body}<script>window.onload=()=>window.print()</script></body></html>`;
+  const w = window.open('', '_blank');
+  if (w) {
+    w.document.write(html);
+    w.document.close();
+  }
+}
+
+/** Xuất kho theo đơn: chọn lô (gợi ý theo lô đang giữ, FEFO) / serial cho từng dòng; số lượng theo ĐVT cơ sở. */
+function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () => void; onDone: (d: SoDetail) => void }) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const lines = so?.lines ?? [];
+  const submit = useMutation({
+    mutationFn: async (v: { note?: string; lines: { order_line_id: number; picks?: Record<string, unknown>[] }[] }) => {
+      const picks = v.lines.flatMap((l, i) => (lines[i].tracking_type === 'NONE' ? [] : (l.picks ?? []).map((p) => {
+        const serials = (p.serial_nos as string[] | undefined) ?? [];
+        return {
+          order_line_id: l.order_line_id,
+          lot_id: p.lot_id ?? null,
+          serial_nos: serials,
+          qty: String(lines[i].tracking_type === 'SERIAL' ? serials.length : (p.qty ?? 0)),
+        };
+      })));
+      return (await api.post<SoDetail>(`/sales-orders/${so!.id}/ship`, { note: v.note, lines: picks })).data;
+    },
+    onSuccess: (d) => { message.success('Đã xuất kho cho đơn'); onDone(d); },
+    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+  });
+  return (
+    <Drawer open={!!so} width={1000} title={`Xuất kho đơn ${so?.code ?? ''} — kho ${so?.warehouse_name ?? ''}`} onClose={onClose}
+      destroyOnClose extra={(
+        <Popconfirm title="Ghi sổ phiếu xuất cho đơn? Tồn kho bị trừ và giá vốn được chốt." okText="Xuất kho" cancelText="Không"
+          onConfirm={() => form.validateFields().then((v) => submit.mutate(v)).catch(() => undefined)}>
+          <Button type="primary" loading={submit.isPending}>Xác nhận xuất</Button>
+        </Popconfirm>
+      )}>
+      {so && (
+        <Form form={form} layout="vertical" initialValues={{
+          lines: lines.map((l) => {
+            const res = so.reservations.filter((r) => r.line_id === l.id);
+            return {
+              order_line_id: l.id,
+              picks: l.tracking_type === 'LOT' && res.length
+                ? res.map((r) => ({ lot_id: r.lot_id, qty: Number(r.qty), lot_no: r.lot_no }))
+                : [{ qty: Number(l.base_qty), serial_nos: [] }],
+            };
+          }),
+        }}>
+          <Form.Item name="note" label="Ghi chú phiếu xuất"><Input /></Form.Item>
+          <Form.List name="lines">
+            {(fields) => fields.map((f) => {
+              const l = lines[f.name];
+              const unit = l.base_unit_name ?? '';
+              return (
+                <Card key={f.key} size="small" style={{ marginBottom: 8 }}
+                  title={`${l.sku} - ${l.variant_name} · cần xuất ${fmtNumber(l.base_qty)} ${unit}`}>
+                  {l.tracking_type === 'NONE' ? (
+                    <Typography.Text type="secondary">Xuất đủ {fmtNumber(l.base_qty)} {unit}.</Typography.Text>
+                  ) : (
+                    <Form.List name={[f.name, 'picks']}>
+                      {(picks, { add, remove: del }) => (
+                        <>
+                          {picks.map((p) => (
+                            <Space key={p.key} wrap align="start">
+                              {l.tracking_type === 'LOT' && (
+                                <>
+                                  <Form.Item name={[p.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
+                                    <LotSelect variantId={l.variant_id} warehouseId={so.warehouse_id} stockStatus="GOOD"
+                                      fallback={form.getFieldValue(['lines', f.name, 'picks', p.name, 'lot_no'])} />
+                                  </Form.Item>
+                                  <Form.Item name={[p.name, 'qty']} label={`SL (${unit})`} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                    <InputNumber<number> min={0} style={{ width: 110 }} />
+                                  </Form.Item>
+                                  {picks.length > 1 && <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(p.name)} />}
+                                </>
+                              )}
+                              {l.tracking_type === 'SERIAL' && (
+                                <Form.Item name={[p.name, 'serial_nos']} label={`Serial (đủ ${fmtNumber(l.base_qty)})`}
+                                  rules={[{ required: true, message: 'Chọn serial' }]}>
+                                  <SerialPick variantId={l.variant_id} warehouseId={so.warehouse_id} />
+                                </Form.Item>
+                              )}
+                            </Space>
+                          ))}
+                          {l.tracking_type === 'LOT' && (
+                            <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={() => add({})}>Thêm lô</Button>
+                          )}
+                        </>
+                      )}
+                    </Form.List>
+                  )}
+                  <Form.Item name={[f.name, 'order_line_id']} hidden><Input /></Form.Item>
+                </Card>
+              );
+            })}
+          </Form.List>
+        </Form>
+      )}
+    </Drawer>
+  );
+}
+
+type ActionModal = 'handover' | 'return' | 'cancel' | null;
+
+export default function SalesOrdersPage() {
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const [form] = Form.useForm();
+  const [modalForm] = Form.useForm();
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [detail, setDetail] = useState<SoDetail | null>(null);
+  const [shipping, setShipping] = useState<SoDetail | null>(null);
+  const [modal, setModal] = useState<ActionModal>(null);
+  const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const { data: lookups } = useLookups();
+  const { data: taxRates } = useOptions('tax-rates');
+  const lines = Form.useWatch('lines', form) as Record<string, number | string | undefined>[] | undefined;
+  const odType = Form.useWatch('order_discount_type', form) as string | undefined;
+  const odValue = Form.useWatch('order_discount_value', form) as number | undefined;
+  const shippingFee = Form.useWatch('shipping_fee', form) as number | undefined;
+  const method = Form.useWatch('collection_method', form) as string | undefined;
+  const canOverride = can('sales.order.price_override');
+
+  const list = usePaged<SoRow>('/sales-orders', { ...filters, page, page_size: 20 });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/sales-orders'] });
+  const status = editing === 'new' ? 'DRAFT' : detail?.status;
+  const editable = (status === 'DRAFT' || status === 'PENDING_APPROVAL')
+    && (editing === 'new' ? can('sales.order.create') : can('sales.order.update'));
+  const rateOf = (id?: number | null) => Number(taxRates?.find((t) => t.id === id)?.rate ?? 0);
+  const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
+
+  const fill = async (d: SoDetail) => {
+    setDetail(d);
+    remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
+    form.setFieldsValue({
+      ...d,
+      order_date: dayjs(d.order_date),
+      expected_delivery_date: d.expected_delivery_date ? dayjs(d.expected_delivery_date) : null,
+      order_discount_value: Number(d.order_discount_value),
+      shipping_fee: Number(d.shipping_fee),
+      cod_amount: Number(d.cod_amount),
+      lines: d.lines.map((l) => ({
+        variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
+        discount_type: l.discount_type ?? 'AMOUNT', discount_value: Number(l.discount_value), tax_rate_id: l.tax_rate_id, note: l.note,
+      })),
+    });
+  };
+
+  const open = async (id: number | 'new') => {
+    form.resetFields();
+    if (id === 'new') {
+      setDetail(null);
+      form.setFieldsValue({
+        order_date: dayjs(), collection_method: 'DIRECT', order_discount_type: 'AMOUNT', order_discount_value: 0, shipping_fee: 0,
+        lines: [{ discount_type: 'AMOUNT' }],
+      });
+    } else {
+      await fill((await api.get<SoDetail>(`/sales-orders/${id}`)).data);
+    }
+    setEditing(id);
+  };
+
+  const close = () => { setEditing(null); setDetail(null); };
+
+  /** Giá theo bảng giá của khách cho SKU × ĐVT trên dòng. */
+  const loadPrice = async (row: number) => {
+    const l = form.getFieldValue(['lines', row]) as Record<string, number> | undefined;
+    if (!l?.variant_id || !l.unit_id) return;
+    const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
+      params: { partner_id: form.getFieldValue('customer_id') ?? undefined, variant_id: l.variant_id, unit_id: l.unit_id },
+    });
+    form.setFieldValue(['lines', row, 'unit_price'], Number(data.price));
+  };
+
+  const pickCustomer = async (id: number | null) => {
+    if (!id) return;
+    try {
+      const { data } = await api.get<{ name: string; phone: string | null; address: string | null; owner_user_id: number | null }>(
+        `/partners/${id}`, { params: { kind: 'customer' } });
+      form.setFieldsValue({
+        receiver_name: data.name, shipping_phone: data.phone, shipping_address: data.address,
+        ...(data.owner_user_id ? { salesperson_id: data.owner_user_id } : {}),
+      });
+    } catch { /* không xem được KH: để máy chủ tự điền khi lưu */ }
+    await Promise.all((form.getFieldValue('lines') as unknown[] ?? []).map((_, i) => loadPrice(i)));
+  };
+
+  const save = useMutation({
+    mutationFn: async ({ values, then }: { values: Record<string, unknown>; then?: 'confirm' }) => {
+      const body = {
+        ...values,
+        version: detail?.version,
+        order_date: (values.order_date as Dayjs | null)?.toISOString() ?? null,
+        expected_delivery_date: (values.expected_delivery_date as Dayjs | null)?.format(DATE) ?? null,
+        order_discount_value: String(values.order_discount_value ?? 0),
+        shipping_fee: String(values.shipping_fee ?? 0),
+        cod_amount: values.collection_method === 'COD' && values.cod_amount != null ? String(values.cod_amount) : null,
+        lines: ((values.lines as Record<string, unknown>[]) ?? []).map((l) => ({
+          ...l,
+          qty: String(l.qty ?? 0),
+          unit_price: l.unit_price == null ? null : String(l.unit_price),
+          discount_value: String(l.discount_value ?? 0),
+        })),
+      };
+      let d = (editing === 'new'
+        ? await api.post<SoDetail>('/sales-orders', body)
+        : await api.put<SoDetail>(`/sales-orders/${editing}`, body)).data;
+      setEditing(d.id);
+      setDetail(d);
+      if (then === 'confirm') d = (await api.post<SoDetail>(`/sales-orders/${d.id}/confirm`, {})).data;
+      return d;
+    },
+    onSuccess: async (d) => {
+      message.success(d.status === 'PENDING_APPROVAL' ? 'Đơn cần duyệt, đã gửi duyệt'
+        : d.status === 'CONFIRMED' ? 'Đã xác nhận đơn và giữ hàng' : 'Đã lưu đơn');
+      await fill(d);
+      reload();
+    },
+    onError: (e) => {
+      reload();
+      message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ');
+    },
+  });
+
+  const act = useMutation({
+    mutationFn: async ({ path, body = {}, method: m = 'post' }: { path: string; body?: unknown; method?: 'post' | 'delete' }) =>
+      m === 'delete' ? (await api.delete(path), null) : (await api.post<SoDetail>(path, body)).data,
+    onSuccess: async (d) => {
+      message.success('Đã cập nhật đơn hàng');
+      setModal(null);
+      if (d) await fill(d); else close();
+      reload();
+    },
+    onError: (e) => message.error(applyFormErrors(modalForm, e) ?? problemOf(e).title),
+  });
+
+  const calc = preview(
+    (lines ?? []).map((l) => ({
+      qty: l?.qty as number, unit_price: l?.unit_price as number, discount_type: l?.discount_type as string,
+      discount_value: l?.discount_value as number, rate: rateOf(l?.tax_rate_id as number),
+    })),
+    odType, odValue, shippingFee,
+  );
+  const statusOptions = (lookups?.ORDER_STATUS ?? []).map((v) => ({ value: v.code, label: v.name }));
+  const id = detail?.id;
+  const shipped = detail?.lines.some((l) => Number(l.shipped_qty) > 0) ?? false;
+  const failedReturned = status === 'DELIVERY_FAILED' && !shipped;
+  const canShip = can('inventory.issue.create') && can('inventory.issue.post');
+
+  const openModal = (m: ActionModal) => {
+    modalForm.resetFields();
+    if (m === 'handover') modalForm.setFieldsValue({ tracking_no: detail?.tracking_no, carrier_id: detail?.carrier_id });
+    if (m === 'return') modalForm.setFieldsValue({ return_fee: 0 });
+    setModal(m);
+  };
+  const submitModal = () => modalForm.validateFields().then((v) => {
+    const path = { handover: 'handover', return: 'return-to-stock', cancel: 'cancel' }[modal!];
+    act.mutate({ path: `/sales-orders/${id}/${path}`, body: { ...v, return_fee: v.return_fee != null ? String(v.return_fee) : undefined } });
+  }).catch(() => undefined);
+
+  return (
+    <Card title="Đơn bán hàng">
+      <FilterBar
+        placeholder="Tìm mã đơn, tên KH, SĐT, mã vận đơn"
+        onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
+        onReload={() => list.refetch()}
+        extra={can('sales.order.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo đơn</Button>}
+      >
+        <RefSelect catalog="partners" params={{ kind: 'customer' }} placeholder="Khách hàng" style={{ width: 200 }}
+          onChange={(v) => { setFilters((f) => ({ ...f, customer_id: v })); setPage(1); }} />
+        <RefSelect catalog="sales-channels" placeholder="Kênh bán" style={{ width: 150 }}
+          onChange={(v) => { setFilters((f) => ({ ...f, channel_id: v })); setPage(1); }} />
+        <RefSelect catalog="warehouses" placeholder="Kho xuất" style={{ width: 150 }}
+          onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
+        <Select mode="multiple" allowClear placeholder="Trạng thái" style={{ minWidth: 200 }} options={statusOptions}
+          onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
+      </FilterBar>
+      <Table<SoRow>
+        rowKey="id"
+        size="middle"
+        loading={list.isFetching}
+        dataSource={list.data?.items}
+        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
+        onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
+        columns={[
+          { title: 'Mã đơn', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
+          { title: 'Ngày đặt', dataIndex: 'order_date', width: 140, render: fmtDateTime },
+          { title: 'Khách hàng', dataIndex: 'customer_name', render: (v, r) => <>{v}<br /><Typography.Text type="secondary">{r.shipping_phone}</Typography.Text></> },
+          { title: 'Kênh', dataIndex: 'channel_name', width: 120 },
+          { title: 'Kho', dataIndex: 'warehouse_name', width: 120 },
+          { title: 'Tổng tiền', dataIndex: 'total_amount', width: 130, align: 'right', render: fmtNumber },
+          { title: 'Trạng thái', dataIndex: 'status', width: 150, render: (s) => <LookupTag type="ORDER_STATUS" code={s} /> },
+          { title: 'Thu tiền', dataIndex: 'collection_method', width: 150, render: (s) => <LookupTag type="COLLECTION_METHOD" code={s} /> },
+          { title: 'Vận đơn', dataIndex: 'tracking_no', width: 130, render: (v, r) => (v ? `${r.carrier_name ?? ''} ${v}` : '') },
+          { title: 'NV phụ trách', dataIndex: 'salesperson_name', width: 140 },
+        ]}
+      />
+
+      <Drawer
+        open={editing !== null}
+        width={1300}
+        title={editing === 'new' ? 'Tạo đơn bán hàng' : (
+          <Space>Đơn {detail?.code}{detail && <LookupTag type="ORDER_STATUS" code={detail.status} />}</Space>
+        )}
+        onClose={close}
+        destroyOnClose
+        extra={(
+          <Space wrap>
+            {detail?.status === 'DRAFT' && can('sales.order.delete') && (
+              <Popconfirm title={`Xoá đơn nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}`, method: 'delete' })}>
+                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+              </Popconfirm>
+            )}
+            {editable && (
+              <Button loading={save.isPending}
+                onClick={() => form.validateFields().then((values) => save.mutate({ values })).catch(() => undefined)}>
+                Lưu nháp
+              </Button>
+            )}
+            {editable && can('sales.order.confirm') && (
+              <Button type="primary" loading={save.isPending}
+                onClick={() => form.validateFields().then((values) => save.mutate({ values, then: 'confirm' })).catch(() => undefined)}>
+                Lưu & xác nhận
+              </Button>
+            )}
+            {id && status === 'PENDING_APPROVAL' && can('sales.order.approve') && (
+              <>
+                <Popconfirm title="Duyệt đơn (theo dữ liệu đã lưu) và giữ hàng?" okText="Duyệt" cancelText="Không"
+                  onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/approve` })}>
+                  <Button type="primary">Duyệt</Button>
+                </Popconfirm>
+                <Button onClick={() => act.mutate({ path: `/sales-orders/${id}/reject` })}>Từ chối</Button>
+              </>
+            )}
+            {id && status === 'CONFIRMED' && can('sales.order.update') && (
+              <Popconfirm title="Mở lại đơn về Nháp để sửa? Hàng đang giữ sẽ được nhả." okText="Mở lại" cancelText="Không"
+                onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/reopen` })}>
+                <Button>Mở lại để sửa</Button>
+              </Popconfirm>
+            )}
+            {detail && (status === 'CONFIRMED' || failedReturned) && canShip && (
+              <Button type="primary" onClick={() => setShipping(detail)}>{failedReturned ? 'Xuất kho lại' : 'Xuất kho'}</Button>
+            )}
+            {id && (status === 'SHIPPED' || (status === 'DELIVERY_FAILED' && shipped)) && can('sales.order.ship') && (
+              <Button onClick={() => openModal('handover')}>{status === 'SHIPPED' ? 'Bàn giao ĐVVC' : 'Giao lại'}</Button>
+            )}
+            {id && (status === 'SHIPPED' || status === 'IN_TRANSIT') && can('sales.order.deliver') && (
+              <Popconfirm title="Xác nhận khách đã nhận hàng? Công nợ phải thu sẽ được ghi." okText="Đã giao" cancelText="Không"
+                onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/deliver` })}>
+                <Button type="primary">Đã giao</Button>
+              </Popconfirm>
+            )}
+            {id && status === 'IN_TRANSIT' && can('sales.order.ship') && (
+              <Popconfirm title="Ghi nhận giao thất bại?" okText="Giao thất bại" cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/fail` })}>
+                <Button danger>Giao thất bại</Button>
+              </Popconfirm>
+            )}
+            {id && status === 'DELIVERY_FAILED' && shipped && can('inventory.receipt.create') && (
+              <Button onClick={() => openModal('return')}>Nhập hoàn kho</Button>
+            )}
+            {id && (['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(status ?? '') || failedReturned) && can('sales.order.cancel') && (
+              <Button danger onClick={() => openModal('cancel')}>Huỷ đơn</Button>
+            )}
+            {detail && can('sales.order.print') && (
+              <Dropdown menu={{
+                items: [{ key: 'A4', label: 'Đơn hàng (A4)' }, { key: 'A5', label: 'Phiếu giao (A5)' }, { key: 'K80', label: 'Bill K80' }],
+                onClick: ({ key }) => printOrder(detail, key as 'A4' | 'A5' | 'K80'),
+              }}>
+                <Button icon={<PrinterOutlined />}>In</Button>
+              </Dropdown>
+            )}
+          </Space>
+        )}
+      >
+        {detail?.approval_reasons && ['PENDING_APPROVAL', 'DRAFT'].includes(detail.status) && detail.approval_status !== 'NONE' && (
+          <Alert type={detail.approval_status === 'REJECTED' ? 'error' : 'warning'} showIcon style={{ marginBottom: 12 }}
+            message={detail.approval_status === 'REJECTED' ? 'Đơn bị từ chối duyệt' : 'Đơn cần duyệt vì:'}
+            description={<ul style={{ margin: 0 }}>{detail.approval_reasons.map((r) => <li key={r.rule}>{r.message}</li>)}</ul>} />
+        )}
+        {detail && !editable ? (
+          <>
+            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+              <Descriptions.Item label="Khách hàng">{detail.customer_name}</Descriptions.Item>
+              <Descriptions.Item label="Kênh bán">{detail.channel_name}</Descriptions.Item>
+              <Descriptions.Item label="Kho xuất">{detail.warehouse_name}</Descriptions.Item>
+              <Descriptions.Item label="Ngày đặt">{fmtDateTime(detail.order_date)}</Descriptions.Item>
+              <Descriptions.Item label="Giao dự kiến">{fmtDate(detail.expected_delivery_date)}</Descriptions.Item>
+              <Descriptions.Item label="NV phụ trách">{detail.salesperson_name}</Descriptions.Item>
+              <Descriptions.Item label="Người nhận">{detail.receiver_name} — {detail.shipping_phone}</Descriptions.Item>
+              <Descriptions.Item label="Địa chỉ giao" span={2}>{detail.shipping_address}</Descriptions.Item>
+              <Descriptions.Item label="Bên thu tiền">
+                <LookupTag type="COLLECTION_METHOD" code={detail.collection_method} /> {detail.receivable_partner_name}
+                {detail.collection_method === 'COD' && ` · COD ${fmtNumber(detail.cod_amount)}`}
+              </Descriptions.Item>
+              <Descriptions.Item label="Vận chuyển">{detail.carrier_name} {detail.tracking_no}</Descriptions.Item>
+              <Descriptions.Item label="Hạn thanh toán">{fmtDate(detail.due_date)}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú" span={2}>{detail.note}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú nội bộ">{detail.internal_note}</Descriptions.Item>
+              {detail.status === 'CANCELLED' && (
+                <Descriptions.Item label="Lý do huỷ" span={3}>
+                  <LookupTag type="CANCEL_REASON" id={detail.cancel_reason_id} /> {detail.cancel_note}
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+            <Tabs items={[
+              {
+                key: 'lines', label: 'Sản phẩm', children: (
+                  <>
+                    <Table<SoLine>
+                      rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+                      columns={[
+                        { title: 'SKU', dataIndex: 'sku', width: 140 },
+                        { title: 'Tên', dataIndex: 'variant_name' },
+                        { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                        { title: 'SL', dataIndex: 'qty', width: 70, align: 'right', render: fmtNumber },
+                        { title: 'Đã xuất', dataIndex: 'shipped_qty', width: 80, align: 'right', render: fmtNumber },
+                        { title: 'Đơn giá', dataIndex: 'unit_price', width: 110, align: 'right', render: fmtNumber },
+                        { title: 'Chiết khấu', key: 'disc', width: 110, align: 'right',
+                          render: (_, r) => fmtNumber(Number(r.discount_amount) + Number(r.order_discount_alloc)) },
+                        { title: 'VAT', dataIndex: 'tax_amount', width: 90, align: 'right', render: fmtNumber },
+                        { title: 'Thành tiền', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+                        ...(can('sales.order.view_cost')
+                          ? [{ title: 'Giá vốn', dataIndex: 'cogs_amount', width: 110, align: 'right' as const, render: fmtNumber }] : []),
+                      ]}
+                    />
+                    {detail.reservations.length > 0 && (
+                      <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                        Đang giữ hàng: {detail.reservations.map((r) => {
+                          const l = detail.lines.find((x) => x.id === r.line_id);
+                          return `${l?.sku ?? ''} ${fmtNumber(r.qty)}${r.lot_no ? ` (lô ${r.lot_no}${r.exp_date ? `, HSD ${fmtDate(r.exp_date)}` : ''})` : ''}`;
+                        }).join('; ')}
+                      </Typography.Paragraph>
+                    )}
+                    <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>
+                      Tạm tính {fmtNumber(detail.subtotal)} · CK đơn {fmtNumber(detail.order_discount_amount)} · VAT {fmtNumber(detail.vat_amount)}
+                      {' · '}Phí ship {fmtNumber(detail.shipping_fee)} · <b>Tổng {fmtNumber(detail.total_amount)}</b>
+                      {can('sales.order.view_cost') && detail.cogs_amount != null && Number(detail.cogs_amount) > 0 && (
+                        <> · Giá vốn {fmtNumber(detail.cogs_amount)}</>
+                      )}
+                      {Number(detail.direct_cost_amount) > 0 && <> · Chi phí đơn {fmtNumber(detail.direct_cost_amount)}</>}
+                    </Typography.Paragraph>
+                  </>
+                ),
+              },
+              {
+                key: 'docs', label: `Chứng từ kho (${detail.documents.length})`, children: (
+                  <Table
+                    rowKey="id" size="small" pagination={false} dataSource={detail.documents} locale={{ emptyText: 'Chưa xuất kho' }}
+                    columns={[
+                      { title: 'Số phiếu', dataIndex: 'code', width: 130 },
+                      { title: 'Ngày', dataIndex: 'doc_date', width: 150, render: fmtDateTime },
+                      { title: 'Giá trị', dataIndex: 'total_value', width: 130, align: 'right', render: fmtNumber },
+                      { title: 'Trạng thái', key: 'st', render: (_, r) => (r.reversal_of_code
+                        ? <Tag color="orange">Nhập hoàn (đảo {r.reversal_of_code})</Tag>
+                        : r.status === 'CANCELLED' ? <Tag color="red">Đã đảo</Tag> : <Tag color="green">Phiếu xuất bán</Tag>) },
+                    ]}
+                  />
+                ),
+              },
+              {
+                key: 'history', label: 'Lịch sử', children: (
+                  <Table
+                    rowKey="id" size="small" pagination={false} dataSource={detail.events}
+                    columns={[
+                      { title: 'Thời gian', dataIndex: 'created_at', width: 150, render: fmtDateTime },
+                      { title: 'Thao tác', dataIndex: 'event_type', width: 150, render: (v) => EVENT_LABEL[v] ?? v },
+                      { title: 'Trạng thái', key: 'st', width: 300, render: (_, r) => (
+                        <Space size={4}>
+                          {r.from_status && <LookupTag type="ORDER_STATUS" code={r.from_status} />}
+                          {r.from_status && r.to_status && '→'}
+                          {r.to_status && <LookupTag type="ORDER_STATUS" code={r.to_status} />}
+                        </Space>
+                      ) },
+                      { title: 'Người thực hiện', dataIndex: 'user_name', width: 160 },
+                      { title: 'Ghi chú', key: 'c', render: (_, r) => {
+                        const c = r.changes ?? {};
+                        return [c.comment, c.note, c.tracking_no && `Vận đơn ${c.tracking_no}`, c.issue_code && `Phiếu ${c.issue_code}`,
+                          Number(c.return_fee) > 0 && `Phí ship về ${fmtNumber(c.return_fee as string)}`,
+                          ...((c.reasons as { message: string }[] | undefined) ?? []).map((x) => x.message),
+                        ].filter(Boolean).join(' · ');
+                      } },
+                    ]}
+                  />
+                ),
+              },
+            ]} />
+          </>
+        ) : (
+          <Form form={form} layout="vertical" disabled={!editable}>
+            {status === 'PENDING_APPROVAL' && (
+              <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
+            )}
+            <Row gutter={12}>
+              <Col span={8}>
+                <Form.Item name="customer_id" label="Khách hàng" rules={[{ required: true, message: 'Chọn khách hàng' }]}>
+                  <RefSelect catalog="partners" params={{ kind: 'customer' }}
+                    onChange={(v) => { form.setFieldValue('customer_id', v); pickCustomer(v as number | null); }} />
+                </Form.Item>
+              </Col>
+              <Col span={4}>
+                <Form.Item name="channel_id" label="Kênh bán" rules={[{ required: true, message: 'Chọn kênh' }]}>
+                  <RefSelect catalog="sales-channels" />
+                </Form.Item>
+              </Col>
+              <Col span={4}>
+                <Form.Item name="warehouse_id" label="Kho xuất" rules={[{ required: true, message: 'Chọn kho' }]}>
+                  <RefSelect catalog="warehouses" />
+                </Form.Item>
+              </Col>
+              <Col span={4}>
+                <Form.Item name="order_date" label="Ngày đặt">
+                  <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} allowClear={false} />
+                </Form.Item>
+              </Col>
+              <Col span={4}>
+                <Form.Item name="expected_delivery_date" label="Giao dự kiến">
+                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col span={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col span={4}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col span={10}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col span={4}>
+                <Form.Item name="salesperson_id" label="NV phụ trách"><RefSelect catalog="users" placeholder="Theo KH / người tạo" /></Form.Item>
+              </Col>
+              <Col span={5}>
+                <Form.Item name="collection_method" label="Bên thu tiền">
+                  <Select options={(lookups?.COLLECTION_METHOD ?? []).map((v) => ({ value: v.code, label: v.name }))} />
+                </Form.Item>
+              </Col>
+              <Col span={5}>
+                <Form.Item name="carrier_id" label="Đơn vị vận chuyển"
+                  rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}>
+                  <RefSelect catalog="shipping-carriers" />
+                </Form.Item>
+              </Col>
+              {method === 'COD' && (
+                <Col span={4}>
+                  <Form.Item name="cod_amount" label="Tiền thu hộ (COD)" tooltip="Bỏ trống = tổng thanh toán">
+                    <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
+                  </Form.Item>
+                </Col>
+              )}
+              <Col span={method === 'COD' ? 5 : 7}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
+              <Col span={method === 'COD' ? 5 : 7}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
+            </Row>
+            <Typography.Title level={5}>Dòng hàng</Typography.Title>
+            <Form.List name="lines">
+              {(fields, { add, remove: del }) => (
+                <>
+                  {fields.map((f, i) => {
+                    const v = variants[lines?.[f.name]?.variant_id as number];
+                    const row = calc.rows[i];
+                    const avail = detail?.lines[i]?.variant_id === lines?.[f.name]?.variant_id ? detail?.lines[i]?.available_qty : null;
+                    return (
+                      <Space key={f.key} wrap align="start" style={{ display: 'flex' }}>
+                        <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}
+                          extra={avail != null && `Khả dụng tại kho: ${fmtNumber(avail)}`}>
+                          <VariantSelect width={310} onPicked={(p) => {
+                            remember([p]);
+                            const unit = p.units?.find((u) => u.is_default_sale) ?? p.units?.find((u) => u.is_base);
+                            form.setFieldValue(['lines', f.name, 'unit_id'], unit?.unit_id);
+                            form.setFieldValue(['lines', f.name, 'tax_rate_id'], p.sale_tax_rate_id ?? undefined);
+                            loadPrice(f.name);
+                          }} />
+                        </Form.Item>
+                        <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                          <Select placeholder="ĐVT" style={{ width: 90 }} onChange={() => setTimeout(() => loadPrice(f.name))}
+                            options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                        </Form.Item>
+                        <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                          <InputNumber<number> min={0} placeholder="SL" style={{ width: 80 }} />
+                        </Form.Item>
+                        <Form.Item name={[f.name, 'unit_price']}
+                          tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
+                          <InputNumber<number> min={0} placeholder="Đơn giá" style={{ width: 130 }} disabled={!canOverride || !editable} {...money} />
+                        </Form.Item>
+                        <Space.Compact>
+                          <Form.Item name={[f.name, 'discount_type']} noStyle>
+                            <Select style={{ width: 55 }} options={DISCOUNT_TYPES} />
+                          </Form.Item>
+                          <Form.Item name={[f.name, 'discount_value']} noStyle>
+                            <InputNumber<number> min={0} placeholder="CK dòng" style={{ width: 110 }} {...money} />
+                          </Form.Item>
+                        </Space.Compact>
+                        <Form.Item name={[f.name, 'tax_rate_id']}>
+                          <Select allowClear placeholder="Thuế suất" style={{ width: 110 }}
+                            options={(taxRates ?? []).map((t) => ({ value: t.id, label: t.name ?? t.code }))} />
+                        </Form.Item>
+                        <Typography.Text style={{ display: 'inline-block', width: 120, textAlign: 'right', marginTop: 5 }}>
+                          {fmtNumber(row ? row.net - row.alloc + row.tax : 0)}
+                        </Typography.Text>
+                        {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
+                      </Space>
+                    );
+                  })}
+                  {editable && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ discount_type: 'AMOUNT' })}>Thêm dòng</Button>}
+                </>
+              )}
+            </Form.List>
+            <Row justify="end" style={{ marginTop: 12 }}>
+              <Col span={10}>
+                <Descriptions size="small" column={1} bordered>
+                  <Descriptions.Item label="Tạm tính">{fmtNumber(calc.subtotal)}</Descriptions.Item>
+                  <Descriptions.Item label="Chiết khấu toàn đơn">
+                    <Space.Compact>
+                      <Form.Item name="order_discount_type" noStyle><Select style={{ width: 55 }} options={DISCOUNT_TYPES} /></Form.Item>
+                      <Form.Item name="order_discount_value" noStyle><InputNumber<number> min={0} style={{ width: 140 }} {...money} /></Form.Item>
+                    </Space.Compact>
+                    {odType === 'PERCENT' && <Typography.Text type="secondary"> = {fmtNumber(calc.od)}</Typography.Text>}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Thuế GTGT">{fmtNumber(calc.tax)}</Descriptions.Item>
+                  <Descriptions.Item label="Phí vận chuyển (thu khách)">
+                    <Form.Item name="shipping_fee" noStyle><InputNumber<number> min={0} style={{ width: 195 }} {...money} /></Form.Item>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Tổng thanh toán"><b>{fmtNumber(calc.total)}</b></Descriptions.Item>
+                </Descriptions>
+              </Col>
+            </Row>
+          </Form>
+        )}
+      </Drawer>
+
+      <ShipDrawer so={shipping} onClose={() => setShipping(null)}
+        onDone={async (d) => { setShipping(null); await fill(d); reload(); }} />
+
+      <Modal
+        open={modal !== null}
+        title={{ handover: 'Bàn giao ĐVVC', return: 'Nhập hoàn kho (giao thất bại)', cancel: 'Huỷ đơn' }[modal ?? 'cancel']}
+        onCancel={() => setModal(null)}
+        onOk={submitModal}
+        confirmLoading={act.isPending}
+        okButtonProps={{ danger: modal === 'cancel' }}
+        destroyOnClose
+      >
+        <Form form={modalForm} layout="vertical">
+          {modal === 'handover' && (
+            <>
+              <Form.Item name="carrier_id" label="Đơn vị vận chuyển" rules={[{ required: true, message: 'Chọn ĐVVC' }]}>
+                <RefSelect catalog="shipping-carriers" />
+              </Form.Item>
+              <Form.Item name="tracking_no" label="Mã vận đơn" rules={[{ required: true, message: 'Nhập mã vận đơn' }]}><Input /></Form.Item>
+            </>
+          )}
+          {modal === 'return' && (
+            <>
+              <Typography.Paragraph type="secondary">
+                Phiếu xuất của đơn sẽ được đảo, hàng về lại kho theo đúng giá vốn đã xuất. Sau đó có thể xuất kho lại hoặc huỷ đơn.
+              </Typography.Paragraph>
+              <Form.Item name="return_fee" label="Phí ship chiều về (công ty chịu)">
+                <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
+              </Form.Item>
+              <Form.Item name="note" label="Ghi chú"><Input /></Form.Item>
+            </>
+          )}
+          {modal === 'cancel' && (
+            <>
+              <Form.Item name="reason_id" label="Lý do huỷ" rules={[{ required: true, message: 'Chọn lý do' }]}>
+                <LookupSelect type="CANCEL_REASON" />
+              </Form.Item>
+              <Form.Item name="note" label="Ghi chú"><Input /></Form.Item>
+            </>
+          )}
+        </Form>
+      </Modal>
+    </Card>
+  );
+}

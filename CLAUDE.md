@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Miho Manager: web app nội bộ quản lý bán hàng, kho, mua hàng, thu chi, công nợ và kế toán quản trị (TT99/2025). Đặc tả nghiệp vụ và nguyên tắc nghiệp vụ cốt lõi (§2) nằm trong [docs/KE_HOACH_DU_AN.md](docs/KE_HOACH_DU_AN.md); tiến độ, việc còn lại và thông tin còn chờ chủ dự án nằm trong [docs/KE_HOACH_TRIEN_KHAI.md](docs/KE_HOACH_TRIEN_KHAI.md). Đọc phần liên quan trước khi làm một module mới. Toàn bộ chuỗi giao diện, thông báo lỗi và comment đều bằng tiếng Việt; giữ nguyên quy ước đó.
 
-Hiện đã xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động), giai đoạn 2 (sản phẩm, đối tác, bảng giá) phần lõi giai đoạn 3 (engine ghi sổ kho & giá vốn, phiếu nhập/xuất khác, tồn kho & thẻ kho) và phần P0 giai đoạn 4 (đơn mua hàng, nhập kho theo PO, công nợ phải trả). Các menu chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua, trả NCC, bán, quỹ, kế toán, báo cáo) còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
+Hiện đã xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động), giai đoạn 2 (sản phẩm, đối tác, bảng giá) phần lõi giai đoạn 3 (engine ghi sổ kho & giá vốn, phiếu nhập/xuất khác, tồn kho & thẻ kho) phần P0 giai đoạn 4 (đơn mua hàng, nhập kho theo PO, công nợ phải trả) và phần lõi giai đoạn 5 (đơn bán: duyệt, giữ hàng, xuất kho, giao, giao thất bại, công nợ phải thu; chưa có bút toán và thu tiền). Các menu chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua, trả NCC, đổi trả, đối soát COD, quỹ, kế toán, báo cáo) còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
 
 ## Lệnh thường dùng
 
@@ -25,7 +25,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 ```
 
 - Chạy một test: thay `cargo test` bằng `cargo test -p miho-core sequence` (lọc theo tên/đường dẫn test). Đổi `cargo test` thành `cargo clippy --all-targets` hoặc `cargo fmt --check` để lint.
-- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `inventory.rs`, `pricing.rs`, `purchase.rs`, `permissions.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`), không cần CSDL.
+- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `inventory.rs`, `pricing.rs`, `purchase.rs`, `sales.rs`, `permissions.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`), không cần CSDL.
 - Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
 - Health check: `GET /api/v1/health`.
 
@@ -34,7 +34,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 **Luồng request:** Cloudflare Tunnel → `web` (nginx, phục vụ SPA và proxy `/api/` sang `api:8000`) → `api` (axum). nginx lấy IP thật từ `CF-Connecting-IP` chỉ khi kết nối đến từ mạng docker `172.28.0.0/16`. API cũng chỉ tin header IP từ `TRUSTED_PROXY_CIDR`. Rate limit theo IP gốc dựa vào điều này, nên đừng đổi subnet ở một nơi mà quên nơi kia. Không cổng nào được publish ra ngoài, chỉ bind `127.0.0.1`.
 
 **Backend (Cargo workspace `backend/`):**
-- `miho-core`: phần không phụ thuộc HTTP: `Config::from_env`, `AppError`, mật khẩu/JWT, danh mục quyền, đánh số chứng từ, chuẩn hoá văn bản, ghi audit. Giá vốn thuần (FIFO, bình quân) ở `inventory.rs`; bảng tính tiền chứng từ mua/bán (§5.1.3) ở `pricing.rs`; engine ghi sổ kho chạy trong giao dịch ở `stock.rs` (`post_document`, `reverse_document`), các module mua/bán/đổi trả gọi lại engine này. Engine hạch toán dự kiến cũng đặt ở đây. Cấu trúc nhiều crate trong §3.9 của tài liệu kế hoạch chỉ là đề xuất; cấu trúc thật là 2 crate này.
+- `miho-core`: phần không phụ thuộc HTTP: `Config::from_env`, `AppError`, mật khẩu/JWT, danh mục quyền, đánh số chứng từ, chuẩn hoá văn bản, ghi audit. Giá vốn thuần (FIFO, bình quân) ở `inventory.rs`; bảng tính tiền chứng từ mua/bán (§5.1.3) ở `pricing.rs`; engine ghi sổ kho chạy trong giao dịch ở `stock.rs` (`post_document`, `reverse_document`, giữ / nhả giữ hàng `reserve` / `release`), các module mua/bán/đổi trả gọi lại engine này; quy tắc duyệt đơn bán ở `sales.rs`. Engine hạch toán dự kiến cũng đặt ở đây. Cấu trúc nhiều crate trong §3.9 của tài liệu kế hoạch chỉ là đề xuất; cấu trúc thật là 2 crate này.
 - `miho-api`: axum. Khi khởi động, `main.rs` chạy lần lượt: migration (`sqlx::migrate!("../../migrations")`) → `permissions::sync` → `bootstrap::ensure_admin` → kết nối MinIO/Redis → nạp `system_settings` (tải lại mỗi 60 giây). Route gom trong `routes/mod.rs` dưới `/api/v1`.
 - SQL dùng `sqlx::query`/`query_as` lúc runtime, không dùng macro `query!`, nên build không cần CSDL. MySQL 8.4, lưu thời gian UTC; múi giờ nghiệp vụ là UTC+7 (`sequence::vn_offset`).
 - Migration nằm trong `backend/migrations/` (đặt tên `YYYYMMDDNNNNNN_*.sql`) và tự chạy khi API khởi động. Không sửa migration đã áp dụng; thêm file mới.

@@ -18,6 +18,7 @@ pub mod price_lists;
 pub mod products;
 pub mod purchase_orders;
 pub mod roles;
+pub mod sales_orders;
 pub mod stock_documents;
 pub mod users;
 
@@ -35,6 +36,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/inventory", inventory::router())
         .nest("/stock-documents", stock_documents::router())
         .nest("/purchase-orders", purchase_orders::router())
+        .nest("/sales-orders", sales_orders::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

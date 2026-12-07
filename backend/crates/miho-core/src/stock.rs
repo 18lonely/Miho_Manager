@@ -8,6 +8,7 @@
 //! - `avg_costs` giữ số lượng và giá trị sổ sách tồn (cộng giá trị nhập, trừ giá vốn đã chốt khi xuất).
 //! - Huỷ chứng từ đã ghi sổ bằng chứng từ đảo (sửa = đảo + ghi mới), không sửa dữ liệu cũ.
 //! - Chưa hỗ trợ ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (cần job tính lại giá vốn).
+//! - Giữ hàng (`reserve` / `release`): tăng / giảm `stock_balances.qty_reserved` theo lô (FEFO), ghi `stock_reservations`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -163,6 +164,109 @@ async fn lock_avg(tx: &mut Tx<'_>, variants: &BTreeSet<u64>) -> AppResult<HashMa
         out.insert(*v, AvgState { qty, purchase_value, landed_value });
     }
     Ok(out)
+}
+
+/// Khoá trước các SKU theo đúng thứ tự engine dùng (dòng `avg_costs`, id tăng dần), để giữ / nhả hàng
+/// và ghi sổ trong cùng giao dịch không khoá chéo với phiên khác.
+pub async fn lock_variants(tx: &mut Tx<'_>, variants: &BTreeSet<u64>) -> AppResult<()> {
+    lock_avg(tx, variants).await.map(|_| ())
+}
+
+/// Một dòng cần giữ hàng: (id dòng chứng từ nguồn, SKU, số lượng theo ĐVT cơ sở).
+pub struct ReserveLine {
+    pub line_id: u64,
+    pub variant_id: u64,
+    pub base_qty: Decimal,
+}
+
+/// Giữ hàng tình trạng Tốt tại kho cho các dòng của chứng từ nguồn (đơn bán…): lấy lần lượt các dòng tồn
+/// còn khả dụng theo hạn dùng gần nhất (FEFO), bỏ lô hết hạn. Thiếu hàng thì báo đủ danh sách SKU thiếu.
+pub async fn reserve(tx: &mut Tx<'_>, source_type: &str, source_id: u64, wh: u64, lines: &[ReserveLine]) -> AppResult<()> {
+    let variants: BTreeSet<u64> = lines.iter().map(|l| l.variant_id).collect();
+    lock_variants(tx, &variants).await?;
+    let today = vn_date(Utc::now());
+    let mut short = Vec::new();
+    for v in &variants {
+        // (id dòng tồn, lô, khả dụng)
+        let rows: Vec<(u64, Option<u64>, Decimal)> = sqlx::query_as(
+            "SELECT b.id, b.lot_id, b.qty_on_hand - b.qty_reserved FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
+              WHERE b.variant_id = ? AND b.warehouse_id = ? AND b.stock_status = 'GOOD' AND b.qty_on_hand > b.qty_reserved
+                AND (lo.exp_date IS NULL OR lo.exp_date >= ?)
+              ORDER BY lo.exp_date IS NULL, lo.exp_date, b.lot_key FOR UPDATE",
+        )
+        .bind(v)
+        .bind(wh)
+        .bind(today)
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut avail: Vec<(u64, Decimal)> = rows.iter().map(|(id, _, q)| (*id, *q)).collect();
+        let lot_of: HashMap<u64, Option<u64>> = rows.iter().map(|(id, lot, _)| (*id, *lot)).collect();
+        let need: Decimal = lines.iter().filter(|l| l.variant_id == *v).map(|l| l.base_qty).sum();
+        let have: Decimal = avail.iter().map(|(_, q)| *q).sum();
+        if have < need {
+            let (sku,): (String,) = sqlx::query_as("SELECT sku FROM product_variants WHERE id = ?").bind(v).fetch_one(&mut **tx).await?;
+            short.push(format!("{sku} (cần {}, khả dụng {})", need.normalize(), have.normalize()));
+            continue;
+        }
+        for l in lines.iter().filter(|l| l.variant_id == *v) {
+            let taken = fifo_allocate(&avail, l.base_qty).expect("đã kiểm đủ hàng");
+            for (bal, q) in taken {
+                sqlx::query("UPDATE stock_balances SET qty_reserved = qty_reserved + ? WHERE id = ?")
+                    .bind(q)
+                    .bind(bal)
+                    .execute(&mut **tx)
+                    .await?;
+                sqlx::query(
+                    "INSERT INTO stock_reservations (variant_id, warehouse_id, lot_id, source_type, source_id, source_line_id, qty)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(v)
+                .bind(wh)
+                .bind(lot_of[&bal])
+                .bind(source_type)
+                .bind(source_id)
+                .bind(l.line_id)
+                .bind(q)
+                .execute(&mut **tx)
+                .await?;
+                if let Some(a) = avail.iter_mut().find(|(id, _)| *id == bal) {
+                    a.1 -= q;
+                }
+            }
+        }
+    }
+    if !short.is_empty() {
+        return Err(AppError::business("STOCK_NOT_ENOUGH", format!("Không đủ hàng khả dụng để giữ: {}", short.join("; "))));
+    }
+    Ok(())
+}
+
+/// Nhả mọi giữ hàng còn hiệu lực của chứng từ nguồn; `status` là RELEASED (huỷ / mở lại) hoặc CONSUMED (đã xuất).
+pub async fn release(tx: &mut Tx<'_>, source_type: &str, source_id: u64, status: &str) -> AppResult<()> {
+    let rows: Vec<(u64, u64, u64, Option<u64>, Decimal)> = sqlx::query_as(
+        "SELECT id, variant_id, warehouse_id, lot_id, qty FROM stock_reservations
+          WHERE source_type = ? AND source_id = ? AND status = 'ACTIVE' ORDER BY variant_id, id FOR UPDATE",
+    )
+    .bind(source_type)
+    .bind(source_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let variants: BTreeSet<u64> = rows.iter().map(|r| r.1).collect();
+    lock_variants(tx, &variants).await?;
+    for (id, variant, wh, lot, qty) in rows {
+        sqlx::query(
+            "UPDATE stock_balances SET qty_reserved = qty_reserved - ?
+              WHERE variant_id = ? AND warehouse_id = ? AND lot_key = ? AND stock_status = 'GOOD'",
+        )
+        .bind(qty)
+        .bind(variant)
+        .bind(wh)
+        .bind(lot.unwrap_or(0))
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query("UPDATE stock_reservations SET status = ? WHERE id = ?").bind(status).bind(id).execute(&mut **tx).await?;
+    }
+    Ok(())
 }
 
 async fn save_avg(tx: &mut Tx<'_>, avg: &HashMap<u64, AvgState>) -> AppResult<()> {
