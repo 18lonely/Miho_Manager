@@ -1,42 +1,32 @@
 # KẾ HOẠCH DỰ ÁN — MIHO MANAGER
-### Hệ thống quản lý bán hàng, kho, tài chính & kế toán quản trị toàn diện
+### Hệ thống quản lý bán hàng, kho, tài chính & kế toán quản trị
 
 | Mục | Nội dung |
 |---|---|
-| Phiên bản | 0.2 — đã cập nhật theo câu trả lời phiếu câu hỏi (07/12/2026); còn ít câu hỏi ở §15 |
 | Ngày | 07/12/2026 |
-| Go-live | Cuối tuần 12–13/12/2026, 1 người phát triển (xem §13, §14) |
 | Tên miền | `onlyforme.site` |
-| Phạm vi tài liệu | Phạm vi, kiến trúc, đặc tả chức năng, use case, user flow, ERD, API, lộ trình |
+| Phạm vi tài liệu | Phạm vi, nguyên tắc nghiệp vụ, kiến trúc, đặc tả chức năng, use case, user flow, ERD, API, hạch toán, yêu cầu phi chức năng, rủi ro |
+| Kế hoạch triển khai & tiến độ | [KE_HOACH_TRIEN_KHAI.md](KE_HOACH_TRIEN_KHAI.md) |
 
-**Quy ước ký hiệu trong tài liệu**
-
-| Ký hiệu | Ý nghĩa |
-|---|---|
-| ✅ | Đã chốt với chủ dự án |
-| 💡 | Đề xuất của nhóm phân tích. Các 💡 của v0.1 đã được chấp thuận toàn bộ; 💡 còn lại trong v0.2 là đề xuất mới, chờ xác nhận |
-| Qxx | Câu hỏi v0.1 đã được trả lời (§2.2) |
-| ❓ Nxx | Câu hỏi còn mở, tra cứu ở §15 |
-| GĐ1 / GĐ2 | Giai đoạn triển khai |
+GĐ1 / GĐ2: giai đoạn triển khai. Các sơ đồ kiến trúc nằm trong thư mục [`diagrams/`](diagrams/).
 
 ---
 
 ## Mục lục
 1. [Tổng quan dự án](#1-tổng-quan-dự-án)
-2. [Các quyết định đã chốt](#2-các-quyết-định-đã-chốt)
+2. [Nguyên tắc nghiệp vụ cốt lõi](#2-nguyên-tắc-nghiệp-vụ-cốt-lõi)
 3. [Kiến trúc kỹ thuật & hạ tầng](#3-kiến-trúc-kỹ-thuật--hạ-tầng)
 4. [Tác nhân & vai trò](#4-tác-nhân--vai-trò)
 5. [Đặc tả chức năng theo module](#5-đặc-tả-chức-năng-theo-module)
-6. [Tính năng dùng chung (tìm kiếm, bộ lọc, …)](#6-tính-năng-dùng-chung)
+6. [Tính năng dùng chung](#6-tính-năng-dùng-chung)
 7. [Use case](#7-use-case)
 8. [User flow](#8-user-flow)
 9. [Thiết kế CSDL — ERD](#9-thiết-kế-csdl--erd)
 10. [Thiết kế REST API](#10-thiết-kế-rest-api)
 11. [Hạch toán tự động & ánh xạ tài khoản](#11-hạch-toán-tự-động--ánh-xạ-tài-khoản)
 12. [Yêu cầu phi chức năng](#12-yêu-cầu-phi-chức-năng)
-13. [Lộ trình triển khai](#13-lộ-trình-triển-khai)
+13. [Phân mức ưu tiên](#13-phân-mức-ưu-tiên)
 14. [Rủi ro & giải pháp](#14-rủi-ro--giải-pháp)
-15. [Câu hỏi mở](#15-câu-hỏi-mở)
 
 ---
 
@@ -59,14 +49,14 @@ Xây dựng web app nội bộ cho Miho quản lý xuyên suốt: **bán hàng �
 | Nền tảng | Danh mục nền (màu nhãn), Người dùng, Vai trò & phân quyền, Nhật ký hoạt động, Log kỹ thuật, Sao lưu, **Thiết kế mẫu in kéo thả**, **Thông báo Zalo bot** |
 | AI | MCP server read-only |
 
-### 1.3 Ngoài phạm vi GĐ1 ✅
+### 1.3 Ngoài phạm vi GĐ1
 - Tích hợp sàn TMĐT (Shopee/TikTok/Lazada), API đơn vị vận chuyển, hoá đơn điện tử → nhập tay ở GĐ1, thiết kế sẵn điểm mở rộng. *Ngoại lệ:* Zalo bot (thông báo) và Google Drive (sao lưu).
 - Khuyến mãi / voucher.
 - Chi phí định kỳ tự sinh, ngân sách vs thực tế, chi phí trả trước phân bổ nhiều kỳ.
 - Đa chi nhánh / đa công ty (hệ thống phục vụ **1 công ty, nhiều kho**).
-- Ứng dụng mobile native / PWA — chỉ web responsive ✅.
-- Xác thực 2 lớp (2FA) ✅, đa ngôn ngữ (chỉ tiếng Việt) ✅, ngoại tệ (chỉ VND) ✅.
-- Chuyển dữ liệu cũ — hệ thống **bắt đầu trắng** ✅ (chỉ nhập danh mục & số dư đầu bằng tay/Excel nếu cần).
+- Ứng dụng mobile native / PWA — chỉ web responsive.
+- Xác thực 2 lớp (2FA), đa ngôn ngữ (chỉ tiếng Việt), ngoại tệ (chỉ VND).
+- Chuyển dữ liệu cũ — hệ thống **bắt đầu trắng** (chỉ nhập danh mục & số dư đầu bằng tay/Excel nếu cần).
 
 ### 1.4 Thuật ngữ
 | Thuật ngữ | Giải thích |
@@ -82,162 +72,81 @@ Xây dựng web app nội bộ cho Miho quản lý xuyên suốt: **bán hàng �
 
 ---
 
-## 2. Các quyết định đã chốt
+## 2. Nguyên tắc nghiệp vụ cốt lõi
 
-| # | Chủ đề | Quyết định ✅ |
-|---|---|---|
-| D01 | Tổ chức | 1 công ty, nhiều kho |
-| D02 | Phương pháp giá vốn | Chọn **1 phương pháp cho toàn hệ thống**: Bình quân gia quyền hoặc FIFO; chỉ đổi được khi sang kỳ kế toán mới |
-| D03 | Biến thể bình quân | Hỗ trợ cả **bình quân di động** và **bình quân cuối kỳ**, chọn khi cấu hình |
-| D04 | Mua hàng | Có module **Đơn mua hàng (PO)**: tạo → duyệt → nhập kho theo PO (nhiều lần) → công nợ NCC |
-| D05 | Thuộc tính SP | Có **biến thể**, **lô & hạn sử dụng**, **serial/IMEI** |
-| D06 | Đối tác | KH và NCC dùng chung bảng `partners`, giao diện & công nợ tách tab riêng |
-| D07 | Chi phí vận hành | Ghi nhận theo **danh mục chi phí + bộ phận**, liên kết phiếu chi hoặc ghi nợ phải trả |
-| D08 | Phân bổ chi phí — đích | Giá vốn hàng nhập (landed cost), Kênh bán, Đơn hàng/Sản phẩm, Bộ phận/Nhân viên |
-| D09 | Phân bổ chi phí — tiêu thức | Theo **doanh thu/giá trị**, theo **số lượng** |
-| D10 | Tab "Chi phí đơn hàng" | Chi phí công ty tự chịu cho đơn (ship thực trả ĐVVC, phí sàn, hoa hồng, đóng gói, phí COD…), nhập tay; dùng tính lãi ròng đơn |
-| D11 | Chế độ kế toán | **TT99/2025** (thay TT200, cập nhật v0.2) + tự động hạch toán từ chứng từ qua ánh xạ tài khoản |
-| D12 | Tích hợp GĐ1 | Không tích hợp bên ngoài |
-| D13 | Frontend | **React + Vite (SPA)**, TypeScript |
-| D14 | MCP | **Read-only qua view báo cáo + che PII**, token riêng, giới hạn truy vấn |
-| D15 | VAT | Tính **theo từng dòng sản phẩm**; giá niêm yết **chưa gồm VAT** |
-| D16 | Trạng thái đơn bổ sung | **Chờ duyệt**, **Đã huỷ**, **Giao thất bại/Hoàn về**, **trạng thái thanh toán riêng** |
-| D17 | Liên kết đơn – kho | "Đã xác nhận" → **giữ hàng**; "Đã xuất hàng" → **tự sinh phiếu xuất**, trừ tồn, chốt giá vốn |
-| D18 | Đổi trả | KH trả hàng, KH đổi hàng, Trả hàng NCC |
-| D19 | Chính sách giá & nợ | Bảng giá theo loại KH, chiết khấu từng dòng, hạn mức nợ & hạn thanh toán |
-| D20 | Sao lưu | Tự động hằng ngày, giữ local + đẩy 1 bản ra ngoài VPS |
-| D21 | Backend | Rust, RESTful API, MySQL, Redis, MinIO, Docker trên Windows 11, Cloudflare Tunnel |
-| D22 | Quy mô | 1.000 người dùng đồng thời; rate limit theo IP gốc; file upload ≤ 10 MB |
-
-### 2.2 Quyết định bổ sung v0.2 (từ phiếu câu hỏi)
-
-| Mã | Chủ đề | Quyết định ✅ |
-|---|---|---|
-| Q01 | Thiết bị | Chỉ web responsive |
-| Q56 | Nguồn lực | 1 người, go-live cuối tuần 12–13/12/2026, **toàn bộ 4 nhóm module** (bán hàng, mua hàng & kho, tài chính, kế toán & báo cáo) |
-| Q57 | Dữ liệu cũ | Bắt đầu trắng |
-| Q58 | Tên miền | `onlyforme.site` |
-| Q63 | Quy mô | Người dùng nội bộ; ~200 đơn/ngày, ~200 SKU, 2 kho |
-| Q11 | Ghi nhận doanh thu | Khi **Đã giao**; xuất hàng ghi qua TK 157 |
-| Q12 | Hoàn tất | Tự động khi Đã giao + thanh toán đủ |
-| Q13 | Phí ship thu khách | **Không chịu VAT**, hạch toán doanh thu dịch vụ **5113** |
-| Q14 | Làm tròn | Đến đồng ở từng dòng, tổng = cộng dòng |
-| Q15 | Duyệt đơn | **1 cấp**; quy tắc: CK vượt %, vượt hạn mức nợ, giá dưới giá vốn, tổng đơn lớn — ngưỡng & vai trò duyệt cấu hình trong Quản trị |
-| Q16 | Hạn thanh toán | Tính từ **ngày giao** |
-| Q17 | Thiếu tồn | **Chặn** xác nhận |
-| Q18 | Lô/serial | Thủ kho chọn khi xuất (gợi ý FEFO) |
-| Q19 | Giao thất bại | Phí ship chiều về công ty chịu (ghi chi phí đơn); cho **giao lại trên cùng đơn** |
-| Q55 | Huỷ đơn đã thu | Người dùng chọn hoàn tiền hoặc giữ làm tiền khách trả trước |
-| Q38 | Mẫu in | Đủ mọi mẫu; **thiết kế kéo thả trên web**; thông tin cố định (công ty, logo, chân trang…) sửa trực tiếp trên web |
-| Q20 | Địa chỉ | **Nhập tự do** (1 ô văn bản, không chọn tỉnh/xã) |
-| Q21 | SĐT KH | **Duy nhất**, mỗi KH **1 SĐT** |
-| Q22 | Loại KH | Tự thiết lập trong Danh mục nền |
-| Q23 | Bù trừ công nợ KH–NCC | Không cần |
-| Q24 | Nhận vượt PO | Cho phép, tối đa % cấu hình |
-| Q25 | Công nợ NCC | Ghi khi **nhập kho** |
-| Q26 | Landed cost | Phần của hàng đã bán → giá vốn kỳ hiện tại; hạch toán **tách TK 1562** |
-| Q27 | Đổi hàng | Hàng mới theo **giá hiện hành**; hàng giao mới **đi qua giao vận** như đơn thường |
-| Q28 | Trả NCC | Bắt buộc gắn phiếu nhập gốc |
-| Q29 | Trả không đơn gốc | Không cho phép |
-| Q30 | Tồn tối thiểu | Theo **SKU × kho** |
-| Q31 | Vị trí kho | **1 cấp** mã vị trí; **1 SKU chỉ 1 vị trí trong 1 kho** |
-| Q32 | Chuyển kho | 2 bước (xuất → đang chuyển → nhận) |
-| Q33 | Hàng lỗi | Tình trạng "Lỗi" trong cùng kho; huỷ ghi **632**; **cần duyệt** trước khi huỷ/thanh lý |
-| Q34 | Kiểm kê | Không khoá, tự tính biến động sau thời điểm chụp sổ |
-| Q35 | Tồn âm | Tuyệt đối cấm |
-| Q36 | Giá vốn | **Chung toàn công ty** |
-| Q37 | Lô/serial + FIFO | Giá vốn = giá nhập của **chính lô/serial** được xuất |
-| Q59 | Hết hạn | **Chặn bán & xuất** (trừ xuất huỷ / trả NCC); ngưỡng cảnh báo đặt theo SP |
-| Q39 | Duyệt phiếu thu/chi | Không duyệt, ghi sổ ngay |
-| Q46 | Lương | Chi tiết **từng nhân viên** |
-| Q47 | Phân bổ quản trị | Chỉ báo cáo, **không** sinh bút toán; quy tắc **độc lập**; bộ phận/NV theo **doanh thu do NV phụ trách** |
-| Q48 | Tiền tệ | Chỉ VND |
-| Q60 | COD & tiền sàn | Quản lý như **công nợ phải thu với ĐVVC/sàn** + màn hình **đối soát nhập tay** |
-| Q49 | Kỳ kế toán | Theo tháng; năm tài chính mặc định bắt đầu tháng 1 (❓N7) |
-| Q50 | Chế độ kế toán | **TT99/2025** |
-| Q61 | Sổ sách | NKC + **Sổ cái + Bảng cân đối phát sinh** |
-| Q62 | Kết chuyển 911 | Tự động khi đóng kỳ |
-| Q40 | 2FA | Không dùng |
-| Q41 | UI | **Ant Design** |
-| Q42 | IP văn phòng | Có, ~10 người/IP |
-| Q43 | Quét virus | Có (ClamAV) |
-| Q44 | VPS | Intel Core i7 thế hệ 6 (4 nhân/8 luồng), 16 GB RAM, SSD 256 GB |
-| Q45 | Backup ngoài | **Google Drive** |
-| Q51 | Phạm vi dữ liệu | Sales chỉ thấy KH & đơn mình phụ trách; Thủ kho chỉ thấy kho được gán; vai trò khác thấy tất cả |
-| Q52 | Lưu log | Nhật ký hoạt động **vĩnh viễn**; log kỹ thuật **30 ngày** |
-| Q53 | Thông báo | Trong app + **Zalo bot gửi vào nhóm Zalo nội bộ** |
-| Q54 | Ngôn ngữ | Chỉ tiếng Việt |
-| Q64 | AI agent | Claude Desktop / Claude Code, kết nối qua Internet (tunnel + token) |
-| Q65 | Dữ liệu MCP | Dataset §5.17 đủ; agent **được thấy giá vốn & lãi** |
-| §11 | Đề xuất 💡 | **Đồng ý toàn bộ** các đề xuất 💡 của v0.1 → từ v0.2 coi như ✅ |
+| Nhóm | Nguyên tắc |
+|---|---|
+| Tổ chức | 1 công ty, nhiều kho (hiện 2 kho). Người dùng nội bộ, khoảng 200 đơn/ngày, 200 SKU. Chỉ VND, chỉ tiếng Việt, chỉ web responsive (không app native/PWA), không xác thực 2 lớp. Hệ thống bắt đầu với dữ liệu trắng; danh mục và số dư đầu nhập tay hoặc import Excel |
+| Quy mô kỹ thuật | Chịu tải 1.000 người dùng đồng thời; rate limit theo IP gốc; file upload ≤ 10 MB |
+| Sản phẩm | Có biến thể, lô & hạn dùng, serial/IMEI, đơn vị quy đổi (không BOM). Tồn tối thiểu đặt theo SKU × kho. Mỗi SKU có đúng 1 vị trí (mã 1 cấp) trong mỗi kho |
+| Giá vốn | Một phương pháp cho toàn hệ thống: FIFO, bình quân di động hoặc bình quân cuối kỳ; chỉ đổi khi sang kỳ kế toán chưa phát sinh chứng từ. Giá vốn tính chung toàn công ty, không theo kho. Với FIFO, hàng theo lô/serial lấy giá nhập của chính lô/serial được xuất |
+| Kho | Tuyệt đối cấm tồn âm. Chuyển kho 2 bước (xuất → đang chuyển → nhận). Hàng lỗi là tình trạng "Lỗi" trong cùng kho; huỷ ghi 632, huỷ và thanh lý phải được duyệt. Kiểm kê không khoá kho, tự tính biến động sau thời điểm chụp sổ. Lô hết hạn bị chặn bán và xuất, trừ xuất huỷ và trả NCC; ngưỡng cảnh báo cận date đặt theo sản phẩm |
+| Đối tác | Khách hàng, nhà cung cấp, ĐVVC và sàn dùng chung bảng `partners`, giao diện và công nợ tách riêng. Mỗi khách hàng 1 SĐT, SĐT là duy nhất. Địa chỉ nhập tự do trong 1 ô. Loại khách hàng do người dùng tự thiết lập. Không bù trừ công nợ phải thu với phải trả của cùng đối tác |
+| Chính sách giá & nợ | Bảng giá theo loại khách hàng, chiết khấu từng dòng, hạn mức nợ và số ngày được nợ cho từng khách hàng. Hạn thanh toán tính từ ngày giao |
+| Bán hàng | VAT tính theo từng dòng, giá niêm yết chưa gồm VAT. Phí ship thu khách không chịu VAT, hạch toán doanh thu dịch vụ 5113. Làm tròn đến đồng ở từng dòng, tổng bằng cộng các dòng. Duyệt đơn 1 cấp theo quy tắc (chiết khấu vượt %, vượt hạn mức nợ, giá dưới giá vốn, tổng đơn lớn), ngưỡng và vai trò duyệt cấu hình được. "Đã xác nhận" giữ hàng, thiếu tồn thì chặn xác nhận. "Đã xuất hàng" tự sinh phiếu xuất, trừ tồn, chốt giá vốn, ghi qua TK 157. Doanh thu ghi nhận khi "Đã giao". Đơn tự hoàn tất khi đã giao và thanh toán đủ. Thủ kho chọn lô/serial khi xuất, hệ thống gợi ý FEFO |
+| Giao hàng | Giao thất bại: phí ship chiều về do công ty chịu (ghi chi phí đơn hàng), được giao lại trên cùng đơn. Huỷ đơn đã thu tiền: người dùng chọn hoàn tiền hoặc giữ làm tiền khách trả trước |
+| Mua hàng | Đơn mua (PO): tạo → duyệt → nhập kho theo PO nhiều lần → công nợ NCC. Cho nhận vượt số lượng đặt tối đa % cấu hình. Công nợ NCC ghi khi nhập kho. Chi phí mua hàng (landed cost) hạch toán tách TK 1562; phần thuộc hàng đã bán đưa vào giá vốn kỳ hiện tại |
+| Đổi trả | Khách trả hàng, khách đổi hàng, trả hàng NCC. Hàng đổi mới tính theo giá hiện hành và đi qua giao vận như đơn thường. Trả NCC bắt buộc gắn phiếu nhập gốc. Không cho trả hàng không có đơn gốc |
+| Thu chi & công nợ | Phiếu thu/chi không qua duyệt, ghi sổ ngay. Tiền COD và tiền sàn quản lý như công nợ phải thu với ĐVVC/sàn, đối soát bằng phiếu nhập tay |
+| Chi phí | Chi phí vận hành ghi theo danh mục chi phí + bộ phận, liên kết phiếu chi hoặc ghi nợ phải trả. Lương ghi chi tiết từng nhân viên. Chi phí đơn hàng (ship thực trả, phí sàn, hoa hồng, đóng gói, phí COD…) nhập tay trên đơn để tính lãi ròng đơn |
+| Phân bổ chi phí | Đích: giá vốn hàng nhập, kênh bán, đơn hàng/sản phẩm, bộ phận/nhân viên. Tiêu thức: doanh thu/giá trị hoặc số lượng. Phân bổ quản trị chỉ phục vụ báo cáo, không sinh bút toán; mỗi quy tắc chạy độc lập; bộ phận/nhân viên phân bổ theo doanh thu do nhân viên phụ trách |
+| Kế toán | Chế độ TT99/2025, hạch toán tự động từ chứng từ qua bảng ánh xạ tài khoản. Kỳ kế toán theo tháng, năm tài chính mặc định bắt đầu tháng 1. Sổ nhật ký chung, Sổ cái, Bảng cân đối phát sinh. Kết chuyển 911 tự động khi đóng kỳ |
+| Phân quyền | Quyền chi tiết tới từng nút bấm. Phạm vi dữ liệu: Sales chỉ thấy khách hàng và đơn mình phụ trách, Thủ kho chỉ thấy kho được gán, vai trò khác thấy tất cả |
+| Nhật ký | Nhật ký hoạt động lưu vĩnh viễn; log kỹ thuật lưu 30 ngày |
+| Thông báo | Trong app và Zalo bot gửi vào nhóm Zalo nội bộ |
+| Sao lưu | Tự động hằng ngày, giữ bản local và đẩy 1 bản ra Google Drive |
+| Tích hợp | GĐ1 không tích hợp sàn TMĐT, API ĐVVC hay hoá đơn điện tử; ngoại lệ là Zalo bot và Google Drive. MCP server chỉ đọc cho Claude Desktop / Claude Code qua Internet (tunnel + token); agent được xem giá vốn và lãi, dữ liệu cá nhân bị che |
 
 ---
 
 ## 3. Kiến trúc kỹ thuật & hạ tầng
 
 ### 3.1 Công nghệ
-| Lớp | Công nghệ | Ghi chú |
+
+![Công nghệ sử dụng](diagrams/cong-nghe.svg)
+
+| Lớp | Công nghệ | Trạng thái |
 |---|---|---|
-| Backend API | Rust (stable), **axum** + tokio + tower | ✅ Rust; 💡 chọn axum |
-| Truy cập DB | **sqlx** (MySQL, compile-time checked query) | 💡 |
-| Tiền tệ / số lượng | `rust_decimal` | Không dùng float cho tiền |
-| CSDL | **MySQL 8.4 LTS**, InnoDB, `utf8mb4` | ✅ MySQL; 💡 phiên bản |
-| Cache / rate limit / queue | **Redis 7** | ✅ |
-| Lưu file | **MinIO** (S3 compatible) | ✅ |
-| Tài liệu API | OpenAPI 3 (utoipa) + Swagger UI (chỉ nội bộ) | 💡 |
-| Job nền | Worker Rust riêng, hàng đợi trên Redis Streams | 💡 xuất Excel, tính giá vốn, phân bổ, sao lưu |
-| Auth | Access token JWT ngắn hạn + refresh token httpOnly cookie, mật khẩu Argon2id; không 2FA | ✅ |
-| Frontend | React 18 + Vite + TypeScript, **Ant Design 5** (ProTable/ProForm), TanStack Query, React Hook Form + Zod | ✅ |
-| Thiết kế mẫu in | **pdfme** (designer kéo thả mã nguồn mở, có bảng, barcode/QR, xuất PDF) nhúng vào React | 💡 cho Q38 kéo thả |
-| Thông báo Zalo | Worker gửi qua API Zalo Bot vào nhóm nội bộ | ✅ Q53 |
-| Quét virus | ClamAV (container `clamav`, giao tiếp clamd) | ✅ Q43 |
-| Sao lưu ngoài | `rclone` → Google Drive | ✅ Q45 |
-| Biểu đồ | Apache ECharts | 💡 |
-| Excel | `rust_xlsxwriter` (xuất), `calamine` (nhập) | 💡 |
-| MCP | Rust, SDK chính thức `rmcp`, transport Streamable HTTP | 💡 |
-| Log | `tracing` JSON → file xoay vòng + bảng `tech_logs` (WARN trở lên) | 💡 |
-| Hạ tầng | Docker Desktop (WSL2) trên Windows 11, Cloudflare Tunnel | ✅ |
+| Backend API | Rust (stable), **axum** + tokio + tower | Đang dùng |
+| Truy cập DB | **sqlx** (MySQL), truy vấn lúc chạy bằng `query`/`query_as`, build không cần CSDL | Đang dùng |
+| Tiền tệ / số lượng | `rust_decimal`, không dùng float cho tiền | Đang dùng |
+| CSDL | **MySQL 8.4 LTS**, InnoDB, `utf8mb4` | Đang dùng |
+| Cache / rate limit | **Redis 7** | Đang dùng |
+| Lưu file | **MinIO** (S3 compatible), build từ mã nguồn tag `RELEASE.2025-10-15T17-29-55Z` | Đang dùng |
+| Quét virus | **ClamAV** (container `clamav`, giao tiếp clamd) | Đang dùng |
+| Auth | Access token JWT ngắn hạn + refresh token cookie HttpOnly, mật khẩu Argon2id | Đang dùng |
+| Log | `tracing` + `tracing-subscriber` (JSON) | Đang dùng; ghi bảng `tech_logs` (WARN trở lên) dự kiến |
+| Frontend | React 18 + Vite + TypeScript, **Ant Design 5**, TanStack Query, React Router | Đang dùng |
+| Form phức tạp | React Hook Form + Zod | Dự kiến (hiện dùng Form của Ant Design) |
+| Tài liệu API | OpenAPI 3 (utoipa) + Swagger UI, chỉ truy cập nội bộ | Dự kiến |
+| Job nền | Worker Rust riêng, hàng đợi trên Redis Streams: xuất Excel, tính giá vốn, phân bổ, sao lưu, gửi thông báo | Dự kiến |
+| Thiết kế mẫu in | **pdfme** (designer kéo thả mã nguồn mở, có bảng, barcode/QR, xuất PDF) nhúng vào React | Dự kiến |
+| Thông báo Zalo | Worker gửi qua API Zalo Bot vào nhóm nội bộ | Dự kiến |
+| Sao lưu ngoài | `rclone` → Google Drive | Dự kiến |
+| Biểu đồ | Apache ECharts | Dự kiến |
+| Excel | `rust_xlsxwriter` (xuất), `calamine` (nhập) | Dự kiến |
+| MCP | Rust, SDK chính thức `rmcp`, transport Streamable HTTP | Dự kiến |
+| Hạ tầng | Docker Desktop (WSL2) trên Windows 11, Cloudflare Tunnel | Đang dùng |
 
 ### 3.2 Sơ đồ triển khai
 
-```mermaid
-flowchart LR
-    U["Người dùng<br/>(trình duyệt)"] -->|HTTPS| CF["Cloudflare Edge<br/>WAF · DDoS · Cache tĩnh"]
-    AG["AI Agent"] -->|HTTPS + Bearer token| CF
-    CF -->|Tunnel| CFD
+![Sơ đồ triển khai](diagrams/trien-khai.svg)
 
-    subgraph VPS["VPS Windows 11 — Docker Desktop (WSL2)"]
-        CFD["cloudflared"] --> GW["web (Nginx)<br/>SPA tĩnh + reverse proxy<br/>giới hạn body 10 MB"]
-        CFD --> MCP["mcp-server (Rust)"]
-        GW -->|/api| API["api (Rust/axum)<br/>N replicas"]
-        API --> R[("Redis")]
-        API --> DB[("MySQL 8")]
-        API --> S3[("MinIO")]
-        WK["worker (Rust)<br/>job nền"] --> R
-        WK --> DB
-        WK --> S3
-        MCP -->|user mcp_reader<br/>SELECT trên view| DB
-        MCP --> R
-        BK["backup (cron)"] --> DB
-        BK --> S3
-    end
-    API --> AV["clamav"]
-    WK -->|Zalo Bot API| ZL["Nhóm Zalo nội bộ"]
-    BK -->|rclone| EXT[("Google Drive")]
-```
+**Docker services:**
+- Đang chạy: `mysql`, `redis`, `minio`, `clamav`, `api`, `web`; `cloudflared` bật bằng `docker compose --profile tunnel up -d`.
+- Dự kiến: `worker`, `mcp`, `backup`; `api` chạy 2 replica khi cần tăng tải.
+- Không publish cổng nào ra Internet, các cổng chỉ bind `127.0.0.1`; mọi truy cập từ ngoài đi qua tunnel.
 
-**Docker services:** `cloudflared`, `web`, `api` (2 replica), `worker`, `mcp`, `mysql`, `redis`, `minio`, `clamav`, `backup`. Không publish cổng nào ra Internet; mọi truy cập đi qua tunnel.
-
-**Hostname (Cloudflare Tunnel)** 💡: `app.onlyforme.site` → web/api · `mcp.onlyforme.site` → mcp · `files.onlyforme.site` (tuỳ chọn, presigned URL MinIO). ❓N4: tên miền đã trỏ nameserver về Cloudflare chưa?
+**Hostname (Cloudflare Tunnel):** `app.onlyforme.site` → web/api · `mcp.onlyforme.site` → mcp · `files.onlyforme.site` (tuỳ chọn, presigned URL MinIO). Nameserver của `onlyforme.site` đặt tại Cloudflare.
 
 ### 3.3 Rate limit theo IP gốc
 - **Xác định IP gốc**: lấy header `CF-Connecting-IP` **chỉ khi** kết nối đến từ container `cloudflared` (mạng Docker nội bộ); ngược lại dùng IP socket. Không tin `X-Forwarded-For` từ client.
 - **Thuật toán**: GCRA / sliding window bằng Lua script trên Redis (atomic), hoạt động đúng khi chạy nhiều replica API.
-- **Tầng giới hạn** 💡 (giá trị cấu hình được trong Quản trị hệ thống):
+- **Tầng giới hạn** (giá trị cấu hình được trong Quản trị hệ thống):
 
-| Nhóm | Khoá | Mặc định đề xuất |
+| Nhóm | Khoá | Mặc định |
 |---|---|---|
-| Toàn cục | IP | 1.500 req/phút (đủ cho ~10 người chung IP văn phòng, Q42) |
+| Toàn cục | IP | 1.500 req/phút (đủ cho ~10 người chung IP văn phòng) |
 | Đăng nhập | IP + username | 10 lần/15 phút; sai 5 lần liên tiếp → khoá tài khoản 15 phút |
 | Upload | IP + user | 30 file/phút |
 | Xuất file / báo cáo nặng | user | 10 lần/phút |
@@ -245,24 +154,24 @@ flowchart LR
 | MCP | token | 60 truy vấn/phút |
 
 - Trả `429 Too Many Requests` + `Retry-After`, `X-RateLimit-Limit/Remaining/Reset`.
-- Danh sách IP whitelist/blacklist quản lý trên giao diện. Văn phòng ~10 người chung 1 IP (Q42): hạn mức toàn cục theo IP đã nâng; có thể khai báo IP văn phòng vào nhóm "tin cậy" với hạn mức riêng. Giới hạn theo `user_id` vẫn áp dụng nên 1 người không làm nghẽn cả văn phòng.
+- Danh sách IP whitelist/blacklist quản lý trên giao diện. Văn phòng ~10 người chung 1 IP: hạn mức toàn cục theo IP đã nâng; có thể khai báo IP văn phòng vào nhóm "tin cậy" với hạn mức riêng. Giới hạn theo `user_id` vẫn áp dụng nên 1 người không làm nghẽn cả văn phòng.
 - Tuỳ chọn thêm lớp Cloudflare WAF Rate Limiting Rules ở edge.
 
 ### 3.4 Upload file (≤ 10 MB)
 - Chặn 3 lớp: Nginx `client_max_body_size 10m`, axum `DefaultBodyLimit`, kiểm tra lại khi stream vào MinIO.
-- Whitelist định dạng 💡: ảnh `jpg/png/webp`, tài liệu `pdf/xlsx/docx`, kiểm tra **magic bytes** (không tin đuôi file/Content-Type).
+- Whitelist định dạng: ảnh `jpg/png/webp`, tài liệu `pdf/xlsx/docx`, kiểm tra **magic bytes** (không tin đuôi file/Content-Type).
 - Ảnh sản phẩm: tự tạo thumbnail (200px, 600px) bằng worker, chuyển `webp`, xoá EXIF.
 - File lưu MinIO theo key `yyyy/mm/<uuid>.<ext>`; metadata trong bảng `files`. Tải xuống qua API (kiểm quyền) hoặc presigned URL hết hạn 5 phút.
-- Quét virus bằng ClamAV trước khi lưu MinIO ✅ (file nhiễm → từ chối, ghi log cảnh báo).
+- Quét virus bằng ClamAV trước khi lưu MinIO (file nhiễm → từ chối, ghi log cảnh báo).
 
 ### 3.5 Đáp ứng 1.000 người dùng đồng thời
 - 1.000 CCU ≈ 50–200 req/s giờ cao điểm (ước tính, mỗi user 1 thao tác / 5–20 giây). axum xử lý dễ dàng; nút thắt là MySQL.
 - Biện pháp: connection pool (sqlx, 50–100 kết nối), index theo các bộ lọc chính, phân trang server-side, cache Redis cho danh mục/quyền/cấu hình (invalidate theo sự kiện), báo cáo nặng đọc từ bảng tổng hợp (`report_daily_*`) cập nhật bởi worker, xuất Excel chạy nền.
 - Bảng lớn (`activity_logs`, `stock_moves`, `journal_lines`) dùng **partition theo tháng**.
 - Kiểm thử tải bằng k6 với kịch bản 1.000 VU trước go-live.
-- **Khối lượng dữ liệu thực tế nhỏ** (Q63: ~200 đơn/ngày ≈ 73.000 đơn/năm, 200 SKU, 2 kho) → CSDL sau 1 năm chỉ vài GB; nút thắt chính là RAM của VPS.
+- **Khối lượng dữ liệu thực tế nhỏ** (~200 đơn/ngày ≈ 73.000 đơn/năm, 200 SKU, 2 kho) → CSDL sau 1 năm chỉ vài GB; nút thắt chính là RAM của VPS.
 
-**Phân bổ tài nguyên trên VPS (i7 thế hệ 6, 4C/8T, 16 GB RAM, SSD 256 GB)** 💡
+**Phân bổ tài nguyên trên VPS (i7 thế hệ 6, 4C/8T, 16 GB RAM, SSD 256 GB)**
 
 | Thành phần | RAM | Ghi chú |
 |---|---|---|
@@ -300,9 +209,9 @@ flowchart LR
 - Optimistic locking (`version`) chống ghi đè khi 2 người cùng sửa.
 - Mọi thao tác ghi đều ghi `activity_logs` (trước/sau).
 - Secret qua biến môi trường / Docker secrets, không commit.
-- Truy cập MinIO console, Swagger, Adminer… chỉ qua Cloudflare Access (Zero Trust) 💡.
+- Truy cập MinIO console, Swagger, Adminer… chỉ qua Cloudflare Access (Zero Trust).
 
-### 3.8 Sao lưu ✅ (chi tiết 💡)
+### 3.8 Sao lưu
 | Đối tượng | Cách | Tần suất | Lưu giữ |
 |---|---|---|---|
 | MySQL | `mysqldump --single-transaction` + nén + mã hoá AES | Hằng ngày 01:00 + binlog để khôi phục theo thời điểm | Local: 7 bản ngày (ổ 256 GB). Google Drive: 30 bản ngày, 12 bản tháng |
@@ -310,23 +219,21 @@ flowchart LR
 | Cấu hình | `.env`, `docker-compose`, cert tunnel | Mỗi lần thay đổi | — |
 
 - Kiểm tra khôi phục tự động hằng tuần vào DB tạm, báo kết quả trên màn hình Sao lưu; lỗi sao lưu → gửi Zalo.
-- Đích ngoài VPS: **Google Drive** qua `rclone` ✅. Bản sao luôn được mã hoá trước khi đẩy lên. ❓N5: tài khoản Google cá nhân (15 GB) hay Google Workspace?
+- Đích ngoài VPS: **Google Drive** qua `rclone`. Bản sao luôn được mã hoá trước khi đẩy lên.
 
-### 3.9 Cấu trúc mã nguồn 💡
+### 3.9 Cấu trúc mã nguồn
 ```
-miho/
-├─ backend/                 # Cargo workspace
-│  ├─ crates/domain/        # entity, quy tắc nghiệp vụ thuần
-│  ├─ crates/infra/         # sqlx repo, redis, minio
-│  ├─ crates/accounting/    # engine hạch toán, giá vốn
-│  ├─ crates/api/           # axum handlers, middleware (auth, rbac, ratelimit, audit)
-│  ├─ crates/worker/        # job nền
-│  ├─ crates/mcp/           # MCP server
-│  └─ migrations/           # sqlx migrate
-├─ frontend/                # React + Vite
-├─ deploy/                  # docker-compose, nginx, cloudflared, backup scripts
-└─ docs/
+MihoManager/
+├─ backend/                  # Cargo workspace
+│  ├─ crates/miho-core/      # phần không phụ thuộc HTTP: cấu hình, lỗi, mật khẩu/JWT, danh mục quyền,
+│  │                         # đánh số chứng từ, chuẩn hoá văn bản, ghi audit; engine tồn kho, giá vốn, hạch toán
+│  ├─ crates/miho-api/       # axum: route /api/v1, extractor AuthUser, rate limit, upload/MinIO/ClamAV
+│  └─ migrations/            # sqlx migrate, tự chạy khi API khởi động
+├─ frontend/                 # React + Vite + Ant Design
+├─ deploy/                   # docker-compose, nginx, Dockerfile MinIO, .env.example
+└─ docs/                     # tài liệu dự án, sơ đồ
 ```
+Worker và MCP server dự kiến là các crate binary bổ sung trong cùng workspace, dùng chung `miho-core`.
 
 ---
 
@@ -345,7 +252,7 @@ miho/
 | AI Agent | Đọc dữ liệu qua MCP |
 | Hệ thống (System) | Job nền: giá vốn, phân bổ, sao lưu, cảnh báo |
 
-### 4.2 Vai trò mặc định 💡
+### 4.2 Vai trò mặc định
 Admin, Giám đốc, Quản lý bán hàng, Nhân viên kinh doanh, Mua hàng, Thủ kho, Thủ quỹ, Kế toán. Vai trò là dữ liệu — Admin tạo thêm/sửa tuỳ ý (vai trò `Admin` hệ thống không xoá được).
 
 ---
@@ -359,24 +266,24 @@ Admin, Giám đốc, Quản lý bán hàng, Nhân viên kinh doanh, Mua hàng, T
 #### 5.1.1 Thông tin đơn
 | Trường | Kiểu | Bắt buộc | Ghi chú |
 |---|---|---|---|
-| Mã đơn | text | Tự sinh | Mẫu 💡 `DH{YYMM}{#####}`, cấu hình được |
+| Mã đơn | text | Tự sinh | Mẫu `DH{YYMM}{#####}`, cấu hình được |
 | Khách hàng | ref partners (is_customer) | ✔ | Chọn nhanh / tạo nhanh KH; tự điền SĐT, địa chỉ mặc định, bảng giá, NV phụ trách |
 | Kênh bán hàng | ref sales_channels | ✔ | |
-| Đơn vị vận chuyển | ref shipping_carriers | | Có "Tự giao" / "Khách tự lấy" 💡 |
+| Đơn vị vận chuyển | ref shipping_carriers | | Có "Tự giao" / "Khách tự lấy" |
 | Kho xuất hàng | ref warehouses | ✔ | Chỉ kho user được phân quyền |
 | Ngày đặt hàng | datetime | ✔ | Mặc định hiện tại |
 | Ngày giao dự kiến | date | | ≥ ngày đặt |
 | NV phụ trách | ref users | ✔ | Mặc định người tạo / NV phụ trách KH |
 | Người nhận | text | ✔ | |
-| Địa chỉ giao hàng | text tự do | ✔ | Q20 ✅ nhập tự do; mặc định lấy địa chỉ KH, sửa được trên đơn |
+| Địa chỉ giao hàng | text tự do | ✔ | nhập tự do; mặc định lấy địa chỉ KH, sửa được trên đơn |
 | SĐT liên hệ | text | ✔ | Kiểm tra định dạng VN; mặc định SĐT KH, sửa được trên đơn (người nhận khác) |
-| Bên thu tiền | enum | ✔ | Q60 ✅ **Khách trả trực tiếp** / **ĐVVC thu hộ (COD)** / **Sàn thu hộ** — quyết định đối tượng công nợ của đơn |
+| Bên thu tiền | enum | ✔ | **Khách trả trực tiếp** / **ĐVVC thu hộ (COD)** / **Sàn thu hộ** — quyết định đối tượng công nợ của đơn |
 | Số tiền COD | money | | Mặc định = Tổng thanh toán − đã thu trước; chỉ với bên thu là ĐVVC |
 | Mã vận đơn | text | | Nhập khi giao cho ĐVVC |
 | Ghi chú đơn hàng | text | | In ra phiếu giao |
-| Ghi chú nội bộ 💡 | text | | Không in |
+| Ghi chú nội bộ | text | | Không in |
 | Bảng giá áp dụng | ref price_lists | | Theo loại KH, sửa được nếu có quyền |
-| Hạn thanh toán | date | | = **ngày giao** + số ngày được nợ của KH (Q16 ✅) |
+| Hạn thanh toán | date | | = **ngày giao** + số ngày được nợ của KH |
 | Trạng thái đơn | enum | | Xem 5.1.4 |
 | Trạng thái thanh toán | enum | | Chưa TT / TT một phần / Đã TT / Đã hoàn tiền (một phần/toàn bộ) |
 | Đính kèm | files | | ≤ 10 MB/file |
@@ -386,13 +293,13 @@ Admin, Giám đốc, Quản lý bán hàng, Nhân viên kinh doanh, Mua hàng, T
 |---|---|
 | SKU / tên / ảnh | Tìm theo SKU, tên, barcode; quét mã vạch |
 | ĐVT | Chọn trong các ĐVT quy đổi của SP; tự tính `base_qty = qty × hệ số` |
-| Số lượng | > 0; hiển thị tồn khả dụng (đã trừ lô hết hạn); **chặn xác nhận** nếu vượt (Q17 ✅) |
+| Số lượng | > 0; hiển thị tồn khả dụng (đã trừ lô hết hạn); **chặn xác nhận** nếu vượt |
 | Đơn giá | Lấy theo bảng giá → giá niêm yết; sửa được nếu có quyền `sales.order.edit_price` |
 | Chiết khấu dòng | % hoặc số tiền |
 | Thuế suất | Mặc định theo SP (0/5/8/10%/KCT) |
 | Thành tiền | Tự tính |
 | Giá vốn | Chỉ hiển thị với quyền `product.cost.view`; chốt khi xuất kho |
-| Lô / Serial | Thủ kho chọn ở bước xuất kho, hệ thống gợi ý lô hạn gần nhất (Q18 ✅) |
+| Lô / Serial | Thủ kho chọn ở bước xuất kho, hệ thống gợi ý lô hạn gần nhất |
 
 #### 5.1.3 Bảng tính đơn hàng
 ```
@@ -404,73 +311,73 @@ CHIẾT KHẤU TOÀN ĐƠN         = % × Tạm tính          hoặc  số ti�
    → phân bổ xuống từng dòng theo tỷ lệ Tiền hàng dòng (để tính VAT đúng)
 Giá tính thuế dòng          = Tiền hàng dòng − CK toàn đơn phân bổ
 VAT dòng                    = Giá tính thuế dòng × Thuế suất dòng
-THUẾ VAT                    = Σ VAT dòng  (phí vận chuyển KHÔNG chịu VAT — Q13 ✅)
+THUẾ VAT                    = Σ VAT dòng  (phí vận chuyển KHÔNG chịu VAT)
 PHÍ VẬN CHUYỂN              = phí thu của khách → doanh thu dịch vụ 5113
 TỔNG THANH TOÁN             = Tạm tính − CK toàn đơn + Phí vận chuyển + Thuế VAT
 Đã thanh toán / Còn phải thu
 ```
-- Làm tròn ✅ (Q14): làm tròn đến đồng ở **từng dòng** (CK phân bổ, giá tính thuế, VAT); các tổng = cộng các dòng đã làm tròn. Phần lệch do phân bổ CK toàn đơn dồn vào dòng có giá trị lớn nhất.
+- Làm tròn: làm tròn đến đồng ở **từng dòng** (CK phân bổ, giá tính thuế, VAT); các tổng = cộng các dòng đã làm tròn. Phần lệch do phân bổ CK toàn đơn dồn vào dòng có giá trị lớn nhất.
 - Hiển thị thêm (theo quyền): **Giá vốn**, **Chi phí đơn hàng**, **Lãi gộp** = DT thuần − Giá vốn, **Lãi ròng đơn** = Lãi gộp − Chi phí đơn hàng.
 
-#### 5.1.4 Trạng thái đơn ✅
+#### 5.1.4 Trạng thái đơn
 | Mã | Trạng thái | Ý nghĩa / tác động |
 |---|---|---|
 | DRAFT | Nháp | Sửa tự do, không tác động kho/công nợ |
-| PENDING_APPROVAL | Chờ duyệt | Duyệt **1 cấp** (Q15 ✅) khi vi phạm 1 trong các quy tắc: CK dòng/đơn vượt %, dư nợ + đơn > hạn mức, giá sau CK < giá vốn, tổng đơn > ngưỡng. Ngưỡng & vai trò duyệt cấu hình trong Quản trị |
+| PENDING_APPROVAL | Chờ duyệt | Duyệt **1 cấp** khi vi phạm 1 trong các quy tắc: CK dòng/đơn vượt %, dư nợ + đơn > hạn mức, giá sau CK < giá vốn, tổng đơn > ngưỡng. Ngưỡng & vai trò duyệt cấu hình trong Quản trị |
 | CONFIRMED | Đã xác nhận | **Giữ hàng** tại kho xuất; khoá sửa dòng (sửa phải quay về Nháp, nhả giữ hàng) |
 | SHIPPED | Đã xuất hàng | **Tự sinh phiếu xuất kho**, trừ tồn, chốt giá vốn; bút toán Nợ 157 / Có 156 (hàng gửi đi bán) |
 | IN_TRANSIT | Đang vận chuyển | Đã bàn giao ĐVVC, có mã vận đơn |
-| DELIVERED | Đã giao | Khách đã nhận → **ghi nhận doanh thu, giá vốn (632/157), công nợ** (Q11 ✅) với đối tượng theo "Bên thu tiền"; hạn thanh toán = ngày giao + số ngày nợ |
-| COMPLETED | Hoàn tất | **Tự động** khi Đã giao + thanh toán đủ (Q12 ✅); với đơn COD/sàn: khi đối soát xong |
-| CANCELLED | Đã huỷ | Chỉ từ Nháp/Chờ duyệt/Đã xác nhận (hoặc Giao thất bại sau khi hàng về kho); nhả giữ hàng; bắt buộc lý do; nếu đã thu tiền → chọn hoàn tiền hoặc giữ làm tiền khách trả trước (Q55 ✅) |
-| DELIVERY_FAILED | Giao thất bại / Hoàn về | Từ Đang vận chuyển; hàng về kho → phiếu nhập hoàn (Nợ 156 / Có 157); phí ship chiều về ghi **chi phí đơn hàng** (Q19 ✅); sau đó **giao lại trên cùng đơn** (xuất lại) hoặc huỷ |
+| DELIVERED | Đã giao | Khách đã nhận → **ghi nhận doanh thu, giá vốn (632/157), công nợ** với đối tượng theo "Bên thu tiền"; hạn thanh toán = ngày giao + số ngày nợ |
+| COMPLETED | Hoàn tất | **Tự động** khi Đã giao + thanh toán đủ; với đơn COD/sàn: khi đối soát xong |
+| CANCELLED | Đã huỷ | Chỉ từ Nháp/Chờ duyệt/Đã xác nhận (hoặc Giao thất bại sau khi hàng về kho); nhả giữ hàng; bắt buộc lý do; nếu đã thu tiền → chọn hoàn tiền hoặc giữ làm tiền khách trả trước |
+| DELIVERY_FAILED | Giao thất bại / Hoàn về | Từ Đang vận chuyển; hàng về kho → phiếu nhập hoàn (Nợ 156 / Có 157); phí ship chiều về ghi **chi phí đơn hàng**; sau đó **giao lại trên cùng đơn** (xuất lại) hoặc huỷ |
 
 #### 5.1.5 Chi tiết đơn hàng (các tab)
 | Tab | Nội dung |
 |---|---|
 | Chi tiết sản phẩm | Dòng hàng, lô/serial đã xuất, SL đã trả, giá vốn (theo quyền) |
-| Chi phí đơn hàng | ✅ Chi phí công ty tự chịu: loại chi phí (danh mục nền), số tiền, VAT, đối tượng nhận (ĐVVC/sàn/NV), trạng thái thanh toán, ghi chú, chứng từ; tổng hợp lãi ròng đơn |
+| Chi phí đơn hàng | Chi phí công ty tự chịu: loại chi phí (danh mục nền), số tiền, VAT, đối tượng nhận (ĐVVC/sàn/NV), trạng thái thanh toán, ghi chú, chứng từ; tổng hợp lãi ròng đơn |
 | Sổ quỹ & thanh toán | Phiếu thu/chi gắn đơn, số tiền đã thu, còn nợ, hạn thanh toán; nút "Thu tiền" tạo nhanh phiếu thu; hoàn tiền |
 | Lịch sử đơn hàng | Timeline: tạo, sửa (diff trường), chuyển trạng thái, in, thu tiền, đổi trả… kèm người & thời gian |
-| Chứng từ liên quan 💡 | Phiếu xuất, phiếu nhập hoàn, phiếu trả/đổi, bút toán |
-| Đính kèm 💡 | File, ảnh |
+| Chứng từ liên quan | Phiếu xuất, phiếu nhập hoàn, phiếu trả/đổi, bút toán |
+| Đính kèm | File, ảnh |
 
 #### 5.1.6 Bộ lọc đặc thù
 Mã đơn, KH (tên/SĐT), kênh, ĐVVC, kho, NV phụ trách, trạng thái đơn (nhiều), trạng thái thanh toán, khoảng ngày đặt/giao dự kiến/giao thực tế, khoảng tổng tiền, có/không công nợ quá hạn, có đổi trả, SKU có trong đơn, mã vận đơn, người tạo. Tab nhanh theo trạng thái kèm số đếm.
 
 #### 5.1.7 Thao tác
-Tạo, sửa, sao chép đơn, gửi duyệt, duyệt/từ chối, xác nhận, xuất hàng, cập nhật vận chuyển, xác nhận giao, giao thất bại, giao lại, hoàn tất, huỷ, thu tiền, tạo trả hàng/đổi hàng từ đơn, in (đơn A4, phiếu giao A5, bill K80 — mẫu thiết kế kéo thả, Q38 ✅), xuất Excel, thao tác hàng loạt (xác nhận, in, đổi trạng thái vận chuyển, gán NV).
+Tạo, sửa, sao chép đơn, gửi duyệt, duyệt/từ chối, xác nhận, xuất hàng, cập nhật vận chuyển, xác nhận giao, giao thất bại, giao lại, hoàn tất, huỷ, thu tiền, tạo trả hàng/đổi hàng từ đơn, in (đơn A4, phiếu giao A5, bill K80 — mẫu thiết kế kéo thả, Q38), xuất Excel, thao tác hàng loạt (xác nhận, in, đổi trạng thái vận chuyển, gán NV).
 
 ### 5.2 Quản lý khách hàng
 | Trường | Ghi chú |
 |---|---|
-| Mã KH | Tự sinh 💡 `KH#####`, sửa được |
+| Mã KH | Tự sinh `KH#####`, sửa được |
 | Tên khách hàng | ✔ |
-| Số điện thoại | ✔ **Duy nhất**, mỗi KH **1 SĐT** (Q21 ✅); chuẩn hoá trước khi so trùng (bỏ khoảng trắng, +84 → 0) |
+| Số điện thoại | ✔ **Duy nhất**, mỗi KH **1 SĐT**; chuẩn hoá trước khi so trùng (bỏ khoảng trắng, +84 → 0) |
 | Email | |
 | Mã số thuế | 10 hoặc 13 số; kiểm định dạng |
-| Loại khách hàng | Danh mục nền, Admin tự thiết lập (Q22 ✅); quyết định bảng giá |
+| Loại khách hàng | Danh mục nền, Admin tự thiết lập; quyết định bảng giá |
 | NV phụ trách | ref users |
-| Địa chỉ | 1 địa chỉ, **nhập tự do** (Q20 ✅) |
-| Hạn mức công nợ | ✅ số tiền tối đa được nợ |
-| Số ngày được nợ | ✅ dùng tính hạn thanh toán & quá hạn |
+| Địa chỉ | 1 địa chỉ, **nhập tự do** |
+| Hạn mức công nợ | số tiền tối đa được nợ |
+| Số ngày được nợ | dùng tính hạn thanh toán & quá hạn |
 | Bảng giá | Mặc định theo loại KH, ghi đè được |
 | Ghi chú | |
 | Trạng thái | Hoạt động / Ngưng |
-| Nhãn (tag) 💡 | Màu theo danh mục nền |
+| Nhãn (tag) | Màu theo danh mục nền |
 
 **Màn hình chi tiết KH (tab):** Thông tin · **Công nợ** (dư nợ hiện tại, hạn mức còn lại, sổ chi tiết công nợ) · **Tuổi nợ** (theo từng chứng từ, nhóm tuổi) · **Lịch sử đặt hàng** (đơn, tổng mua, lần mua gần nhất, AOV) · Đổi trả · Thanh toán · Đối chiếu công nợ · Nhật ký.
 
 **Bộ lọc:** loại KH, NV phụ trách, có nợ quá hạn, khoảng dư nợ, vượt hạn mức, địa chỉ chứa…, ngày mua gần nhất, tổng mua, trạng thái, tag.
-**Phạm vi dữ liệu (Q51 ✅):** vai trò Sales chỉ thấy KH mình phụ trách (và đơn của các KH đó do mình phụ trách).
+**Phạm vi dữ liệu:** vai trò Sales chỉ thấy KH mình phụ trách (và đơn của các KH đó do mình phụ trách).
 
 ### 5.3 Nhà cung cấp & Đơn mua hàng
 
-#### 5.3.1 Nhà cung cấp ✅
-Dùng chung bảng `partners` (`is_supplier = 1`), màn hình & menu riêng. Trường như KH + số ngày được nợ NCC, tài khoản ngân hàng NCC 💡, nhóm NCC. Tab: Thông tin · Công nợ phải trả · Tuổi nợ phải trả · Lịch sử PO/nhập hàng · Trả hàng NCC · Đối chiếu.
-1 đối tác có thể vừa là KH vừa là NCC; công nợ phải thu và phải trả theo dõi riêng, **không bù trừ** (Q23 ✅). ĐVVC và sàn TMĐT cũng là đối tác (để theo dõi công nợ COD/tiền sàn — Q60).
+#### 5.3.1 Nhà cung cấp
+Dùng chung bảng `partners` (`is_supplier = 1`), màn hình & menu riêng. Trường như KH + số ngày được nợ NCC, tài khoản ngân hàng NCC, nhóm NCC. Tab: Thông tin · Công nợ phải trả · Tuổi nợ phải trả · Lịch sử PO/nhập hàng · Trả hàng NCC · Đối chiếu.
+1 đối tác có thể vừa là KH vừa là NCC; công nợ phải thu và phải trả theo dõi riêng, **không bù trừ**. ĐVVC và sàn TMĐT cũng là đối tác (để theo dõi công nợ COD/tiền sàn).
 
-#### 5.3.2 Đơn mua hàng (PO) ✅
+#### 5.3.2 Đơn mua hàng (PO)
 | Trường | Ghi chú |
 |---|---|
 | Mã PO, NCC, kho nhận, ngày đặt, ngày dự kiến nhận, NV mua hàng | |
@@ -478,69 +385,69 @@ Dùng chung bảng `partners` (`is_supplier = 1`), màn hình & menu riêng. Tr�
 | Tạm tính, CK, VAT, tổng | Cùng công thức §5.1.3 |
 | Điều khoản thanh toán, ghi chú, đính kèm | |
 
-Trạng thái: Nháp → Chờ duyệt → Đã duyệt → Nhận một phần → Đã nhận đủ → Đóng; Huỷ (khi chưa nhận). Nhập kho theo PO nhiều lần; **cho nhận vượt SL đặt tối đa X%** (X cấu hình, mặc định 0% — Q24 ✅). Công nợ NCC ghi nhận **khi nhập kho** theo SL thực nhận × đơn giá PO (Q25 ✅); số/ngày hoá đơn NCC nhập trên phiếu nhập.
+Trạng thái: Nháp → Chờ duyệt → Đã duyệt → Nhận một phần → Đã nhận đủ → Đóng; Huỷ (khi chưa nhận). Nhập kho theo PO nhiều lần; **cho nhận vượt SL đặt tối đa X%** (X cấu hình, mặc định 0%). Công nợ NCC ghi nhận **khi nhập kho** theo SL thực nhận × đơn giá PO; số/ngày hoá đơn NCC nhập trên phiếu nhập.
 
-#### 5.3.3 Chi phí mua hàng (landed cost) ✅
+#### 5.3.3 Chi phí mua hàng (landed cost)
 - Chứng từ chi phí mua: loại chi phí (vận chuyển, bốc xếp, thuế NK, bảo hiểm…), số tiền, VAT, NCC dịch vụ (ghi nợ phải trả hoặc chi tiền ngay).
-- Gắn với 1 hoặc nhiều phiếu nhập; tiêu thức ✅: **theo giá trị** hoặc **theo số lượng**.
-- Phân bổ vào giá vốn từng dòng nhập (giá vốn quản trị của SKU/lô gồm cả chi phí mua). Nếu hàng đã bán một phần khi chi phí về sau → phần tương ứng hàng đã xuất ghi vào **giá vốn kỳ hiện tại** (Q26 ✅).
-- Hạch toán **tách TK 1562** (Q26 ✅): chi phí mua ghi Nợ 1562; khi xuất bán, bút toán giá vốn tách 2 phần — phần giá mua Có 1561, phần chi phí mua đã phân bổ cho đúng dòng xuất Có 1562 (thay vì phân bổ gộp cuối kỳ). Nhờ vậy số dư 1562 luôn khớp với phần chi phí mua của hàng còn tồn.
+- Gắn với 1 hoặc nhiều phiếu nhập; tiêu thức: **theo giá trị** hoặc **theo số lượng**.
+- Phân bổ vào giá vốn từng dòng nhập (giá vốn quản trị của SKU/lô gồm cả chi phí mua). Nếu hàng đã bán một phần khi chi phí về sau → phần tương ứng hàng đã xuất ghi vào **giá vốn kỳ hiện tại**.
+- Hạch toán **tách TK 1562**: chi phí mua ghi Nợ 1562; khi xuất bán, bút toán giá vốn tách 2 phần — phần giá mua Có 1561, phần chi phí mua đã phân bổ cho đúng dòng xuất Có 1562 (thay vì phân bổ gộp cuối kỳ). Nhờ vậy số dư 1562 luôn khớp với phần chi phí mua của hàng còn tồn.
 
-### 5.4 Trả hàng / Đổi hàng ✅
+### 5.4 Trả hàng / Đổi hàng
 
 | Nghiệp vụ | Luồng |
 |---|---|
-| **KH trả hàng** | Chọn đơn gốc (đã xuất) → chọn dòng & SL trả (≤ SL đã xuất − đã trả) → tình trạng hàng (Tốt → kho bán; Lỗi → hàng lỗi) → giá trị trả = đơn giá thực bán sau CK + VAT tương ứng → xử lý tiền: **hoàn tiền** (phiếu chi) hoặc **trừ công nợ** → nhập kho hoàn với **giá vốn = giá vốn lúc xuất** 💡 |
-| **KH đổi hàng** | 1 phiếu gồm: hàng nhận về (IN) + hàng giao mới (OUT, giá theo **bảng giá hiện hành** — Q27 ✅) → chênh lệch > 0 thu thêm, < 0 hoàn lại/ghi giảm nợ → nhập hàng về; hàng giao mới **đi qua giao vận như đơn thường** (ĐVVC, mã vận đơn, trạng thái vận chuyển, giao thất bại) — Q27 ✅ |
-| **Trả hàng NCC** | **Bắt buộc** chọn phiếu nhập gốc (Q28 ✅) → dòng, SL, lô/serial → xuất trả với giá vốn của lô/lớp nhập gốc → giảm công nợ phải trả hoặc NCC hoàn tiền (phiếu thu) |
+| **KH trả hàng** | Chọn đơn gốc (đã xuất) → chọn dòng & SL trả (≤ SL đã xuất − đã trả) → tình trạng hàng (Tốt → kho bán; Lỗi → hàng lỗi) → giá trị trả = đơn giá thực bán sau CK + VAT tương ứng → xử lý tiền: **hoàn tiền** (phiếu chi) hoặc **trừ công nợ** → nhập kho hoàn với **giá vốn = giá vốn lúc xuất** |
+| **KH đổi hàng** | 1 phiếu gồm: hàng nhận về (IN) + hàng giao mới (OUT, giá theo **bảng giá hiện hành**) → chênh lệch > 0 thu thêm, < 0 hoàn lại/ghi giảm nợ → nhập hàng về; hàng giao mới **đi qua giao vận như đơn thường** (ĐVVC, mã vận đơn, trạng thái vận chuyển, giao thất bại) |
+| **Trả hàng NCC** | **Bắt buộc** chọn phiếu nhập gốc → dòng, SL, lô/serial → xuất trả với giá vốn của lô/lớp nhập gốc → giảm công nợ phải trả hoặc NCC hoàn tiền (phiếu thu) |
 
-Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho → (Đang giao — với đổi hàng) → Hoàn tất; Huỷ. Lý do trả lấy từ danh mục nền. **Không cho trả hàng không có đơn gốc** (Q29 ✅).
+Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho → (Đang giao — với đổi hàng) → Hoàn tất; Huỷ. Lý do trả lấy từ danh mục nền. **Không cho trả hàng không có đơn gốc**.
 
 ### 5.5 Quản lý sản phẩm
 | Trường | Ghi chú |
 |---|---|
 | Mã SP cha / Tên SP | Sản phẩm cha gom các biến thể |
 | Danh mục | Cây nhiều cấp |
-| Thương hiệu 💡 | Danh mục nền |
+| Thương hiệu | Danh mục nền |
 | Thuộc tính biến thể | Vd: Màu, Size; sinh tổ hợp SKU tự động |
 | **SKU** | Duy nhất; tự sinh hoặc nhập |
 | Barcode | Mỗi SKU/ĐVT có thể có barcode riêng |
 | Ảnh sản phẩm | Nhiều ảnh, ảnh chính; ảnh riêng theo biến thể; ≤ 10 MB/ảnh |
 | ĐVT cơ sở | Đơn vị lưu tồn |
-| **Đơn vị quy đổi** ✅ | Không BOM: vd Thùng = 24 Lon; hệ số, barcode, giá bán riêng theo ĐVT 💡, ĐVT mặc định mua/bán |
+| **Đơn vị quy đổi** | Không BOM: vd Thùng = 24 Lon; hệ số, barcode, giá bán riêng theo ĐVT, ĐVT mặc định mua/bán |
 | Giá bán niêm yết | Theo SKU (theo ĐVT cơ sở), chưa VAT |
-| Thuế suất VAT | Mặc định cho bán hàng; thuế suất mua 💡 |
-| Tồn kho tối thiểu | Đặt **theo từng kho** (Q30 ✅); cảnh báo khi tồn khả dụng của kho < min |
+| Thuế suất VAT | Mặc định cho bán hàng; thuế suất mua |
+| Tồn kho tối thiểu | Đặt **theo từng kho**; cảnh báo khi tồn khả dụng của kho < min |
 | Kiểu theo dõi | Không / **Lô + hạn dùng** / **Serial** (theo SP) |
-| Hạn dùng cảnh báo trước (ngày) | Với SP theo lô, đặt riêng từng SP (Q59 ✅); lô **hết hạn bị chặn bán & xuất** trừ xuất huỷ / trả NCC |
-| Vị trí lưu kho | **1 vị trí duy nhất trong mỗi kho** (Q31 ✅), chọn từ danh sách mã vị trí của kho |
+| Hạn dùng cảnh báo trước (ngày) | Với SP theo lô, đặt riêng từng SP; lô **hết hạn bị chặn bán & xuất** trừ xuất huỷ / trả NCC |
+| Vị trí lưu kho | **1 vị trí duy nhất trong mỗi kho**, chọn từ danh sách mã vị trí của kho |
 | Giá vốn hiện tại | Chỉ đọc, theo quyền |
 | Trạng thái | Đang bán / Ngưng bán |
 | Mô tả, ghi chú | |
 
-**Bảng giá** ✅: tên, loại KH áp dụng, hiệu lực từ–đến, dòng giá theo SKU + ĐVT. Ưu tiên: bảng giá KH → bảng giá loại KH → giá niêm yết 💡.
+**Bảng giá**: tên, loại KH áp dụng, hiệu lực từ–đến, dòng giá theo SKU + ĐVT. Ưu tiên: bảng giá KH → bảng giá loại KH → giá niêm yết.
 
 **Bộ lọc:** danh mục, thương hiệu, kiểu theo dõi, trạng thái, tồn dưới min, có/không ảnh, khoảng giá, kho có tồn.
 
 ### 5.6 Quản lý kho
 
-**Cấu trúc vị trí** ✅ (Q31): mỗi kho có danh sách **mã vị trí 1 cấp** (vd `A-01-02`, đặt tên tự do); mỗi SKU có **đúng 1 vị trí** trong mỗi kho. Vì vậy tồn kho không cần theo dõi theo vị trí — vị trí là thuộc tính của cặp (SKU, kho), dùng để in phiếu soạn hàng và tìm hàng.
+**Cấu trúc vị trí**: mỗi kho có danh sách **mã vị trí 1 cấp** (vd `A-01-02`, đặt tên tự do); mỗi SKU có **đúng 1 vị trí** trong mỗi kho. Vì vậy tồn kho không cần theo dõi theo vị trí — vị trí là thuộc tính của cặp (SKU, kho), dùng để in phiếu soạn hàng và tìm hàng.
 
 | Tab | Chức năng |
 |---|---|
-| **Tồn kho & vị trí** | Tồn theo SKU × kho × lô × tình trạng (Tốt/Lỗi), kèm mã vị trí của SKU trong kho: tồn thực, đang giữ, khả dụng, đang chuyển đến, giá trị tồn (theo quyền), hạn dùng; drill-down thẻ kho (nhập–xuất–tồn từng chứng từ); cảnh báo dưới min (theo kho), cận date, hết hạn. Thủ kho chỉ thấy kho được gán (Q51 ✅) |
+| **Tồn kho & vị trí** | Tồn theo SKU × kho × lô × tình trạng (Tốt/Lỗi), kèm mã vị trí của SKU trong kho: tồn thực, đang giữ, khả dụng, đang chuyển đến, giá trị tồn (theo quyền), hạn dùng; drill-down thẻ kho (nhập–xuất–tồn từng chứng từ); cảnh báo dưới min (theo kho), cận date, hết hạn. Thủ kho chỉ thấy kho được gán |
 | **Nhập kho** | Loại: Nhập mua (theo PO), Nhập hoàn hàng bán, Nhập hàng giao thất bại, Nhập khác (lý do). Ghi lô/hạn, serial. Trạng thái Nháp → Đã ghi sổ; huỷ (đảo) nếu chưa bị xuất |
 | **Xuất kho** | Loại: Xuất bán (tự sinh từ đơn), Xuất trả NCC, Xuất đổi hàng, Xuất khác (lý do: biếu tặng, dùng nội bộ…), Xuất huỷ. Gợi ý lô **FEFO** (hạn gần trước), chặn lô hết hạn (trừ xuất huỷ/trả NCC), chọn serial |
-| **Chuyển kho** | ✅ 2 bước (Q32): Xuất chuyển (hàng sang trạng thái *đang chuyển*) → Nhận hàng tại kho đích (ghi nhận SL thực nhận, chênh lệch → xử lý). Giá vốn không đổi vì tính chung toàn công ty (Q36) |
-| **Hàng lỗi/hỏng** | ✅ (Q33) Hàng lỗi là **tình trạng "Lỗi" trong cùng kho**: ghi nhận lỗi chuyển SL Tốt → Lỗi (kèm ảnh, lý do). Xử lý: Trả NCC / Sửa xong (về Tốt) / Thanh lý (bán giá thấp) / Huỷ (xuất huỷ, **Nợ 632**). Thanh lý và huỷ **phải được duyệt** trước khi thực hiện |
-| **Kiểm kê** | Tạo phiếu (toàn kho / theo danh mục / theo vị trí) → chụp số sổ sách → nhập/quét số thực tế (nhiều người đếm) → xem chênh lệch → duyệt → **tự sinh phiếu điều chỉnh**. **Không khoá** nhập/xuất; chênh lệch = thực đếm − (sổ lúc chụp + biến động sau thời điểm chụp) — Q34 ✅ |
+| **Chuyển kho** | 2 bước: Xuất chuyển (hàng sang trạng thái *đang chuyển*) → Nhận hàng tại kho đích (ghi nhận SL thực nhận, chênh lệch → xử lý). Giá vốn không đổi vì tính chung toàn công ty |
+| **Hàng lỗi/hỏng** | Hàng lỗi là **tình trạng "Lỗi" trong cùng kho**: ghi nhận lỗi chuyển SL Tốt → Lỗi (kèm ảnh, lý do). Xử lý: Trả NCC / Sửa xong (về Tốt) / Thanh lý (bán giá thấp) / Huỷ (xuất huỷ, **Nợ 632**). Thanh lý và huỷ **phải được duyệt** trước khi thực hiện |
+| **Kiểm kê** | Tạo phiếu (toàn kho / theo danh mục / theo vị trí) → chụp số sổ sách → nhập/quét số thực tế (nhiều người đếm) → xem chênh lệch → duyệt → **tự sinh phiếu điều chỉnh**. **Không khoá** nhập/xuất; chênh lệch = thực đếm − (sổ lúc chụp + biến động sau thời điểm chụp) |
 
 **Quy tắc chung kho**
-- **Tuyệt đối cấm tồn âm** (Q35 ✅) — kiểm ở mọi chứng từ xuất, có khoá dòng trong transaction.
+- **Tuyệt đối cấm tồn âm** — kiểm ở mọi chứng từ xuất, có khoá dòng trong transaction.
 - Mọi biến động tồn đi qua `stock_documents` → `stock_moves` (sổ kho bất biến; sửa = đảo + ghi mới).
 - Chứng từ lùi ngày trong kỳ đang mở → kích hoạt job **tính lại giá vốn** từ ngày đó; kỳ đã khoá → không cho phép.
 
-### 5.7 Giá vốn ✅
+### 5.7 Giá vốn
 | Phương pháp | Cách tính |
 |---|---|
 | **FIFO** | Mỗi dòng nhập tạo 1 *cost layer* (SL, đơn giá gồm landed cost). Xuất tiêu thụ lớp cũ nhất trước; giá vốn dòng xuất = Σ(SL tiêu thụ × đơn giá lớp). Lưu chi tiết tiêu thụ để truy vết từng đơn hàng |
@@ -549,8 +456,8 @@ Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho →
 
 - Phương pháp lưu ở cấu hình hệ thống và chụp vào `fiscal_periods.cost_method`; đổi chỉ có hiệu lực từ kỳ chưa phát sinh chứng từ.
 - Nhập hoàn hàng bán: giá vốn = giá vốn đã xuất cho dòng đó.
-- Giá vốn tính **chung toàn công ty**, không theo kho (Q36 ✅): cost layer và đơn giá bình quân theo SKU, chuyển kho không làm đổi giá vốn.
-- Hàng có lô/serial khi dùng FIFO (Q37 ✅): giá vốn = **giá nhập (gồm chi phí mua) của chính lô/serial được xuất** — mỗi lô/serial gắn với lớp giá của dòng nhập tạo ra nó. Hàng không theo dõi lô/serial dùng FIFO theo thứ tự lớp nhập. Với phương pháp bình quân, lô/serial chỉ dùng để truy vết, giá vốn vẫn là bình quân.
+- Giá vốn tính **chung toàn công ty**, không theo kho: cost layer và đơn giá bình quân theo SKU, chuyển kho không làm đổi giá vốn.
+- Hàng có lô/serial khi dùng FIFO: giá vốn = **giá nhập (gồm chi phí mua) của chính lô/serial được xuất** — mỗi lô/serial gắn với lớp giá của dòng nhập tạo ra nó. Hàng không theo dõi lô/serial dùng FIFO theo thứ tự lớp nhập. Với phương pháp bình quân, lô/serial chỉ dùng để truy vết, giá vốn vẫn là bình quân.
 
 ### 5.8 Sổ quỹ (theo nghiệp vụ kế toán VN — mẫu phiếu thu/chi theo chế độ TT99/2025; kế toán kiểm lại mẫu in)
 
@@ -558,10 +465,10 @@ Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho →
 | Trường | Ghi chú |
 |---|---|
 | Mã quỹ, Tên quỹ | vd `TM01` Tiền mặt văn phòng, `VCB01` Vietcombank |
-| Loại | Tiền mặt / Ngân hàng / Ví điện tử 💡 |
-| TK kế toán | 1111, 1121 (chi tiết theo ngân hàng — 💡 tài khoản con 1121xx) |
+| Loại | Tiền mặt / Ngân hàng / Ví điện tử |
+| TK kế toán | 1111, 1121 (chi tiết theo ngân hàng — tài khoản con 1121xx) |
 | Ngân hàng, chi nhánh, số TK, chủ TK | Với loại Ngân hàng |
-| Loại tiền | Chỉ VND (Q48 ✅) |
+| Loại tiền | Chỉ VND |
 | Số dư đầu kỳ, ngày số dư đầu | Khai báo khi khởi tạo |
 | Số dư hiện tại | Tự tính, chỉ đọc |
 | Người quản lý (thủ quỹ) | ref users |
@@ -570,7 +477,7 @@ Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho →
 #### 5.8.2 Phiếu thu / Phiếu chi
 | Trường | Ghi chú |
 |---|---|
-| Số phiếu | Tự sinh, riêng PT/PC 💡 `PT{YYMM}{####}`, `PC…`; theo quyển 💡 |
+| Số phiếu | Tự sinh, riêng PT/PC `PT{YYMM}{####}`, `PC…`; theo quyển |
 | Ngày chứng từ, Ngày hạch toán | Ngày hạch toán phải thuộc kỳ mở |
 | Quỹ | ref cash_accounts |
 | Loại thu/chi | Danh mục nền: Thu tiền bán hàng, Thu nợ KH, **Thu tiền đối soát COD/sàn**, Thu khác, NCC hoàn tiền / Chi trả NCC, Chi phí vận hành, Chi lương, Hoàn tiền KH, Tạm ứng, Chi khác… — mỗi loại gắn **TK đối ứng mặc định** |
@@ -583,16 +490,16 @@ Trạng thái phiếu: Nháp → Đã xác nhận → Đã nhập/xuất kho →
 | Kèm theo … chứng từ gốc | Số lượng chứng từ gốc |
 | **Cấn trừ chứng từ** | Phân bổ số tiền vào từng đơn hàng / PO / phiếu nhập / chi phí còn nợ (tự động theo FIFO hạn nợ hoặc chọn tay) |
 | Bộ phận, Danh mục chi phí | Với phiếu chi chi phí |
-| Trạng thái | Nháp → **Đã ghi sổ** (không bước duyệt — Q39 ✅) → Huỷ (bắt buộc lý do, quyền riêng, sinh bút toán đảo) |
+| Trạng thái | Nháp → **Đã ghi sổ** (không bước duyệt) → Huỷ (bắt buộc lý do, quyền riêng, sinh bút toán đảo) |
 | Người lập, Người duyệt, Thủ quỹ | |
 | Đính kèm | Chứng từ ngân hàng, hoá đơn |
 
-**Chuyển quỹ nội bộ** ✅: rút tiền gửi về quỹ, nộp tiền vào ngân hàng — 1 chứng từ, ghi giảm quỹ nguồn, tăng quỹ đích cùng ngày (Nợ quỹ đích / Có quỹ nguồn).
+**Chuyển quỹ nội bộ**: rút tiền gửi về quỹ, nộp tiền vào ngân hàng — 1 chứng từ, ghi giảm quỹ nguồn, tăng quỹ đích cùng ngày (Nợ quỹ đích / Có quỹ nguồn).
 
 #### 5.8.3 Nhật ký thu chi
 Danh sách mọi phiếu đã ghi sổ theo quỹ, có **số dư đầu kỳ – tổng thu – tổng chi – số dư cuối kỳ** và số dư lũy kế từng dòng (như sổ quỹ tiền mặt S07-DN / sổ tiền gửi S08-DN). Lọc theo quỹ, khoảng ngày, loại thu/chi, đối tượng, người lập, trạng thái. In sổ quỹ theo mẫu.
 
-### 5.9 Chi phí vận hành ✅ (D07)
+### 5.9 Chi phí vận hành
 **Định nghĩa:** các khoản chi không gắn trực tiếp một đơn hàng: thuê mặt bằng, lương, điện nước, internet, marketing, phần mềm, văn phòng phẩm…
 
 | Trường | Ghi chú |
@@ -600,7 +507,7 @@ Danh sách mọi phiếu đã ghi sổ theo quỹ, có **số dư đầu kỳ �
 | Mã chứng từ, Ngày phát sinh, Kỳ | Kỳ = kỳ kế toán chứa ngày phát sinh |
 | Danh mục chi phí | Cây danh mục (danh mục nền), mỗi danh mục gắn TK chi phí (641x/642x) |
 | Bộ phận | ref departments (bộ phận = trung tâm chi phí) |
-| Nhân viên liên quan | Bắt buộc với danh mục **Lương** (Q46 ✅ — lương ghi chi tiết từng NV), tuỳ chọn với danh mục khác |
+| Nhân viên liên quan | Bắt buộc với danh mục **Lương** (— lương ghi chi tiết từng NV), tuỳ chọn với danh mục khác |
 | Đối tượng / NCC | Nếu ghi nợ phải trả |
 | Diễn giải | |
 | Số tiền chưa VAT, VAT, Tổng | |
@@ -611,9 +518,9 @@ Danh sách mọi phiếu đã ghi sổ theo quỹ, có **số dư đầu kỳ �
 
 Tác động: sinh bút toán Nợ 641x/642x, Nợ 1331 / Có 111, 112, 331.
 
-**Bảng lương tháng** 💡 (đề xuất mới v0.2 để đáp ứng Q46 — ❓N9): màn hình nhập nhanh lương theo kỳ — mỗi dòng 1 nhân viên (bộ phận lấy theo NV, lương, phụ cấp, thưởng, khấu trừ, thực lĩnh) → ghi sổ sinh các khoản chi phí lương (Nợ 6411/6421 / Có 334) → chi lương bằng phiếu chi (Nợ 334 / Có 111, 112). Không tính BHXH/thuế TNCN tự động ở GĐ1 (nhập tay nếu có).
+**Bảng lương tháng**: màn hình nhập nhanh lương theo kỳ — mỗi dòng 1 nhân viên (bộ phận lấy theo NV, lương, phụ cấp, thưởng, khấu trừ, thực lĩnh) → ghi sổ sinh các khoản chi phí lương (Nợ 6411/6421 / Có 334) → chi lương bằng phiếu chi (Nợ 334 / Có 111, 112). Không tính BHXH/thuế TNCN tự động ở GĐ1 (nhập tay nếu có).
 
-### 5.10 Phân bổ chi phí ✅ (D08, D09) — cơ chế đề xuất 💡
+### 5.10 Phân bổ chi phí
 
 **Hai loại phân bổ khác nhau về bản chất:**
 
@@ -623,7 +530,7 @@ Tác động: sinh bút toán Nợ 641x/642x, Nợ 1331 / Có 111, 112, 331.
 | Đích | Dòng phiếu nhập (SKU) | Kênh bán / Đơn hàng / Sản phẩm / Bộ phận / Nhân viên |
 | Tiêu thức | Giá trị / Số lượng | Doanh thu (thuần) / Số lượng |
 | Thời điểm | Khi ghi nhận chi phí mua | Cuối kỳ (chạy tay hoặc khi đóng kỳ) |
-| Tác động sổ sách | **Có** — Nợ 1562, giá vốn tách 1561/1562 khi xuất | **Không** — chỉ phục vụ báo cáo quản trị (Q47 ✅) |
+| Tác động sổ sách | **Có** — Nợ 1562, giá vốn tách 1561/1562 khi xuất | **Không** — chỉ phục vụ báo cáo quản trị |
 
 **Quy tắc phân bổ (B):** Mã, tên, **nguồn** (danh sách danh mục chi phí và/hoặc bộ phận), **đích** (kênh/đơn/SP/bộ phận/NV), **tiêu thức** (doanh thu / số lượng), phạm vi lọc đích (vd chỉ các kênh online), thứ tự ưu tiên, hiệu lực.
 
@@ -631,8 +538,8 @@ Tác động: sinh bút toán Nợ 641x/642x, Nợ 1331 / Có 111, 112, 331.
 
 Ví dụ: Chi phí marketing tháng 12 = 100.000.000đ, đích = kênh, tiêu thức doanh thu: Shopee 600tr, Website 300tr, Cửa hàng 100tr → phân bổ 60tr / 30tr / 10tr.
 
-- Mỗi quy tắc chạy **độc lập** (Q47-a ✅): vd "Marketing → Kênh theo doanh thu", "Thuê kho → Sản phẩm theo số lượng". Một khoản chi phí chỉ nên nằm trong nguồn của 1 quy tắc cho mỗi loại đích; hệ thống cảnh báo nếu 1 danh mục chi phí bị phân bổ 2 lần vào cùng loại đích.
-- Phân bổ cho Bộ phận/NV dùng tiêu thức **doanh thu do NV phụ trách** (Q47-b ✅); chi phí nguồn do kế toán chọn khi tạo quy tắc.
+- Mỗi quy tắc chạy **độc lập**: vd "Marketing → Kênh theo doanh thu", "Thuê kho → Sản phẩm theo số lượng". Một khoản chi phí chỉ nên nằm trong nguồn của 1 quy tắc cho mỗi loại đích; hệ thống cảnh báo nếu 1 danh mục chi phí bị phân bổ 2 lần vào cùng loại đích.
+- Phân bổ cho Bộ phận/NV dùng tiêu thức **doanh thu do NV phụ trách**; chi phí nguồn do kế toán chọn khi tạo quy tắc.
 
 ### 5.11 Công nợ
 | Chức năng | Mô tả |
@@ -640,13 +547,13 @@ Ví dụ: Chi phí marketing tháng 12 = 100.000.000đ, đích = kênh, tiêu th
 | Phải thu KH | Tổng hợp theo KH: đầu kỳ, phát sinh tăng (đơn, phí), giảm (thu tiền, trả hàng, CK), cuối kỳ; vượt hạn mức |
 | Phải trả NCC | Tương tự cho NCC (nhập hàng, chi phí mua, chi phí vận hành ghi nợ; trả tiền, trả hàng) |
 | Sổ chi tiết công nợ | Theo từng chứng từ, số dư luỹ kế |
-| **Tuổi nợ** | Tính theo **open item**: mỗi chứng từ tăng nợ có `ngày chứng từ`, `hạn thanh toán`; thanh toán cấn trừ vào chứng từ. Nhóm 💡 (cấu hình được): *Chưa đến hạn · Quá hạn 1–30 · 31–60 · 61–90 · > 90 ngày*. Hiển thị cả "tuổi nợ" (từ ngày phát sinh) và "số ngày quá hạn" |
+| **Tuổi nợ** | Tính theo **open item**: mỗi chứng từ tăng nợ có `ngày chứng từ`, `hạn thanh toán`; thanh toán cấn trừ vào chứng từ. Nhóm (cấu hình được): *Chưa đến hạn · Quá hạn 1–30 · 31–60 · 61–90 · > 90 ngày*. Hiển thị cả "tuổi nợ" (từ ngày phát sinh) và "số ngày quá hạn" |
 | **Đối chiếu công nợ** | Tạo biên bản đối chiếu theo đối tác & khoảng ngày (đầu kỳ, phát sinh, cuối kỳ, danh sách chứng từ) → xuất PDF/Excel → trạng thái *Đã gửi / Đã xác nhận / Có chênh lệch* + ghi chú + file xác nhận |
-| Công nợ đầu kỳ | Hệ thống bắt đầu trắng (Q57); vẫn có màn hình nhập số dư đầu nếu cần |
+| Công nợ đầu kỳ | Hệ thống bắt đầu trắng; vẫn có màn hình nhập số dư đầu nếu cần |
 | Cảnh báo | Đến hạn trong N ngày, quá hạn, vượt hạn mức (khi tạo đơn) — trong app + Zalo nhóm |
 | **Đối soát COD / tiền sàn** | Xem §5.11.1 |
 
-#### 5.11.1 Đối soát COD & tiền sàn ✅ (Q60)
+#### 5.11.1 Đối soát COD & tiền sàn
 **Nguyên tắc:** đơn có *Bên thu tiền* = ĐVVC (COD) hoặc Sàn → khi **Đã giao**, công nợ phải thu của đơn ghi cho **đối tác ĐVVC/sàn** (TK 131 chi tiết đối tượng ĐVVC/sàn), không ghi cho KH. Lịch sử mua hàng của KH vẫn hiển thị đơn bình thường.
 
 **Phiếu đối soát** (nhập tay theo bảng kê ĐVVC/sàn gửi):
@@ -660,16 +567,16 @@ Ví dụ: Chi phí marketing tháng 12 = 100.000.000đ, đích = kênh, tiêu th
 
 **Khi xác nhận:** các khoản phí bị trừ tự động thêm vào **Chi phí đơn hàng** của từng đơn (để tính lãi ròng đơn) và hạch toán Nợ 641x / Có 131 (đối tác); phần thực nhận được thu bằng **phiếu thu** cấn trừ vào phiếu đối soát (Nợ 112 / Có 131 đối tác). Đơn được thu đủ → tự Hoàn tất.
 
-### 5.12 Kế toán quản trị ✅ (TT99/2025, tự động hạch toán)
+### 5.12 Kế toán quản trị (TT99/2025, tự động hạch toán)
 | Chức năng | Mô tả |
 |---|---|
-| **Kỳ kế toán** | Kỳ theo **tháng** (Q49 ✅); năm tài chính mặc định bắt đầu tháng 1 (❓N7). Trạng thái: *Mở → Đã đóng (khoá sổ, Kế toán trưởng mở lại được) → Khoá vĩnh viễn*. Đóng kỳ chạy checklist: chứng từ nháp tồn đọng, tính giá vốn cuối kỳ (nếu bình quân cuối kỳ), phân bổ, **kết chuyển 911 tự động** (Q62 ✅) |
-| **Hệ thống tài khoản** | Seed theo **TT99/2025** (Q50 ✅) (cấp 1, 2), thêm/sửa tài khoản chi tiết; cờ *theo dõi đối tượng*, *cho phép hạch toán*. Danh mục seed và bảng ánh xạ mặc định **phải được kế toán đối chiếu với TT99 trước go-live** (❓N8) |
+| **Kỳ kế toán** | Kỳ theo **tháng**; năm tài chính mặc định bắt đầu tháng 1 . Trạng thái: *Mở → Đã đóng (khoá sổ, Kế toán trưởng mở lại được) → Khoá vĩnh viễn*. Đóng kỳ chạy checklist: chứng từ nháp tồn đọng, tính giá vốn cuối kỳ (nếu bình quân cuối kỳ), phân bổ, **kết chuyển 911 tự động** |
+| **Hệ thống tài khoản** | Seed theo **TT99/2025** (cấp 1, 2), thêm/sửa tài khoản chi tiết; cờ *theo dõi đối tượng*, *cho phép hạch toán*. Danh mục seed và bảng ánh xạ mặc định **phải được kế toán đối chiếu với TT99 trước go-live** |
 | **Ánh xạ tài khoản** | Bảng quy tắc: *sự kiện nghiệp vụ* + điều kiện (kênh, danh mục SP, kho, quỹ, loại thu/chi, danh mục chi phí) → TK Nợ / TK Có. Ưu tiên quy tắc cụ thể nhất. Xem §11 |
 | **Sổ nhật ký chung** | Tất cả bút toán theo thứ tự thời gian: ngày, số CT, diễn giải, TK Nợ, TK Có, số tiền, đối tượng, nguồn chứng từ (click mở chứng từ gốc). In theo mẫu sổ NKC của chế độ hiện hành |
-| Bút toán thủ công ✅ | Cho điều chỉnh; có duyệt |
-| **Sổ cái** ✅ (Q61) | Theo từng TK: số dư đầu kỳ, phát sinh Nợ/Có từng bút toán, số dư cuối kỳ; lọc theo đối tượng |
-| **Bảng cân đối phát sinh** ✅ (Q61) | Mọi TK: dư đầu kỳ Nợ/Có, phát sinh Nợ/Có, dư cuối kỳ Nợ/Có; kiểm tra tổng Nợ = tổng Có |
+| Bút toán thủ công | Cho điều chỉnh; có duyệt |
+| **Sổ cái** | Theo từng TK: số dư đầu kỳ, phát sinh Nợ/Có từng bút toán, số dư cuối kỳ; lọc theo đối tượng |
+| **Bảng cân đối phát sinh** | Mọi TK: dư đầu kỳ Nợ/Có, phát sinh Nợ/Có, dư cuối kỳ Nợ/Có; kiểm tra tổng Nợ = tổng Có |
 
 Bút toán tự động **bất biến**: sửa/huỷ chứng từ gốc → sinh bút toán đảo + bút toán mới.
 
@@ -687,12 +594,12 @@ Mọi báo cáo: bộ lọc kỳ (preset: hôm nay, tuần, tháng, quý, năm, 
 | **Hiệu suất** | Theo NV: số đơn, DT, LG, AOV, tỷ lệ huỷ, công nợ quá hạn phụ trách; theo bộ phận: chi phí/DT |
 | **Kênh bán** | DT, số đơn, AOV, LG, chi phí đơn hàng, lãi sau phân bổ, tỷ lệ hoàn theo kênh |
 
-### 5.14 Danh mục nền ✅
+### 5.14 Danh mục nền
 Một màn hình quản lý tập trung mọi danh mục; với mỗi giá trị: mã, tên, **màu chữ & màu nền nhãn**, thứ tự, mô tả, trạng thái.
 - **Danh mục hệ thống (cố định)** — trạng thái đơn, trạng thái thanh toán, trạng thái PO, loại chứng từ kho…: **được sửa tên hiển thị & màu**, không thêm/xoá/đổi mã (vì gắn logic).
 - **Danh mục người dùng** — thêm/sửa/xoá tự do; xoá giá trị đang được dùng → chỉ cho *ngưng sử dụng*.
 
-Danh sách danh mục 💡: Kênh bán hàng · Đơn vị vận chuyển · Kho & vị trí · Danh mục SP · Thương hiệu · ĐVT · Thuộc tính biến thể · Thuế suất · Loại khách hàng · Nhóm NCC · Nhãn (tag) · Bộ phận · Danh mục chi phí · Loại chi phí đơn hàng · Loại chi phí mua hàng · Loại thu / Loại chi · Lý do huỷ đơn · Lý do trả/đổi · Lý do nhập/xuất khác · Lý do hàng lỗi · Ngân hàng · Mẫu đánh số chứng từ · Nhóm Zalo · + các danh mục hệ thống (trạng thái đơn, trạng thái thanh toán, bên thu tiền, trạng thái PO, loại chứng từ kho…).
+Danh sách danh mục: Kênh bán hàng · Đơn vị vận chuyển · Kho & vị trí · Danh mục SP · Thương hiệu · ĐVT · Thuộc tính biến thể · Thuế suất · Loại khách hàng · Nhóm NCC · Nhãn (tag) · Bộ phận · Danh mục chi phí · Loại chi phí đơn hàng · Loại chi phí mua hàng · Loại thu / Loại chi · Lý do huỷ đơn · Lý do trả/đổi · Lý do nhập/xuất khác · Lý do hàng lỗi · Ngân hàng · Mẫu đánh số chứng từ · Nhóm Zalo · + các danh mục hệ thống (trạng thái đơn, trạng thái thanh toán, bên thu tiền, trạng thái PO, loại chứng từ kho…).
 
 ### 5.15 Quản trị hệ thống
 **Người dùng:** username, họ và tên, email, SĐT, vai trò (nhiều), bộ phận, kho được phép, trạng thái (Hoạt động/Khoá), ảnh đại diện, lần đăng nhập cuối. Thao tác: tạo, sửa, khoá/mở, đặt lại mật khẩu, buộc đăng xuất mọi phiên, xem phiên đang hoạt động.
@@ -701,28 +608,28 @@ Danh sách danh mục 💡: Kênh bán hàng · Đơn vị vận chuyển · Kho
 - Quyền dạng mã `module.chức_năng.hành_động` — vd `sales.order.view`, `sales.order.create`, `sales.order.update`, `sales.order.delete`, `sales.order.approve`, `sales.order.export`, `sales.order.print`, `sales.order.cancel`, `sales.order.edit_price`.
 - **Ma trận phân quyền**: hàng = chức năng (nhóm theo module, cây), cột = hành động *Xem · Thêm · Sửa · Xoá* + hành động đặc thù (Duyệt, Xuất file, In, Huỷ, Xem giá vốn…). Tick chọn cả hàng/cột, sao chép vai trò.
 - **Phân quyền nút bấm**: mỗi nút trên UI gắn 1 mã quyền; frontend ẩn/disable nút, backend kiểm lại.
-- **Quyền trường dữ liệu** ✅: Xem giá vốn, Xem lãi, Xem SĐT đầy đủ.
-- **Phạm vi dữ liệu** ✅ (Q51): gán theo vai trò — *Tất cả* (mặc định) · *Theo kho được gán* (Thủ kho: chỉ thấy tồn, chứng từ kho, đơn chờ xuất của kho mình) · *Chỉ dữ liệu của mình* (Sales: chỉ thấy KH và đơn mình phụ trách). Áp ở backend cho cả danh sách, chi tiết, báo cáo, xuất file.
+- **Quyền trường dữ liệu**: Xem giá vốn, Xem lãi, Xem SĐT đầy đủ.
+- **Phạm vi dữ liệu**: gán theo vai trò — *Tất cả* (mặc định) · *Theo kho được gán* (Thủ kho: chỉ thấy tồn, chứng từ kho, đơn chờ xuất của kho mình) · *Chỉ dữ liệu của mình* (Sales: chỉ thấy KH và đơn mình phụ trách). Áp ở backend cho cả danh sách, chi tiết, báo cáo, xuất file.
 - Quyền là hợp (union) các vai trò của user. Cache quyền ở Redis, xoá cache khi đổi vai trò.
 
-**Cấu hình hệ thống:** thông tin công ty (tên, MST, địa chỉ, logo, chữ ký — sửa trực tiếp trên web, Q38 ✅), phương pháp giá vốn, mẫu đánh số chứng từ, ngưỡng & vai trò duyệt đơn, % nhận vượt PO, rate limit, chính sách mật khẩu, nhóm tuổi nợ, cấu hình Zalo bot.
+**Cấu hình hệ thống:** thông tin công ty (tên, MST, địa chỉ, logo, chữ ký — sửa trực tiếp trên web), phương pháp giá vốn, mẫu đánh số chứng từ, ngưỡng & vai trò duyệt đơn, % nhận vượt PO, rate limit, chính sách mật khẩu, nhóm tuổi nợ, cấu hình Zalo bot.
 
-**Thiết kế mẫu in (kéo thả)** ✅ (Q38): danh sách mẫu theo loại chứng từ (đơn A4, phiếu giao A5, bill K80, phiếu nhập/xuất kho, phiếu thu/chi, PO, biên bản đối chiếu công nợ, tem barcode, phiếu đối soát); mỗi loại nhiều mẫu, 1 mẫu mặc định. Trình thiết kế kéo thả: khối văn bản, biến dữ liệu (`{ma_don}`, `{khach_hang}`…), bảng dòng hàng, ảnh/logo, barcode/QR, đường kẻ; khổ giấy & lề; xem trước bằng dữ liệu thật; sao chép mẫu; khôi phục mẫu gốc. 💡 dùng thư viện mã nguồn mở **pdfme** để rút ngắn thời gian.
+**Thiết kế mẫu in (kéo thả)**: danh sách mẫu theo loại chứng từ (đơn A4, phiếu giao A5, bill K80, phiếu nhập/xuất kho, phiếu thu/chi, PO, biên bản đối chiếu công nợ, tem barcode, phiếu đối soát); mỗi loại nhiều mẫu, 1 mẫu mặc định. Trình thiết kế kéo thả: khối văn bản, biến dữ liệu (`{ma_don}`, `{khach_hang}`…), bảng dòng hàng, ảnh/logo, barcode/QR, đường kẻ; khổ giấy & lề; xem trước bằng dữ liệu thật; sao chép mẫu; khôi phục mẫu gốc. Dùng thư viện mã nguồn mở **pdfme** để rút ngắn thời gian.
 
-**Thông báo Zalo bot** ✅ (Q53): khai báo bot token, danh sách nhóm Zalo (mã nhóm, tên), quy tắc *sự kiện → nhóm* (vd đơn chờ duyệt → nhóm Quản lý; đơn chờ xuất → nhóm Kho; nợ quá hạn → nhóm Kế toán; sao lưu lỗi, ổ đĩa đầy → nhóm Admin). Gửi qua hàng đợi, có thử lại và nhật ký gửi.
+**Thông báo Zalo bot**: khai báo bot token, danh sách nhóm Zalo (mã nhóm, tên), quy tắc *sự kiện → nhóm* (vd đơn chờ duyệt → nhóm Quản lý; đơn chờ xuất → nhóm Kho; nợ quá hạn → nhóm Kế toán; sao lưu lỗi, ổ đĩa đầy → nhóm Admin). Gửi qua hàng đợi, có thử lại và nhật ký gửi.
 
 ### 5.16 Giám sát hệ thống
 | Tab | Nội dung |
 |---|---|
-| **Nhật ký hoạt động** | Ai – làm gì – lúc nào – trên bản ghi nào – IP – thiết bị – dữ liệu trước/sau (diff). Lọc theo user, module, hành động, khoảng ngày, mã chứng từ. Không ai sửa/xoá được; **lưu vĩnh viễn** (Q52 ✅), partition theo tháng |
-| **Log kỹ thuật** | Lỗi & cảnh báo (WARN/ERROR) của API/worker/MCP: thời gian, mức, service, request_id, endpoint, thông điệp, stack; lọc & tìm theo request_id. Thống kê nhanh: số lỗi, latency p95, request/phút, 429 theo IP. **Lưu 30 ngày** (Q52 ✅) |
-| **Sao lưu** | Danh sách job (lịch, đích, lưu giữ), lịch sử chạy (trạng thái, dung lượng, thời gian), chạy ngay, tải bản sao lưu (quyền cao), kết quả kiểm tra khôi phục. Khôi phục thực hiện thủ công bằng script có xác nhận 2 bước (không làm trên UI) 💡 |
+| **Nhật ký hoạt động** | Ai – làm gì – lúc nào – trên bản ghi nào – IP – thiết bị – dữ liệu trước/sau (diff). Lọc theo user, module, hành động, khoảng ngày, mã chứng từ. Không ai sửa/xoá được; **lưu vĩnh viễn**, partition theo tháng |
+| **Log kỹ thuật** | Lỗi & cảnh báo (WARN/ERROR) của API/worker/MCP: thời gian, mức, service, request_id, endpoint, thông điệp, stack; lọc & tìm theo request_id. Thống kê nhanh: số lỗi, latency p95, request/phút, 429 theo IP. **Lưu 30 ngày** |
+| **Sao lưu** | Danh sách job (lịch, đích, lưu giữ), lịch sử chạy (trạng thái, dung lượng, thời gian), chạy ngay, tải bản sao lưu (quyền cao), kết quả kiểm tra khôi phục. Khôi phục thực hiện thủ công bằng script có xác nhận 2 bước (không làm trên UI) |
 
-### 5.17 MCP server cho AI agent ✅ (D14)
+### 5.17 MCP server cho AI agent
 - Service riêng `mcp` (Rust, `rmcp`), transport **Streamable HTTP** qua `https://mcp.onlyforme.site/mcp`, xác thực **Bearer token** riêng cho từng agent (quản lý trong Quản trị hệ thống: tên, phạm vi dataset, hạn mức, ngày hết hạn, thu hồi).
-- Client ✅ (Q64): **Claude Code** — thêm server HTTP kèm header `Authorization: Bearer <token>`; **Claude Desktop** — dùng cầu nối `mcp-remote` trong file cấu hình để gửi header token (cách kết nối "custom connector" trực tiếp cần OAuth — 💡 có thể bổ sung OAuth ở giai đoạn sau).
-- Kết nối MySQL bằng user `mcp_reader` chỉ có `SELECT` trên schema **`miho_report`** chứa các **view** báo cáo. View đã **che PII**: SĐT `09******89`, email `n***@domain.com`, MST che giữa, địa chỉ bị ẩn (địa chỉ nhập tự do nên không tách được tỉnh/thành). **Có giá vốn & lãi** (Q65 ✅). Không có quyền với bảng gốc, bảng user, token, log.
-- **Tools** 💡:
+- Client: **Claude Code** — thêm server HTTP kèm header `Authorization: Bearer <token>`; **Claude Desktop** — dùng cầu nối `mcp-remote` trong file cấu hình để gửi header token (cách kết nối "custom connector" trực tiếp cần OAuth — có thể bổ sung OAuth ở giai đoạn sau).
+- Kết nối MySQL bằng user `mcp_reader` chỉ có `SELECT` trên schema **`miho_report`** chứa các **view** báo cáo. View đã **che PII**: SĐT `09******89`, email `n***@domain.com`, MST che giữa, địa chỉ bị ẩn (địa chỉ nhập tự do nên không tách được tỉnh/thành). **Có giá vốn & lãi**. Không có quyền với bảng gốc, bảng user, token, log.
+- **Tools**:
 
 | Tool | Mô tả |
 |---|---|
@@ -733,13 +640,13 @@ Danh sách danh mục 💡: Kênh bán hàng · Đơn vị vận chuyển · Kho
 
 - **Resources**: tài liệu nghiệp vụ, từ điển dữ liệu của các view.
 - Mọi lời gọi ghi `mcp_query_logs`; rate limit theo token; có thể bật Cloudflare Access trước endpoint.
-- Dataset đề xuất: `v_sales_orders`, `v_sales_order_lines`, `v_customers`, `v_products`, `v_inventory_balance`, `v_stock_moves`, `v_purchase_orders`, `v_cash_flows`, `v_receivables_aging`, `v_payables_aging`, `v_expenses`, `v_pnl_monthly`, `v_channel_performance`, `v_staff_performance`.
+- Dataset: `v_sales_orders`, `v_sales_order_lines`, `v_customers`, `v_products`, `v_inventory_balance`, `v_stock_moves`, `v_purchase_orders`, `v_cash_flows`, `v_receivables_aging`, `v_payables_aging`, `v_expenses`, `v_pnl_monthly`, `v_channel_performance`, `v_staff_performance`.
 
 ---
 
 ## 6. Tính năng dùng chung
 
-| Nhóm | Tính năng 💡 |
+| Nhóm | Tính năng |
 |---|---|
 | **Tìm kiếm toàn cục** | Ô tìm kiếm (Ctrl+K) tìm đơn hàng, KH, NCC, SP, phiếu theo mã/tên/SĐT/barcode; **không phân biệt dấu** (cột `search_text` chuẩn hoá: thường, bỏ dấu, `đ→d`, FULLTEXT ngram) |
 | **Tìm nhanh trên danh sách** | Debounce 300 ms, tìm theo các trường chính |
@@ -752,11 +659,11 @@ Danh sách danh mục 💡: Kênh bán hàng · Đơn vị vận chuyển · Kho
 | **In ấn** | Mẫu in thiết kế kéo thả (A4/A5/K80), logo, in hàng loạt, in tem barcode SKU (§5.15) |
 | **Đính kèm** | Kéo thả, xem trước ảnh/PDF, ≤ 10 MB |
 | **Lịch sử bản ghi** | Timeline thay đổi trên mọi chứng từ/danh mục |
-| **Thông báo** | Trong app, realtime (SSE): đơn cần duyệt, nợ quá hạn, tồn dưới min, cận date, export xong, sao lưu lỗi; đồng thời gửi **Zalo bot vào nhóm nội bộ** theo quy tắc sự kiện → nhóm (Q53 ✅) |
+| **Thông báo** | Trong app, realtime (SSE): đơn cần duyệt, nợ quá hạn, tồn dưới min, cận date, export xong, sao lưu lỗi; đồng thời gửi **Zalo bot vào nhóm nội bộ** theo quy tắc sự kiện → nhóm |
 | **Nhập liệu nhanh** | Quét barcode trong đơn/kho/kiểm kê, phím tắt (Ctrl+S lưu, Ctrl+Enter xác nhận), tự lưu nháp |
 | **An toàn dữ liệu** | Xoá mềm + thùng rác khôi phục (danh mục); cảnh báo khi bản ghi bị người khác sửa (version) |
 | **Định dạng VN** | `1.234.567 ₫`, ngày `dd/MM/yyyy`, số tiền bằng chữ |
-| **Giao diện** | Ant Design, responsive (máy tính bảng/điện thoại), sáng/tối, chỉ tiếng Việt (Q54 ✅) |
+| **Giao diện** | Ant Design, responsive (máy tính bảng/điện thoại), sáng/tối, chỉ tiếng Việt |
 
 ---
 
@@ -765,6 +672,7 @@ Danh sách danh mục 💡: Kênh bán hàng · Đơn vị vận chuyển · Kho
 ### 7.1 Sơ đồ use case tổng quát
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart LR
     SALE(["Nhân viên kinh doanh"])
     MGR(["Quản lý / Giám đốc"])
@@ -806,6 +714,25 @@ flowchart LR
     ADM --- UC14 & UC15 & UC16
     AI --- UC17
     SYS --- UC18
+
+    style SALE fill:#DBEAFE,stroke:#2563EB,stroke-width:2px
+    style MGR fill:#EDE9FE,stroke:#7C3AED,stroke-width:2px
+    style PUR fill:#CFFAFE,stroke:#0891B2,stroke-width:2px
+    style WH fill:#FEF3C7,stroke:#D97706,stroke-width:2px
+    style CASH fill:#DCFCE7,stroke:#16A34A,stroke-width:2px
+    style ACC fill:#FCE7F3,stroke:#DB2777,stroke-width:2px
+    style ADM fill:#F1F5F9,stroke:#475569,stroke-width:2px
+    style AI fill:#FBEBE4,stroke:#D97757,stroke-width:2px
+    style SYS fill:#CCFBF1,stroke:#0F766E,stroke-width:2px
+    linkStyle 0,1,2,3 stroke:#2563EB,stroke-width:2px
+    linkStyle 4,5 stroke:#7C3AED,stroke-width:2px
+    linkStyle 6 stroke:#0891B2,stroke-width:2px
+    linkStyle 7,8 stroke:#D97706,stroke-width:2px
+    linkStyle 9 stroke:#16A34A,stroke-width:2px
+    linkStyle 10,11,12,13,14 stroke:#DB2777,stroke-width:2px
+    linkStyle 15,16,17 stroke:#475569,stroke-width:2px
+    linkStyle 18 stroke:#D97757,stroke-width:2px
+    linkStyle 19 stroke:#0F766E,stroke-width:2px
 ```
 
 ### 7.2 Danh mục use case
@@ -880,7 +807,7 @@ flowchart LR
 | UC-DEBT-04 | Cấn trừ thanh toán – chứng từ | Kế toán |
 | UC-DEBT-05 | Nhập công nợ đầu kỳ | Kế toán |
 | UC-DEBT-06 | Đối soát COD / tiền sàn | Kế toán |
-| UC-EXP-03 | Lập bảng lương tháng 💡 | Kế toán |
+| UC-EXP-03 | Lập bảng lương tháng | Kế toán |
 | **Kế toán** | | |
 | UC-ACC-01 | Quản lý kỳ kế toán | Kế toán |
 | UC-ACC-02 | Đóng / mở kỳ | Kế toán trưởng |
@@ -937,11 +864,11 @@ flowchart LR
 - 8a. Bấm **Lưu & xác nhận** → thực hiện tiếp UC-SO-04.
 
 **Ngoại lệ**
-- E1. SL vượt tồn khả dụng → cho lưu nháp nhưng **không cho xác nhận** (Q17).
-- E2. Vi phạm quy tắc duyệt (CK vượt %, vượt hạn mức nợ, giá dưới vốn, tổng đơn lớn) → đánh dấu cần duyệt (Q15).
+- E1. SL vượt tồn khả dụng → cho lưu nháp nhưng **không cho xác nhận**.
+- E2. Vi phạm quy tắc duyệt (CK vượt %, vượt hạn mức nợ, giá dưới vốn, tổng đơn lớn) → đánh dấu cần duyệt.
 - E3. SĐT sai định dạng / thiếu trường bắt buộc → báo lỗi tại trường.
 
-**Quy tắc nghiệp vụ:** BR-SO-01 mã đơn duy nhất; BR-SO-02 tiền tính bằng decimal, làm tròn đến đồng ở từng dòng (Q14); BR-SO-03 chỉ chọn kho được gán cho user; BR-SO-04 Sales chỉ tạo đơn cho KH mình phụ trách (Q51).
+**Quy tắc nghiệp vụ:** BR-SO-01 mã đơn duy nhất; BR-SO-02 tiền tính bằng decimal, làm tròn đến đồng ở từng dòng; BR-SO-03 chỉ chọn kho được gán cho user; BR-SO-04 Sales chỉ tạo đơn cho KH mình phụ trách.
 
 #### UC-SO-04 — Xác nhận đơn (giữ hàng)
 | Mục | Nội dung |
@@ -951,7 +878,7 @@ flowchart LR
 | Hậu điều kiện | Đơn **Đã xác nhận**; tạo `stock_reservations` cho từng dòng; tồn khả dụng giảm |
 
 **Luồng chính:** 1) Bấm "Xác nhận". 2) Hệ thống kiểm tra quy tắc duyệt (CK, hạn mức nợ, giá dưới vốn). 3) Khoá dòng bằng `SELECT … FOR UPDATE` trên `stock_balances`, kiểm tra tồn khả dụng. 4) Tạo giữ hàng. 5) Đổi trạng thái, ghi lịch sử, gửi thông báo cho kho.
-**Thay thế:** 2a. Vi phạm quy tắc → chuyển **Chờ duyệt**, gửi thông báo người duyệt trong app + Zalo nhóm (UC-SO-03). 3a. Thiếu hàng (tồn khả dụng không tính lô hết hạn) → **chặn**, báo danh sách SKU thiếu (Q17).
+**Thay thế:** 2a. Vi phạm quy tắc → chuyển **Chờ duyệt**, gửi thông báo người duyệt trong app + Zalo nhóm (UC-SO-03). 3a. Thiếu hàng (tồn khả dụng không tính lô hết hạn) → **chặn**, báo danh sách SKU thiếu.
 **Ngoại lệ:** Xung đột version (người khác vừa sửa) → yêu cầu tải lại.
 
 #### UC-SO-05 — Xuất hàng cho đơn
@@ -965,16 +892,16 @@ flowchart LR
 **Ngoại lệ:** serial không thuộc kho/đã bán → báo lỗi; tồn thực tế không đủ (lệch sổ) → chặn, yêu cầu kiểm kê.
 
 #### UC-SO-10 — Huỷ đơn
-Tiền điều kiện: đơn ở Nháp / Chờ duyệt / Đã xác nhận; quyền `sales.order.cancel`. Luồng: chọn lý do (danh mục) + ghi chú → hệ thống nhả giữ hàng, đổi trạng thái, ghi lịch sử. Ngoại lệ: đơn đã thu tiền → người dùng chọn **hoàn tiền** (tạo phiếu chi) hoặc **giữ làm tiền khách trả trước** để trừ đơn sau (Q55 ✅). Đơn đã xuất → không huỷ được, phải dùng UC-SO-08 (giao thất bại → hàng về → huỷ) hoặc UC-RET-01.
+Tiền điều kiện: đơn ở Nháp / Chờ duyệt / Đã xác nhận; quyền `sales.order.cancel`. Luồng: chọn lý do (danh mục) + ghi chú → hệ thống nhả giữ hàng, đổi trạng thái, ghi lịch sử. Ngoại lệ: đơn đã thu tiền → người dùng chọn **hoàn tiền** (tạo phiếu chi) hoặc **giữ làm tiền khách trả trước** để trừ đơn sau. Đơn đã xuất → không huỷ được, phải dùng UC-SO-08 (giao thất bại → hàng về → huỷ) hoặc UC-RET-01.
 
 #### UC-SO-11 — Thu tiền đơn hàng
 | Mục | Nội dung |
 |---|---|
 | Tác nhân | Sales / Thủ quỹ |
 | Tiền điều kiện | Đơn chưa huỷ, còn phải thu > 0; quyền `cash.receipt.create` |
-| Hậu điều kiện | Phiếu thu **Đã ghi sổ** (không duyệt — Q39) cấn trừ vào đơn; cập nhật `paid_amount`, trạng thái thanh toán, công nợ, sổ quỹ, bút toán; đơn Đã giao + thu đủ → tự Hoàn tất |
+| Hậu điều kiện | Phiếu thu **Đã ghi sổ** (không duyệt) cấn trừ vào đơn; cập nhật `paid_amount`, trạng thái thanh toán, công nợ, sổ quỹ, bút toán; đơn Đã giao + thu đủ → tự Hoàn tất |
 
-Luồng: bấm "Thu tiền" trong tab Sổ quỹ & thanh toán → chọn quỹ, hình thức, số tiền (mặc định = còn phải thu), ngày, tham chiếu → lưu. Thay thế: thu trước khi giao (đặt cọc) → ghi nhận khách trả trước (Có 131 chi tiết đơn) 💡. Ngoại lệ: số tiền > còn phải thu → hỏi ghi phần dư thành trả trước hay chặn.
+Luồng: bấm "Thu tiền" trong tab Sổ quỹ & thanh toán → chọn quỹ, hình thức, số tiền (mặc định = còn phải thu), ngày, tham chiếu → lưu. Thay thế: thu trước khi giao (đặt cọc) → ghi nhận khách trả trước (Có 131 chi tiết đơn). Ngoại lệ: số tiền > còn phải thu → hỏi ghi phần dư thành trả trước hay chặn.
 
 #### UC-RET-01 — Khách trả hàng
 | Mục | Nội dung |
@@ -987,7 +914,7 @@ Luồng chính: 1) Từ đơn gốc bấm "Trả hàng". 2) Hệ thống liệt 
 Ngoại lệ: SL trả > SL còn được trả → chặn; đơn đã ở kỳ khoá sổ → hạch toán vào kỳ hiện tại.
 
 #### UC-RET-02 — Khách đổi hàng
-Luồng chính: từ đơn gốc bấm "Đổi hàng" → chọn hàng nhận về (như UC-RET-01) → thêm hàng giao mới (giá theo **bảng giá hiện hành** — Q27) → hệ thống tính chênh lệch → xác nhận (giữ hàng cho hàng mới) → thủ kho nhận hàng về + xuất hàng mới → **giao vận như đơn thường** (ĐVVC, mã vận đơn, đang giao, đã giao/giao thất bại) → thu thêm (phiếu thu/COD) / hoàn lại (phiếu chi hoặc ghi giảm nợ) → hoàn tất.
+Luồng chính: từ đơn gốc bấm "Đổi hàng" → chọn hàng nhận về (như UC-RET-01) → thêm hàng giao mới (giá theo **bảng giá hiện hành**) → hệ thống tính chênh lệch → xác nhận (giữ hàng cho hàng mới) → thủ kho nhận hàng về + xuất hàng mới → **giao vận như đơn thường** (ĐVVC, mã vận đơn, đang giao, đã giao/giao thất bại) → thu thêm (phiếu thu/COD) / hoàn lại (phiếu chi hoặc ghi giảm nợ) → hoàn tất.
 
 #### UC-PUR-04 — Nhập kho theo PO
 | Mục | Nội dung |
@@ -996,9 +923,9 @@ Luồng chính: từ đơn gốc bấm "Đổi hàng" → chọn hàng nhận v�
 | Tiền điều kiện | PO **Đã duyệt** hoặc **Nhận một phần** |
 | Hậu điều kiện | Phiếu nhập đã ghi sổ; tăng tồn; tạo cost layer / cập nhật bình quân; tạo lô, serial; cập nhật `received_qty` PO & trạng thái PO; ghi công nợ phải trả NCC; bút toán |
 
-Luồng chính: chọn PO → hệ thống điền dòng còn lại → thủ kho nhập SL thực nhận, lô + NSX + HSD, quét/nhập serial → nhập số hoá đơn NCC (nếu có) → ghi sổ (hàng được cất vào vị trí mặc định của SKU trong kho). Thay thế: nhận thiếu → PO thành "Nhận một phần"; nhận dư trong giới hạn % cấu hình → cho phép, vượt → chặn (Q24). Ngoại lệ: serial trùng → chặn; HSD < hôm nay → chặn nhập vào tình trạng Tốt.
+Luồng chính: chọn PO → hệ thống điền dòng còn lại → thủ kho nhập SL thực nhận, lô + NSX + HSD, quét/nhập serial → nhập số hoá đơn NCC (nếu có) → ghi sổ (hàng được cất vào vị trí mặc định của SKU trong kho). Thay thế: nhận thiếu → PO thành "Nhận một phần"; nhận dư trong giới hạn % cấu hình → cho phép, vượt → chặn. Ngoại lệ: serial trùng → chặn; HSD < hôm nay → chặn nhập vào tình trạng Tốt.
 
-#### UC-INV-04 — Chuyển kho (2 bước 💡)
+#### UC-INV-04 — Chuyển kho (2 bước)
 Luồng: Thủ kho kho nguồn tạo phiếu chuyển (kho đích, dòng, lô/serial) → **Xuất chuyển**: trừ tồn kho nguồn, tăng tồn "đang chuyển" → Thủ kho kho đích **Nhận hàng**, nhập SL thực nhận, vị trí → tăng tồn kho đích. Chênh lệch (thiếu) → ghi thành hàng thiếu chờ xử lý (Nợ 1381) và thông báo quản lý. Không sinh doanh thu; giá vốn giữ nguyên.
 
 #### UC-INV-07 — Kiểm kê
@@ -1009,7 +936,7 @@ Luồng: Thủ kho kho nguồn tạo phiếu chuyển (kho đích, dòng, lô/se
 | 3 | Người đếm nhập/quét SL thực tế (theo vị trí, lô, serial) trên máy tính bảng |
 | 4 | Hệ thống tính chênh lệch SL & giá trị; người dùng nhập nguyên nhân |
 | 5 | Quản lý **duyệt** → hệ thống sinh phiếu điều chỉnh tăng/giảm, bút toán thừa/thiếu |
-| Ngoại lệ | Phát sinh xuất/nhập trong lúc kiểm (không khoá — Q34): chênh lệch = thực đếm − (snapshot + biến động sau snapshot) |
+| Ngoại lệ | Phát sinh xuất/nhập trong lúc kiểm (không khoá): chênh lệch = thực đếm − (snapshot + biến động sau snapshot) |
 
 #### UC-CASH-02 — Lập phiếu thu
 Tiền điều kiện: quyền `cash.receipt.create`; ngày hạch toán thuộc kỳ mở. Luồng: chọn quỹ, loại thu → hệ thống điền TK đối ứng → chọn đối tượng → hệ thống liệt kê chứng từ còn nợ để cấn trừ (tự phân bổ theo hạn nợ cũ trước, sửa được) → nhập số tiền, lý do, đính kèm → Lưu nháp / Ghi sổ. Hậu điều kiện: số dư quỹ tăng, công nợ giảm, bút toán Nợ 111/112 / Có 131…, ghi nhật ký thu chi. Ngoại lệ: tổng cấn trừ > số tiền phiếu → chặn.
@@ -1034,10 +961,10 @@ Ngoại lệ: đơn không thuộc đối tác/đã đối soát → chặn; dò
 Luồng: chọn kỳ + quy tắc (hoặc tất cả) → hệ thống tính pool & tiêu thức, hiển thị **bảng xem trước** (đích, giá trị tiêu thức, tỷ lệ, số tiền) → kế toán xác nhận → lưu. Thay thế: đã có run xác nhận → phải **Đảo** trước khi chạy lại. Ngoại lệ: tổng tiêu thức = 0 (không có doanh thu) → báo lỗi, không phân bổ quy tắc đó.
 
 #### UC-ACC-02 — Đóng kỳ kế toán
-Luồng: chọn kỳ → hệ thống chạy **checklist**: (1) không còn chứng từ Nháp/Chờ duyệt có ngày trong kỳ (hoặc liệt kê để xử lý), (2) tính giá vốn cuối kỳ nếu bình quân cuối kỳ, (3) phân bổ chi phí đã xác nhận, (4) cân đối Nợ = Có, (5) **tự động kết chuyển 911** (Q62) → kế toán xác nhận → kỳ **Đã đóng**: mọi tạo/sửa/huỷ chứng từ có ngày hạch toán trong kỳ bị chặn. Mở lại kỳ: chỉ quyền `accounting.period.reopen`, bắt buộc lý do, ghi audit.
+Luồng: chọn kỳ → hệ thống chạy **checklist**: (1) không còn chứng từ Nháp/Chờ duyệt có ngày trong kỳ (hoặc liệt kê để xử lý), (2) tính giá vốn cuối kỳ nếu bình quân cuối kỳ, (3) phân bổ chi phí đã xác nhận, (4) cân đối Nợ = Có, (5) **tự động kết chuyển 911** → kế toán xác nhận → kỳ **Đã đóng**: mọi tạo/sửa/huỷ chứng từ có ngày hạch toán trong kỳ bị chặn. Mở lại kỳ: chỉ quyền `accounting.period.reopen`, bắt buộc lý do, ghi audit.
 
 #### UC-SYS-03 — Quản lý vai trò & ma trận quyền
-Luồng: Admin tạo/sửa vai trò → mở ma trận (cây module → chức năng; cột hành động) → tick quyền, chọn phạm vi dữ liệu (Tất cả / Theo kho được gán / Chỉ của mình — Q51) → lưu → hệ thống xoá cache quyền của các user thuộc vai trò, ghi audit (diff quyền). Ngoại lệ: không được bỏ quyền quản trị của vai trò Admin hệ thống cuối cùng.
+Luồng: Admin tạo/sửa vai trò → mở ma trận (cây module → chức năng; cột hành động) → tick quyền, chọn phạm vi dữ liệu (Tất cả / Theo kho được gán / Chỉ của mình) → lưu → hệ thống xoá cache quyền của các user thuộc vai trò, ghi audit (diff quyền). Ngoại lệ: không được bỏ quyền quản trị của vai trò Admin hệ thống cuối cùng.
 
 #### UC-MCP-02 — AI agent truy vấn dữ liệu
 | Mục | Nội dung |
@@ -1055,6 +982,7 @@ Luồng: agent gọi `run_query(sql)` → MCP kiểm token & rate limit → pars
 ### 8.1 Vòng đời trạng thái đơn hàng
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","transitionColor":"#6366F1","transitionLabelColor":"#334155"}}}%%
 stateDiagram-v2
     state "Nháp" as DRAFT
     state "Chờ duyệt" as PENDING
@@ -1086,11 +1014,23 @@ stateDiagram-v2
     CONFIRMED --> CANCELLED : Huỷ
     COMPLETED --> [*]
     CANCELLED --> [*]
+
+    classDef draft fill:#F1F5F9,stroke:#64748B,stroke-width:2px,color:#1E293B
+    classDef wait fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef active fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef good fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef bad fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    class DRAFT draft
+    class PENDING wait
+    class CONFIRMED, SHIPPED, TRANSIT active
+    class DELIVERED, COMPLETED good
+    class FAILED, CANCELLED bad
 ```
 
 ### 8.2 Luồng xử lý đơn hàng end-to-end
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Sales: Tạo đơn (Nháp)"] --> B{"Vi phạm quy tắc duyệt?"}
     B -- Có --> C["Chờ duyệt → thông báo Quản lý"]
@@ -1113,11 +1053,25 @@ flowchart TD
     M -- Có --> N["Hoàn tất"]
     M -- Chưa --> O["Theo dõi công nợ, tuổi nợ, nhắc hạn"]
     O --> L
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 4,5,11,18 stroke:#16A34A,stroke-width:2.5px
+    linkStyle 3,12,15 stroke:#DC2626,stroke-width:2.5px
+    linkStyle 1,19 stroke:#D97706,stroke-width:2.5px
+    linkStyle 14,20 stroke:#7C3AED,stroke-width:2.5px,stroke-dasharray:6 4
+    class A start
+    class B,C1,I,K1,M decision
+    class N done
+    class X stop
 ```
 
 ### 8.3 Luồng mua hàng
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Cảnh báo tồn dưới min / nhu cầu"] --> B["Mua hàng: tạo PO"]
     B --> C{"Cần duyệt?"}
@@ -1132,11 +1086,24 @@ flowchart TD
     G --> J["Kế toán: ghi chi phí mua hàng → phân bổ vào giá vốn"]
     I --> K["Thủ quỹ: phiếu chi trả NCC, cấn trừ phiếu nhập"]
     K --> L["Đóng PO"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 3,9 stroke:#16A34A,stroke-width:2.5px
+    linkStyle 2 stroke:#D97706,stroke-width:2.5px
+    linkStyle 8 stroke:#7C3AED,stroke-width:2.5px,stroke-dasharray:6 4
+    linkStyle 10 stroke:#DB2777,stroke-width:2.5px
+    class A start
+    class C,H decision
+    class L done
 ```
 
 ### 8.4 Luồng khách trả hàng
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Từ đơn gốc: Trả hàng"] --> B["Chọn dòng, SL trả, tình trạng, lý do"]
     B --> C["Hệ thống tính giá trị trả gồm CK & VAT"]
@@ -1151,26 +1118,51 @@ flowchart TD
     I --> K["Bút toán hàng bán bị trả lại + phiếu chi nếu hoàn tiền"]
     J --> K
     K --> L["Hoàn tất phiếu trả, cập nhật đơn gốc"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 3 stroke:#D97706,stroke-width:2.5px
+    linkStyle 4 stroke:#0891B2,stroke-width:2.5px
+    linkStyle 8 stroke:#16A34A,stroke-width:2.5px
+    linkStyle 9 stroke:#DC2626,stroke-width:2.5px
+    class A start
+    class D,H decision
+    class L done
 ```
 
 ### 8.5 Luồng đổi hàng
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart LR
     A["Đơn gốc"] --> B["Phiếu đổi:<br/>hàng nhận về + hàng giao mới"]
     B --> C{"Chênh lệch"}
     C -- "> 0" --> D["Thu thêm (phiếu thu / ghi nợ)"]
     C -- "< 0" --> E["Hoàn lại (phiếu chi / giảm nợ)"]
     C -- "= 0" --> F["Không phát sinh tiền"]
-    D --> G["Nhập hàng về + Xuất hàng mới"]
+    D --> G["Nhập hàng về + Xuất hàng mới<br/>hàng mới đi qua giao vận"]
     E --> G
     F --> G
     G --> H["Hoàn tất"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 2 stroke:#16A34A,stroke-width:2.5px
+    linkStyle 3 stroke:#D97706,stroke-width:2.5px
+    linkStyle 4 stroke:#64748B,stroke-width:2.5px
+    class A start
+    class C decision
+    class H done
 ```
 
 ### 8.6 Luồng chuyển kho
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","actorBkg":"#EEF2FF","actorBorder":"#6366F1","actorTextColor":"#1E293B","actorLineColor":"#CBD5E1","signalColor":"#2563EB","signalTextColor":"#1E293B","labelBoxBkgColor":"#EDE9FE","labelBoxBorderColor":"#7C3AED","labelTextColor":"#5B21B6","loopTextColor":"#5B21B6","noteBkgColor":"#FEF3C7","noteBorderColor":"#D97706"}}}%%
 sequenceDiagram
     actor A as Thủ kho nguồn
     participant S as Hệ thống
@@ -1191,6 +1183,7 @@ sequenceDiagram
 ### 8.7 Luồng kiểm kê
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Tạo phiếu kiểm kê: kho, phạm vi, người đếm"] --> B["Bắt đầu: chụp số sổ sách"]
     B --> C["Đếm & nhập/quét SL thực tế"]
@@ -1200,27 +1193,47 @@ flowchart TD
     E -- Duyệt --> F["Sinh phiếu điều chỉnh tăng/giảm"]
     F --> G["Bút toán thừa (3381) / thiếu (1381)"]
     G --> H["Hoàn tất"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 4 stroke:#7C3AED,stroke-width:2.5px,stroke-dasharray:6 4
+    linkStyle 5 stroke:#16A34A,stroke-width:2.5px
+    class A start
+    class E decision
+    class H done
 ```
 
 ### 8.8 Luồng thu tiền & cấn trừ công nợ
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Lập phiếu thu: quỹ, loại thu, đối tượng"] --> B["Hệ thống liệt kê chứng từ còn nợ"]
     B --> C["Tự cấn trừ theo hạn cũ trước / chọn tay"]
-    C --> D{"Cần duyệt?"}
-    D -- Có --> E["Kế toán duyệt"]
-    D -- Không --> F
-    E --> F["Ghi sổ"]
+    C --> F["Ghi sổ ngay (không qua duyệt)"]
     F --> G["Tăng số dư quỹ"]
     F --> H["Giảm công nợ, cập nhật tuổi nợ"]
     F --> I["Cập nhật trạng thái thanh toán đơn"]
     F --> J["Bút toán Nợ 111/112 - Có 131"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 3 stroke:#16A34A,stroke-width:2.5px
+    linkStyle 4 stroke:#2563EB,stroke-width:2.5px
+    linkStyle 5 stroke:#7C3AED,stroke-width:2.5px
+    linkStyle 6 stroke:#DB2777,stroke-width:2.5px
+    class A start
+    class F done
 ```
 
-### 8.8b Luồng COD / tiền sàn
+### 8.9 Luồng COD / tiền sàn
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Đơn Bên thu tiền = ĐVVC hoặc Sàn"] --> B["Đã giao → công nợ ghi cho ĐVVC/Sàn"]
     B --> C["Nhận bảng kê đối soát từ ĐVVC/Sàn"]
@@ -1231,11 +1244,22 @@ flowchart TD
     E -- Không --> G["Xác nhận: phí bị trừ → chi phí đơn hàng + bút toán"]
     G --> H["Tiền về tài khoản → phiếu thu cấn trừ phiếu đối soát"]
     H --> I["Công nợ ĐVVC/Sàn giảm, đơn thu đủ → Hoàn tất"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 4 stroke:#DC2626,stroke-width:2.5px
+    linkStyle 6 stroke:#16A34A,stroke-width:2.5px
+    class A start
+    class E decision
+    class I done
 ```
 
-### 8.9 Luồng phân bổ chi phí cuối kỳ
+### 8.10 Luồng phân bổ chi phí cuối kỳ
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Ghi nhận chi phí vận hành trong kỳ<br/>(danh mục + bộ phận)"] --> B["Cuối kỳ: chọn kỳ & quy tắc"]
     B --> C["Tính pool chi phí nguồn"]
@@ -1245,11 +1269,22 @@ flowchart TD
     F -- Không --> B
     F -- Có --> G["Lưu kết quả phân bổ"]
     G --> H["Báo cáo lãi lỗ theo kênh / SP / đơn / bộ phận"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 5 stroke:#7C3AED,stroke-width:2.5px,stroke-dasharray:6 4
+    linkStyle 6 stroke:#16A34A,stroke-width:2.5px
+    class A start
+    class F decision
+    class H done
 ```
 
-### 8.10 Luồng đóng kỳ kế toán
+### 8.11 Luồng đóng kỳ kế toán
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","edgeLabelBackground":"#FFFFFF","clusterBkg":"#F8FAFC","clusterBorder":"#CBD5E1"}}}%%
 flowchart TD
     A["Chọn kỳ cần đóng"] --> B["Checklist: chứng từ nháp tồn đọng"]
     B --> C{"Bình quân cuối kỳ?"}
@@ -1257,60 +1292,29 @@ flowchart TD
     C -- Không --> E
     D --> E["Kiểm tra phân bổ chi phí đã xác nhận"]
     E --> F["Kiểm tra cân đối Nợ = Có"]
-    F --> G["Kết chuyển 911 (đề xuất)"]
+    F --> G["Kết chuyển 911 tự động"]
     G --> H["Đóng kỳ: chặn mọi chứng từ trong kỳ"]
+    classDef start fill:#DBEAFE,stroke:#2563EB,stroke-width:2px,color:#1E3A8A
+    classDef decision fill:#FEF3C7,stroke:#D97706,stroke-width:2px,color:#78350F
+    classDef done fill:#DCFCE7,stroke:#16A34A,stroke-width:2px,color:#14532D
+    classDef stop fill:#FEE2E2,stroke:#DC2626,stroke-width:2px,color:#7F1D1D
+    linkStyle default stroke:#6366F1,stroke-width:2px
+    linkStyle 2 stroke:#D97706,stroke-width:2.5px
+    linkStyle 3 stroke:#16A34A,stroke-width:2.5px
+    class A start
+    class C decision
+    class H done
 ```
 
-### 8.11 Luồng request & rate limit
+### 8.12 Luồng request & rate limit
 
-```mermaid
-sequenceDiagram
-    participant C as Trình duyệt
-    participant E as Cloudflare
-    participant T as cloudflared
-    participant N as Nginx
-    participant A as API (axum)
-    participant R as Redis
-    participant D as MySQL
-    C->>E: HTTPS request
-    E->>T: Tunnel (thêm CF-Connecting-IP)
-    T->>N: HTTP nội bộ
-    N->>A: /api/... (body ≤ 10 MB)
-    A->>A: Lấy IP gốc (chỉ tin khi từ cloudflared)
-    A->>R: Lua rate-limit (IP, user, route)
-    alt Vượt hạn mức
-        A-->>C: 429 + Retry-After
-    else Hợp lệ
-        A->>R: Lấy session & quyền (cache)
-        A->>A: Kiểm quyền RBAC + phạm vi dữ liệu
-        A->>D: Truy vấn / transaction
-        A->>D: Ghi activity_logs
-        A-->>C: 200 JSON
-    end
-```
+![Luồng request & rate limit](diagrams/luong-request.svg)
 
-### 8.12 Luồng AI agent qua MCP
+### 8.13 Luồng AI agent qua MCP
 
-```mermaid
-sequenceDiagram
-    actor G as AI Agent
-    participant M as MCP server
-    participant R as Redis
-    participant D as MySQL (miho_report views)
-    G->>M: initialize (Bearer token)
-    M->>M: Kiểm token, phạm vi dataset
-    G->>M: tools/call list_datasets
-    M-->>G: Danh sách view + mô tả
-    G->>M: tools/call run_query(SELECT ...)
-    M->>R: Rate limit theo token
-    M->>M: Parse SQL: 1 câu, chỉ SELECT, chỉ view cho phép, thêm LIMIT
-    M->>D: Chạy với user mcp_reader, MAX_EXECUTION_TIME
-    D-->>M: Kết quả (PII đã che trong view)
-    M->>M: Ghi mcp_query_logs
-    M-->>G: JSON kết quả
-```
+![Luồng AI agent qua MCP](diagrams/luong-mcp.svg)
 
-### 8.13 Sơ đồ menu (sitemap) 💡
+### 8.14 Sơ đồ menu (sitemap)
 ```
 Tổng quan (Dashboard)
 Bán hàng      ─ Đơn hàng · Trả hàng · Đổi hàng · Khách hàng · Bảng giá
@@ -1344,6 +1348,7 @@ Giám sát      ─ Nhật ký hoạt động · Log kỹ thuật · Sao lưu
 ### 9.2 ERD tổng quan (quan hệ giữa các nhóm thực thể chính)
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     partners ||--o{ sales_orders : "đặt"
     partners ||--o{ purchase_orders : "cung cấp"
@@ -1381,6 +1386,7 @@ erDiagram
 ### 9.3 Người dùng, phân quyền & hệ thống
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     departments ||--o{ users : "thuộc"
     departments ||--o{ departments : "cha"
@@ -1479,6 +1485,7 @@ erDiagram
 ### 9.4 Danh mục nền
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     lookup_types ||--o{ lookup_values : "gồm"
     warehouses ||--o{ warehouse_locations : "vị trí 1 cấp"
@@ -1602,6 +1609,7 @@ erDiagram
 ### 9.5 Đối tác (Khách hàng & Nhà cung cấp)
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     partners ||--o{ partner_tags : ""
     lookup_values ||--o{ partner_tags : "nhãn"
@@ -1642,6 +1650,7 @@ erDiagram
 ### 9.6 Sản phẩm
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     product_categories ||--o{ products : "phân loại"
     products ||--|{ product_variants : "SKU"
@@ -1739,6 +1748,7 @@ erDiagram
 ### 9.7 Kho & giá vốn
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     product_variants ||--o{ lots : "lô"
     product_variants ||--o{ serials : "serial"
@@ -1953,6 +1963,7 @@ erDiagram
 ### 9.8 Mua hàng & chi phí mua hàng
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     partners ||--o{ purchase_orders : "NCC"
     purchase_orders ||--|{ purchase_order_lines : "gồm"
@@ -2031,6 +2042,7 @@ erDiagram
 ### 9.9 Bán hàng, duyệt & đổi trả
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     partners ||--o{ sales_orders : "KH"
     sales_orders ||--|{ sales_order_lines : "gồm"
@@ -2189,6 +2201,7 @@ erDiagram
 ### 9.10 Sổ quỹ & công nợ
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     gl_accounts ||--o{ cash_accounts : "TK kế toán"
     cash_accounts ||--o{ cash_vouchers : ""
@@ -2333,6 +2346,7 @@ erDiagram
 ### 9.11 Chi phí vận hành & phân bổ
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     expense_categories ||--o{ expenses : ""
     departments ||--o{ expenses : "bộ phận"
@@ -2425,6 +2439,7 @@ erDiagram
 ### 9.12 Kế toán
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     gl_accounts ||--o{ gl_accounts : "TK cha"
     gl_accounts ||--o{ account_mappings : "Nợ"
@@ -2506,6 +2521,7 @@ erDiagram
 ### 9.13 Giám sát, đính kèm & MCP
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial","primaryColor":"#EEF2FF","primaryBorderColor":"#6366F1","primaryTextColor":"#1E293B","lineColor":"#6366F1","tertiaryColor":"#F8FAFC","attributeBackgroundColorOdd":"#FFFFFF","attributeBackgroundColorEven":"#F5F7FF"}}}%%
 erDiagram
     users ||--o{ activity_logs : "thực hiện"
     files ||--o{ attachments : ""
@@ -2634,7 +2650,7 @@ erDiagram
     }
 ```
 
-### 9.14 Index chính 💡
+### 9.14 Index chính
 | Bảng | Index |
 |---|---|
 | sales_orders | (status, order_date), (customer_id, order_date), (salesperson_id, order_date), (channel_id, order_date), (warehouse_id, status), (receivable_partner_id, status), tracking_no |
@@ -2689,40 +2705,40 @@ erDiagram
 
 ## 11. Hạch toán tự động & ánh xạ tài khoản
 
-Bảng mặc định theo **TT99/2025** (Q50 ✅) — kế toán chỉnh trong *Ánh xạ tài khoản*. Số hiệu dưới đây dùng các tài khoản phổ biến; **kế toán phải đối chiếu với danh mục TK của TT99 trước go-live** (❓N8), đặc biệt các TK chi tiết (1562, 157, 521x, 641x/642x).
+Bảng mặc định theo **TT99/2025** — kế toán chỉnh trong *Ánh xạ tài khoản*. Số hiệu dưới đây dùng các tài khoản phổ biến; **kế toán phải đối chiếu với danh mục TK của TT99 trước go-live**, đặc biệt các TK chi tiết (1562, 157, 521x, 641x/642x).
 
 | Sự kiện (event_code) | Thời điểm | Nợ | Có |
 |---|---|---|---|
-| SALE_GOODS_OUT | **Xuất hàng** (Q11: doanh thu ghi khi giao) | 157 | 1561 + 1562 (phần chi phí mua) |
+| SALE_GOODS_OUT | **Xuất hàng** (doanh thu ghi khi giao) | 157 | 1561 + 1562 (phần chi phí mua) |
 | SALE_GOODS_BACK | Giao thất bại, hàng về kho | 1561 + 1562 | 157 |
 | SALE_REVENUE | **Đã giao** | 131 (đối tượng = Bên thu tiền: KH / ĐVVC / Sàn) | 5111 |
 | SALE_VAT | Đã giao | 131 | 33311 |
-| SALE_SHIPPING_FEE | Đã giao — phí ship thu khách, **không VAT** (Q13) | 131 | 5113 |
+| SALE_SHIPPING_FEE | Đã giao — phí ship thu khách, **không VAT** | 131 | 5113 |
 | SALE_COGS | Đã giao | 632 | 157 |
 | SALE_ORDER_DISCOUNT | Nếu CK thể hiện riêng trên hoá đơn; nếu trừ thẳng vào giá thì không phát sinh | 521 (CK thương mại) | 131 |
-| ORDER_DIRECT_COST | Chi phí đơn hàng (gồm phí ship chiều về — Q19) | 6417 / 6418 | 331 (ĐVVC/sàn) / 111 / 112 |
-| COD_SETTLEMENT_FEES | Xác nhận đối soát — phí bị ĐVVC/sàn trừ (Q60) | 6417 / 6418 | 131 (ĐVVC/sàn) |
+| ORDER_DIRECT_COST | Chi phí đơn hàng (gồm phí ship chiều về) | 6417 / 6418 | 331 (ĐVVC/sàn) / 111 / 112 |
+| COD_SETTLEMENT_FEES | Xác nhận đối soát — phí bị ĐVVC/sàn trừ | 6417 / 6418 | 131 (ĐVVC/sàn) |
 | COD_SETTLEMENT_RECEIPT | Tiền đối soát về | 1121 | 131 (ĐVVC/sàn) |
-| CUSTOMER_PREPAYMENT | Thu tiền trước khi giao (cọc). Nếu huỷ đơn và giữ tiền (Q55): **không phát sinh thêm bút toán**, số dư Có 131 của KH dùng cấn trừ đơn sau | 1111 / 1121 | 131 (KH) |
+| CUSTOMER_PREPAYMENT | Thu tiền trước khi giao (cọc). Nếu huỷ đơn và giữ tiền: **không phát sinh thêm bút toán**, số dư Có 131 của KH dùng cấn trừ đơn sau | 1111 / 1121 | 131 (KH) |
 | CUSTOMER_RETURN | Hàng bán bị trả lại | 521 (hàng bán bị trả lại) + 33311 | 131 / 111 / 112 |
 | CUSTOMER_RETURN_STOCK | Nhập lại kho | 1561 + 1562 | 632 |
 | PURCHASE_RECEIPT | Nhập kho mua | 1561 + 1331 | 331 |
-| LANDED_COST | Chi phí mua hàng — **tách 1562** (Q26) | 1562 + 1331 | 331 / 111 / 112 |
-| LANDED_COST_SOLD | Phần chi phí mua của hàng **đã bán** khi chi phí về sau (Q26) | 632 | 1562 |
-| PAYROLL | Ghi sổ bảng lương 💡 | 6411 / 6421 | 334 |
+| LANDED_COST | Chi phí mua hàng — **tách 1562** | 1562 + 1331 | 331 / 111 / 112 |
+| LANDED_COST_SOLD | Phần chi phí mua của hàng **đã bán** khi chi phí về sau | 632 | 1562 |
+| PAYROLL | Ghi sổ bảng lương | 6411 / 6421 | 334 |
 | PAYROLL_PAYMENT | Chi lương | 334 | 1111 / 1121 |
-| SUPPLIER_RETURN | Trả hàng NCC (theo phiếu nhập gốc — Q28) | 331 | 1561 + 1331 |
+| SUPPLIER_RETURN | Trả hàng NCC (theo phiếu nhập gốc) | 331 | 1561 + 1331 |
 | CASH_RECEIPT_CUSTOMER | Thu tiền KH | 1111 / 1121 | 131 |
 | CASH_PAYMENT_SUPPLIER | Trả tiền NCC | 331 | 1111 / 1121 |
 | CASH_REFUND_CUSTOMER | Hoàn tiền KH | 131 | 1111 / 1121 |
 | CASH_TRANSFER | Chuyển quỹ | Quỹ đích | Quỹ nguồn |
 | EXPENSE | Chi phí vận hành | 641x / 642x + 1331 | 1111 / 1121 / 331 |
 | STOCK_ISSUE_OTHER | Xuất khác (biếu tặng, nội bộ) | 641x / 642x | 1561 |
-| STOCK_DAMAGE_DESTROY | Huỷ hàng lỗi (sau khi duyệt — Q33) | 632 | 1561 + 1562 |
+| STOCK_DAMAGE_DESTROY | Huỷ hàng lỗi (sau khi duyệt) | 632 | 1561 + 1562 |
 | STOCK_COUNT_SHORTAGE | Kiểm kê thiếu | 1381 | 1561 |
 | STOCK_COUNT_SURPLUS | Kiểm kê thừa | 1561 | 3381 |
 | TRANSFER_SHORTAGE | Chuyển kho thiếu | 1381 | 1561 |
-| PERIOD_CLOSE | Kết chuyển cuối kỳ **tự động** (Q62) | 511/911… | 911/632/641/642… |
+| PERIOD_CLOSE | Kết chuyển cuối kỳ **tự động** | 511/911… | 911/632/641/642… |
 
 Mỗi bút toán sinh tự động lưu `source_type/source_id` → mở được chứng từ gốc từ sổ NKC; `journal_lines` lưu thêm đối tượng, bộ phận, kênh, SKU để báo cáo quản trị theo nhiều chiều.
 
@@ -2730,57 +2746,35 @@ Mỗi bút toán sinh tự động lưu `source_type/source_id` → mở đượ
 
 ## 12. Yêu cầu phi chức năng
 
-| Hạng mục | Chỉ tiêu 💡 |
+| Hạng mục | Chỉ tiêu |
 |---|---|
 | Đồng thời | 1.000 người dùng đồng thời, không lỗi, CPU < 70% — kiểm chứng trên VPS i7 thế hệ 6 / 16 GB (§3.5) |
 | Thời gian phản hồi | p95 < 300 ms cho đọc danh sách/chi tiết; < 800 ms cho tạo/ghi sổ chứng từ; báo cáo < 3 s (dữ liệu 1 năm) |
 | Khả dụng | 99,5%/tháng (giới hạn bởi 1 VPS) |
-| Toàn vẹn | Mọi thao tác ghi kho/tiền/công nợ/bút toán trong 1 transaction; tuyệt đối không tồn âm (Q35); Nợ = Có |
+| Toàn vẹn | Mọi thao tác ghi kho/tiền/công nợ/bút toán trong 1 transaction; tuyệt đối không tồn âm; Nợ = Có |
 | Bảo mật | OWASP Top 10, RBAC backend, audit 100% thao tác ghi, mã hoá backup |
 | Sao lưu | RPO ≤ 1 giờ (binlog), RTO ≤ 4 giờ |
-| Log | Log JSON, có `request_id` xuyên suốt; log kỹ thuật 30 ngày, nhật ký hoạt động vĩnh viễn (Q52) |
+| Log | Log JSON, có `request_id` xuyên suốt; log kỹ thuật 30 ngày, nhật ký hoạt động vĩnh viễn |
 | Upload | ≤ 10 MB/file |
-| Trình duyệt | Chrome, Edge, Safari, Firefox 2 phiên bản gần nhất; responsive cho máy tính bảng & điện thoại (Q01) |
+| Trình duyệt | Chrome, Edge, Safari, Firefox 2 phiên bản gần nhất; responsive cho máy tính bảng & điện thoại |
 | Kiểm thử | Unit test engine giá vốn/hạch toán/công nợ ≥ 90% coverage; integration test API; E2E (Playwright) luồng chính; load test k6 |
 
 ---
 
-## 13. Lộ trình triển khai
+## 13. Phân mức ưu tiên
 
-### 13.1 Thực tế về tiến độ
-Bạn đã chọn go-live **cả 4 nhóm module vào cuối tuần 12–13/12/2026 với 1 người phát triển**. Phạm vi trong tài liệu này, theo cách làm thông thường, cần nhiều tháng. Để vẫn go-live đúng hẹn, kế hoạch dưới đây dựa trên 3 nguyên tắc:
+Kế hoạch triển khai, tiến độ từng hạng mục, tiêu chí go-live và thông tin cần bổ sung nằm trong [KE_HOACH_TRIEN_KHAI.md](KE_HOACH_TRIEN_KHAI.md).
 
-1. **Mô hình dữ liệu và engine lõi làm đúng ngay từ đầu** (tồn kho, giá vốn, công nợ, bút toán) — đây là phần không sửa được sau khi có dữ liệu thật. Giao diện có thể làm đơn giản rồi hoàn thiện dần.
-2. **Ưu tiên theo mức P0 → P1 → P2**: P0 phải chạy ổn ngày go-live; P1 go-live ở mức luồng chính; P2 nếu không kịp thì hoàn thiện ngay tuần sau mà **không ảnh hưởng dữ liệu đã nhập** (vì dữ liệu nguồn và bút toán đã được ghi từ ngày đầu).
-3. **Bút toán luôn sinh lại được từ chứng từ gốc**: có job "dựng lại sổ" — nếu engine hạch toán cần sửa sau go-live, chạy lại cho kỳ đang mở mà không phải nhập lại chứng từ.
+**Nguyên tắc triển khai**
+1. **Mô hình dữ liệu và engine lõi làm đúng ngay từ đầu** (tồn kho, giá vốn, công nợ, bút toán). Đây là phần không sửa được sau khi có dữ liệu thật; giao diện có thể làm đơn giản rồi hoàn thiện dần.
+2. **Ưu tiên theo mức P0 → P1 → P2**: P0 phải chạy ổn ngày go-live; P1 go-live ở mức luồng chính; P2 hoàn thiện sau go-live mà không ảnh hưởng dữ liệu đã nhập, vì chứng từ nguồn và bút toán được ghi từ ngày đầu.
+3. **Bút toán luôn sinh lại được từ chứng từ gốc**: job "dựng lại sổ" chạy lại cho kỳ đang mở khi engine hạch toán hoặc bảng ánh xạ thay đổi, không phải nhập lại chứng từ.
 
-### 13.2 Phân mức ưu tiên
 | Mức | Nội dung |
 |---|---|
 | **P0 — bắt buộc ngày go-live** | Đăng nhập, vai trò & ma trận quyền, phạm vi dữ liệu, danh mục nền; Sản phẩm/biến thể/ĐVT/lô/serial; KH, NCC, ĐVVC, sàn; Đơn hàng đủ trạng thái + duyệt 1 cấp + giữ hàng + xuất kho tự động; PO + nhập theo PO; Tồn kho & thẻ kho; engine giá vốn (FIFO theo lô/serial, BQ di động, BQ cuối kỳ); Phiếu thu/chi, tài khoản quỹ, nhật ký thu chi; Công nợ phải thu/phải trả + tuổi nợ; Engine hạch toán tự động + Sổ NKC; In phiếu bằng mẫu mặc định; Nhật ký hoạt động; Sao lưu local + Google Drive; Rate limit, upload + ClamAV |
 | **P1 — go-live luồng chính** | Trả hàng KH, đổi hàng, trả NCC; Chuyển kho 2 bước; Hàng lỗi + duyệt; Kiểm kê; Đối soát COD/sàn; Chi phí đơn hàng; Chi phí vận hành; Landed cost; Báo cáo Tổng quan & Lãi lỗ; Sổ cái & Cân đối phát sinh; Thông báo trong app |
-| **P2 — hoàn thiện ngay sau go-live nếu chưa kịp** | Thiết kế mẫu in kéo thả (go-live dùng mẫu mặc định + sửa thông tin cố định); Zalo bot; Phân bổ chi phí; Bảng lương; Đóng kỳ + kết chuyển 911 (kỳ đầu tiên chỉ cần đóng vào cuối tháng 12); 6 nhóm báo cáo còn lại; Đối chiếu công nợ; MCP server; Log kỹ thuật trên UI; Saved views, import Excel |
-
-### 13.3 Kế hoạch theo ngày
-| Ngày | Việc chính | Đầu ra |
-|---|---|---|
-| T2 07/12 | Chốt tài liệu v0.2; khởi tạo repo; docker-compose (mysql, redis, minio, clamav, cloudflared); tunnel `app.onlyforme.site`; migration CSDL lõi | Môi trường chạy được, schema lõi |
-| T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được |
-| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp |
-| T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end |
-| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách |
-| T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in ấn mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên |
-| CN 13/12 | **Go-live**: nhập danh mục, tạo người dùng, kiểm kê đầu kỳ để nhập tồn đầu, số dư quỹ đầu; hướng dẫn nhanh; theo dõi lỗi | Hệ thống vận hành |
-| Tuần 14–20/12 | Sửa lỗi phát sinh; hoàn thiện P1 còn thiếu; làm P2 | Hoàn thiện |
-| 31/12 | Đóng kỳ tháng 12 đầu tiên (cần đóng kỳ + 911 xong trước ngày này) | |
-
-### 13.4 Tiêu chí go-live (kiểm trước khi mở cho nhân viên)
-- [ ] Tạo đơn → duyệt → xác nhận → xuất → giao → thu tiền → Hoàn tất chạy trơn tru; tồn, giá vốn, công nợ, sổ quỹ, bút toán khớp nhau.
-- [ ] PO → nhập kho (có lô/serial) → trả NCC đúng giá vốn và công nợ.
-- [ ] Không tạo được tồn âm khi nhiều người xuất cùng lúc (test đồng thời).
-- [ ] Sales chỉ thấy KH/đơn của mình; thủ kho chỉ thấy kho được gán.
-- [ ] Sao lưu chạy và **khôi phục thử thành công** ít nhất 1 lần.
-- [ ] Đã có phương án dự phòng: tuần đầu vẫn ghi chép song song (Excel) để đối chiếu.
+| **P2 — hoàn thiện sau go-live** | Thiết kế mẫu in kéo thả (go-live dùng mẫu mặc định + sửa thông tin cố định); Zalo bot; Phân bổ chi phí; Bảng lương; Đóng kỳ + kết chuyển 911; 6 nhóm báo cáo còn lại; Đối chiếu công nợ; MCP server; Log kỹ thuật trên UI; Saved views, import Excel |
 
 ---
 
@@ -2788,37 +2782,18 @@ Bạn đã chọn go-live **cả 4 nhóm module vào cuối tuần 12–13/12/20
 
 | Rủi ro | Mức | Giải pháp |
 |---|---|---|
-| **Go-live toàn bộ trong 6 ngày với 1 người** | **Rất cao** | Phân mức P0/P1/P2 (§13.2); làm đúng engine lõi trước; bút toán dựng lại được từ chứng từ; tiêu chí go-live (§13.4); ghi chép song song tuần đầu |
+| **Phạm vi lớn, 1 người phát triển, thời gian tới go-live ngắn** | **Rất cao** | Phân mức P0/P1/P2 (§13); làm đúng engine lõi trước; bút toán dựng lại được từ chứng từ; tiêu chí go-live trong kế hoạch triển khai; ghi chép song song tuần đầu |
 | Thiếu thời gian kiểm thử → sai tồn/giá vốn/công nợ trên dữ liệu thật | Cao | Unit test engine giá vốn & hạch toán ngay khi viết; báo cáo đối chiếu tự động: sổ kho vs TK 156, công nợ vs TK 131/331, sổ quỹ vs TK 111/112 |
 | 1 VPS Windows = điểm lỗi duy nhất | Cao | Backup Google Drive + kiểm tra khôi phục hằng tuần; tài liệu dựng lại môi trường bằng compose; cân nhắc VPS Linux dự phòng |
 | VPS 16 GB RAM / 256 GB SSD | TB | Giới hạn RAM từng container (§3.5); ClamAV chạy on-demand nếu thiếu RAM; cảnh báo ổ đĩa < 20%; giữ backup local 7 ngày |
-| Google Drive cá nhân chỉ 15 GB | TB | Nén + giữ có giới hạn; chuyển Workspace hoặc R2 nếu đầy (N5) |
-| API Zalo Bot có thể không hỗ trợ gửi vào nhóm như mong muốn | TB | Kiểm tra sớm (N3); thông báo trong app vẫn hoạt động độc lập |
+| Google Drive cá nhân chỉ 15 GB | TB | Nén + giữ có giới hạn; chuyển Workspace hoặc R2 nếu đầy |
+| API Zalo Bot có thể không hỗ trợ gửi vào nhóm như mong muốn | TB | Kiểm tra sớm; thông báo trong app vẫn hoạt động độc lập |
 | Docker Desktop trên Windows: I/O & khởi động lại sau update | TB | Named volume WSL2, auto-start, quản lý Windows Update, giám sát health |
-| Nhiều NV chung IP văn phòng bị rate limit | Thấp | ~10 người/IP (Q42): hạn mức IP đã nâng, có nhóm IP tin cậy |
+| Nhiều NV chung IP văn phòng bị rate limit | Thấp | ~10 người/IP: hạn mức IP đã nâng, có nhóm IP tin cậy |
 | Chứng từ lùi ngày làm sai giá vốn | Cao | Job tính lại giá vốn, khoá kỳ, cảnh báo khi nhập lùi ngày |
 | Sai lệch tồn do thao tác đồng thời | Cao | Khoá dòng `FOR UPDATE`, transaction, kiểm thử đồng thời |
 | Ánh xạ tài khoản sai → sổ sai | Cao | Kế toán duyệt bảng ánh xạ trước go-live; báo cáo đối chiếu sổ kho vs TK 156, công nợ vs TK 131/331 |
 | AI agent truy vấn nặng làm chậm hệ thống | TB | Timeout, LIMIT, rate limit, chỉ view; (tuỳ chọn) MySQL replica cho báo cáo |
-| Phạm vi lớn | Cao | Chia giai đoạn, ưu tiên luồng cốt lõi, chốt yêu cầu bằng tài liệu này |
-| Ánh xạ TK theo TT99/2025 chưa được kế toán kiểm | TB | Kế toán đối chiếu trước go-live (N8); bút toán dựng lại được sau khi sửa ánh xạ |
+| Phạm vi lớn | Cao | Chia giai đoạn, ưu tiên luồng cốt lõi, thống nhất yêu cầu bằng tài liệu này |
+| Ánh xạ TK theo TT99/2025 chưa được kế toán kiểm | TB | Kế toán đối chiếu trước go-live; bút toán dựng lại được sau khi sửa ánh xạ |
 
----
-
-## 15. Câu hỏi mở
-
-Toàn bộ 50+ câu hỏi của v0.1 đã được trả lời — xem bảng §2.2. Còn lại các câu sau (phát sinh từ câu trả lời, phần lớn không chặn việc bắt đầu code):
-
-| Mã | Câu hỏi | Chặn việc gì |
-|---|---|---|
-| N1 | Ngưỡng duyệt đơn cụ thể: CK vượt bao nhiêu %? Tổng đơn trên bao nhiêu đồng? Vai trò nào duyệt? (cấu hình được, chỉ cần giá trị ban đầu) | Cấu hình ngày go-live |
-| N2 | % cho phép nhận vượt SL trên PO (Q24)? | Cấu hình ngày go-live |
-| N3 | Zalo bot: bạn đã tạo bot Zalo chưa? Bot đã được thêm vào các nhóm nội bộ chưa? Cần kiểm tra API Zalo Bot hiện hỗ trợ gửi vào nhóm — nếu không hỗ trợ sẽ cần phương án khác (Zalo OA). Danh sách nhóm & sự kiện muốn nhận? | Zalo bot (P2) |
-| N4 | ✅ Nameserver `onlyforme.site` đã về Cloudflare. Dùng `app.` và `mcp.` làm subdomain | — |
-| N5 | Google Drive: tài khoản cá nhân (15 GB miễn phí) hay Google Workspace? Thư mục nào dùng để lưu? | Sao lưu ngoài |
-| N6 | ✅ Docker Desktop đã có trên VPS. (Còn mở: VPS có tự đăng nhập Windows sau khi khởi động lại không?) | — |
-| N7 | Năm tài chính bắt đầu tháng 1 — xác nhận? | Kỳ kế toán |
-| N8 | ⏸ Để lại — dùng bảng ánh xạ §11 làm mặc định; kế toán đối chiếu TT99 sau. Vì bút toán dựng lại được từ chứng từ (§13.1), sửa ánh xạ sau go-live không mất dữ liệu | — |
-| N9 | Đồng ý thêm màn hình **Bảng lương tháng** (§5.9) để nhập lương chi tiết từng NV? Có cần tính BHXH / thuế TNCN không? | Bảng lương (P2) |
-| N10 | Danh sách người dùng & vai trò ban đầu (số người mỗi vai trò), danh sách 2 kho, kênh bán, ĐVVC, sàn đang dùng — để chuẩn bị dữ liệu go-live | Go-live (CN) |
-| N11 | ✅ Chủ dự án giao đội phát triển tự quyết: **giữ nguyên phân mức P0/P1/P2 và kế hoạch theo ngày ở §13** | — |

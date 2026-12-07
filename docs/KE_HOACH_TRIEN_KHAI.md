@@ -1,0 +1,304 @@
+# KẾ HOẠCH TRIỂN KHAI — MIHO MANAGER
+
+| Mục | Nội dung |
+|---|---|
+| Cập nhật | 07/12/2026 |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, commit `4059ca3` |
+| Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
+| Go-live dự kiến | Cuối tuần 12–13/12/2026 |
+| Nguồn lực | 1 người phát triển |
+
+**Ký hiệu:** `[x]` đã xong · `[ ]` chưa làm · 🟡 đã làm một phần (ghi rõ phần còn thiếu) · **P0 / P1 / P2** mức ưu tiên theo §13 của đặc tả.
+
+Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. Phần "Kiểm tra" ở cuối mỗi giai đoạn là cách xác nhận giai đoạn đó hoàn thành.
+
+---
+
+## 1. Tổng quan tiến độ
+
+| # | Giai đoạn | Mức | Xong | Một phần | Chưa làm | Trạng thái |
+|---|---|---|---|---|---|---|
+| 0 | Môi trường & hạ tầng | P0 | 6 | 1 | 4 | 🟡 Chạy được trên máy, còn phần vận hành VPS |
+| 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
+| 2 | Sản phẩm & đối tác | P0 | 1 | 1 | 5 | ⬜ Mới có schema |
+| 3 | Engine kho & giá vốn | P0/P1 | 1 | 0 | 9 | ⬜ Mới có schema |
+| 4 | Mua hàng | P0/P1 | 2 | 0 | 5 | ⬜ Mới có schema |
+| 5 | Bán hàng | P0/P1 | 2 | 0 | 9 | ⬜ Mới có schema |
+| 6 | Đổi trả | P1 | 1 | 0 | 3 | ⬜ Mới có schema |
+| 7 | Sổ quỹ, công nợ, đối soát | P0/P1/P2 | 1 | 0 | 7 | ⬜ Mới có schema |
+| 8 | Chi phí, lương, phân bổ | P1/P2 | 2 | 0 | 3 | ⬜ Mới có schema |
+| 9 | Kế toán | P0/P1/P2 | 2 | 0 | 9 | ⬜ Mới có schema & dữ liệu mẫu |
+| 10 | Báo cáo | P1/P2 | 0 | 0 | 4 | ⬜ |
+| 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
+| 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
+
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Schema CSDL cho toàn bộ các module đã có trong migration. Chưa có module nghiệp vụ nào (sản phẩm, kho, mua, bán, quỹ, công nợ, kế toán, báo cáo); phần lớn menu frontend còn trỏ tới trang `Placeholder`.
+
+**Việc ưu tiên tiếp theo:** giai đoạn 2 (sản phẩm & đối tác) và giai đoạn 3 (engine kho & giá vốn kèm unit test), vì đây là phần không sửa được sau khi có dữ liệu thật.
+
+---
+
+## 2. Lịch theo ngày
+
+| Ngày | Việc chính | Đầu ra | Trạng thái |
+|---|---|---|---|
+| T2 07/12 | Tài liệu; khởi tạo repo; docker-compose (mysql, redis, minio, clamav, cloudflared); tunnel `app.onlyforme.site`; migration CSDL | Môi trường chạy được, schema lõi | 🟡 Xong, trừ việc chạy thử tunnel trên tên miền thật |
+| T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
+| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | 🟡 Kho & vị trí xong; phần còn lại chưa làm |
+| T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ⬜ |
+| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | ⬜ |
+| T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
+| CN 13/12 | **Go-live**: nhập danh mục, tạo người dùng, kiểm kê đầu kỳ để nhập tồn đầu, số dư quỹ đầu; hướng dẫn nhanh; theo dõi lỗi | Hệ thống vận hành | ⬜ |
+| 14–20/12 | Sửa lỗi phát sinh; hoàn thiện P1 còn thiếu; làm P2 | Hoàn thiện | ⬜ |
+| Trước 31/12 | Đóng kỳ tháng 12 đầu tiên (cần đóng kỳ + kết chuyển 911) | Kỳ 12/2026 đã đóng | ⬜ |
+
+---
+
+## 3. Chi tiết theo giai đoạn
+
+### Giai đoạn 0 — Môi trường & hạ tầng (P0)
+
+- [x] `deploy/docker-compose.yml`: `mysql` 8.4, `redis` 7, `minio`, `clamav`, `api`, `web`; `cloudflared` bật bằng profile `tunnel`
+- [x] Image MinIO build từ mã nguồn (`deploy/minio/Dockerfile`, tag `RELEASE.2025-10-15T17-29-55Z`)
+- [x] Cấu hình MySQL truyền bằng tham số `command` (file `.cnf` mount từ Windows bị bỏ qua)
+- [x] Mạng docker `172.28.0.0/16`; các cổng chỉ bind `127.0.0.1`; nginx chỉ tin `CF-Connecting-IP` từ mạng docker, API chỉ tin header IP từ `TRUSTED_PROXY_CIDR`
+- [x] `deploy/.env.example`; `deploy/.env` nằm trong `.gitignore`
+- [x] Health check `GET /api/v1/health` (MySQL bắt buộc, báo trạng thái Redis và MinIO)
+- [ ] 🟡 Cloudflare Tunnel: cấu hình container đã có; chưa xác nhận chạy với `app.onlyforme.site` và `mcp.onlyforme.site`
+- [ ] `.wslconfig` (RAM/CPU cho WSL2), Docker Desktop tự khởi động, Windows tự đăng nhập sau khi khởi động lại, đặt giờ Windows Update
+- [ ] Giới hạn RAM từng container theo bảng phân bổ (§3.5 đặc tả)
+- [ ] Chạy `api` 2 replica
+- [ ] Cloudflare Access cho các trang quản trị nội bộ (MinIO console, Swagger)
+
+**Kiểm tra:** `cd deploy; docker compose up -d --build` → `GET /api/v1/health` trả `"status": "ok"`; truy cập `https://app.onlyforme.site` qua tunnel đăng nhập được.
+
+### Giai đoạn 1 — Nền tảng (P0)
+
+**Backend**
+- [x] Migration toàn bộ schema (hệ thống, danh mục, sản phẩm & kho, mua/bán, tài chính & kế toán), tự chạy khi API khởi động
+- [x] Dữ liệu mẫu: lookup, ĐVT, thuế suất, hệ thống tài khoản TT99 (cấp 1–2), bảng ánh xạ tài khoản mặc định, danh mục chi phí, 8 vai trò mặc định, mẫu đánh số 23 loại chứng từ, cấu hình hệ thống mặc định
+- [x] Đăng nhập, đăng xuất, refresh token (xoay vòng; dùng lại token đã thu hồi thì thu hồi mọi phiên của user), `GET /auth/me`
+- [x] Đổi mật khẩu; buộc đổi mật khẩu khi `must_change_password` (chặn mọi route ngoài `/auth/`)
+- [x] Khoá tạm tài khoản sau nhiều lần sai mật khẩu
+- [x] Mật khẩu Argon2id; chính sách tối thiểu ≥ 8 ký tự, có chữ và số
+- [x] Tạo tài khoản `admin` lần đầu từ `ADMIN_INITIAL_PASSWORD`, không ghi đè nếu đã tồn tại
+- [ ] Quên mật khẩu / đặt lại mật khẩu (`/auth/forgot-password`, `/auth/reset-password`)
+- [ ] Chính sách mật khẩu cấu hình được trên giao diện
+- [x] Danh mục quyền `module.feature.action` khai báo trong `permissions.rs`, đồng bộ vào bảng `permissions` mỗi lần khởi động; vai trò `ADMIN` nhận mọi quyền
+- [x] Extractor `AuthUser`: kiểm JWT, `users.version`, cache `Authz` trong Redis theo `authz:{user}:{ver}`
+- [x] Phạm vi dữ liệu `Own` < `Warehouse` < `All`, lấy phạm vi rộng nhất khi có nhiều vai trò
+- [ ] 🟡 Áp phạm vi dữ liệu vào danh sách, chi tiết, báo cáo, xuất file: cơ chế đã có, chưa có module nghiệp vụ nào dùng
+- [x] Người dùng: danh sách có lọc, tạo, sửa, khoá/mở khoá, đặt lại mật khẩu, gán vai trò và kho
+- [ ] Xem phiên đang hoạt động, buộc đăng xuất mọi phiên, ảnh đại diện người dùng
+- [x] Vai trò: thêm/sửa/xoá, ma trận quyền dạng cây, phạm vi dữ liệu theo vai trò
+- [x] Rate limit trên Redis theo IP, theo user, đăng nhập (IP + username), upload; trả `429` + `Retry-After`
+- [ ] 🟡 Rate limit còn thiếu: header `X-RateLimit-*`, giới hạn xuất file và MCP, danh sách IP whitelist/blacklist (bảng `ip_rules` đã có)
+- [x] Cấu hình chạy lúc runtime trong `system_settings` (JSON), tải lại mỗi 60 giây
+- [ ] Màn hình Cấu hình hệ thống (thông tin công ty, logo, phương pháp giá vốn, ngưỡng duyệt, % nhận vượt PO, rate limit, nhóm tuổi nợ)
+- [x] Upload: giới hạn 10 MB ở nginx và API, đoán MIME từ nội dung, quét ClamAV, lưu MinIO, tải về qua URL ký HMAC
+- [ ] Ảnh sản phẩm: thumbnail 200/600px, chuyển webp, xoá EXIF
+- [x] Danh mục đơn giản dùng chung CRUD `/catalogs/{key}`: ĐVT, thuế suất, phòng ban, kho, vị trí kho, danh mục sản phẩm (cây), danh mục chi phí (cây), kênh bán, ĐVVC; xoá mềm
+- [x] Lookup: mã, tên, màu chữ, màu nền; danh mục hệ thống chỉ sửa tên và màu
+- [x] API ô chọn `/options` (người dùng, đối tác, tài khoản kế toán)
+- [x] Nhật ký hoạt động: `common::log_change` ghi trước/sau trong cùng giao dịch; API danh sách có lọc
+- [x] Đánh số chứng từ `sequence::next_number` (khoá `FOR UPDATE` trên `number_sequences`, múi giờ UTC+7)
+- [x] Lỗi theo RFC 7807 kèm `code`; phân trang `PageQuery` / `Page<T>`
+- [ ] Optimistic locking `If-Match` cho chứng từ; header `Idempotency-Key` khi tạo chứng từ
+- [ ] CSRF token cho thao tác ghi
+- [ ] Partition theo tháng cho `activity_logs`, `stock_moves`, `journal_lines`, `tech_logs`, `mcp_query_logs`
+- [x] Unit test: `permissions.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`
+
+**Frontend**
+- [x] Khung React 18 + Vite + Ant Design 5 + TanStack Query, layout chính
+- [x] Cây menu theo phân hệ, ẩn/hiện theo quyền `*.view`
+- [x] `api/client.ts`: access token giữ trong bộ nhớ, gặp 401 thì gọi `/auth/refresh` một lần dùng chung rồi thử lại
+- [x] Trang: Đăng nhập, Đổi mật khẩu, Người dùng, Vai trò & phân quyền, Danh mục nền, Kho & vị trí, Nhật ký hoạt động
+- [x] `CatalogPage` dùng chung cho mọi danh mục, tự dựng form theo metadata từ API
+- [x] Component chung: `FilterBar`, `RefSelect`, `ColorTag`/`LookupTag`, `ColorField`, `FileUpload`; hook `usePaged`, `useOptions`, `useLookups`
+- [ ] 🟡 Bảng dữ liệu chung: đã có phân trang server-side và thanh lọc cơ bản; chưa có chọn/ẩn/ghim cột lưu theo user, dòng tổng, bộ lọc nâng cao
+- [ ] Giao diện sáng/tối
+
+**Kiểm tra:** `cargo test` qua; `npm run build` qua (kiểm kiểu); đăng nhập `admin` → bị buộc đổi mật khẩu → tạo vai trò, người dùng, sửa một danh mục → thấy đủ các dòng trong Nhật ký hoạt động; user không có quyền không thấy menu tương ứng và bị API trả `403`.
+
+### Giai đoạn 2 — Sản phẩm & đối tác (P0)
+
+- [x] Schema: `products`, `product_variants`, `product_units`, `product_attributes`, `product_attribute_values`, `variant_attribute_values`, `product_images`, `variant_locations`, `variant_min_stocks`, `price_lists`, `price_list_items`, `partners`, `partner_tags`
+- [ ] Sản phẩm: SP cha, thuộc tính biến thể sinh tổ hợp SKU, SKU/barcode, ĐVT quy đổi, ảnh, kiểu theo dõi (không / lô + hạn dùng / serial), ngưỡng cảnh báo cận date, tồn tối thiểu theo kho, vị trí theo kho, trạng thái
+- [ ] Bảng giá theo loại khách hàng, thứ tự ưu tiên bảng giá KH → loại KH → giá niêm yết
+- [ ] Khách hàng: SĐT duy nhất sau chuẩn hoá, hạn mức nợ, số ngày nợ, NV phụ trách, phạm vi `Own` cho Sales; màn hình chi tiết các tab
+- [ ] Nhà cung cấp; ĐVVC và sàn là đối tác để theo dõi công nợ COD/tiền sàn
+- [ ] 🟡 Tìm kiếm không dấu: hàm chuẩn hoá văn bản đã có trong `miho-core/src/text.rs`; chưa có cột `search_text` được cập nhật và FULLTEXT ngram
+- [ ] Import Excel sản phẩm, khách hàng, NCC (có thể chuyển P2)
+
+**Kiểm tra:** tạo SP có 2 thuộc tính (Màu × Size) → sinh đủ tổ hợp SKU; tạo KH với SĐT `+84 901 234 567` khi đã có `0901234567` → bị chặn; tài khoản Sales chỉ thấy KH mình phụ trách.
+
+### Giai đoạn 3 — Engine kho & giá vốn (P0, P1)
+
+- [x] Schema: `stock_documents`, `stock_document_lines`, `stock_moves`, `stock_balances`, `lots`, `serials`, `stock_line_serials`, `cost_layers`, `cost_consumptions`, `avg_costs`, `period_avg_costs`, `stock_reservations`, `stock_transfers`, `stock_counts`, `damage_reports`
+- [ ] Engine ghi sổ kho trong `miho-core`: chứng từ → `stock_moves` bất biến, cập nhật `stock_balances`, khoá dòng `FOR UPDATE`, cấm tồn âm (P0)
+- [ ] Giá vốn FIFO (theo lô/serial), bình quân di động, bình quân cuối kỳ + unit test (P0)
+- [ ] Giữ hàng, tồn khả dụng, chặn lô hết hạn, gợi ý FEFO (P0)
+- [ ] Nhập kho, xuất kho khác/huỷ, huỷ chứng từ bằng bút đảo (P0)
+- [ ] Màn hình Tồn kho & vị trí, thẻ kho, cảnh báo dưới min / cận date (P0)
+- [ ] Tính lại giá vốn khi có chứng từ lùi ngày trong kỳ mở (P0)
+- [ ] Chuyển kho 2 bước (P1)
+- [ ] Hàng lỗi/hỏng + duyệt trước khi huỷ/thanh lý (P1)
+- [ ] Kiểm kê không khoá kho, chênh lệch tính cả biến động sau snapshot (P1)
+
+**Kiểm tra:** unit test cho 3 phương pháp giá vốn với cùng bộ chứng từ mẫu cho kết quả khớp tính tay; test nhiều phiên xuất đồng thời cùng một SKU không tạo tồn âm.
+
+### Giai đoạn 4 — Mua hàng (P0, P1)
+
+- [x] Schema: `purchase_orders`, `purchase_order_lines`, `landed_costs`, `landed_cost_items`, `landed_cost_receipts`, `landed_cost_allocations`
+- [x] Quyền `purchase.order.*`, `purchase.landed_cost.*`, `purchase.return.*` đã khai báo
+- [ ] PO: tạo → duyệt → nhập theo PO nhiều lần, cho nhận vượt tối đa % cấu hình, trạng thái nhận một phần / đủ / đóng / huỷ (P0)
+- [ ] Ghi công nợ phải trả NCC khi nhập kho; nhập số/ngày hoá đơn NCC trên phiếu nhập (P0)
+- [ ] In PO mẫu mặc định (P0)
+- [ ] Chi phí mua hàng: phân bổ theo giá trị / số lượng, hạch toán tách 1562, phần hàng đã bán vào giá vốn kỳ hiện tại (P1)
+- [ ] Trả hàng NCC bắt buộc gắn phiếu nhập gốc (P1)
+
+**Kiểm tra:** PO 100 cái → nhập 60 rồi 40 → PO "Đã nhận đủ", tồn và công nợ NCC khớp; nhận vượt quá % cấu hình bị chặn.
+
+### Giai đoạn 5 — Bán hàng (P0, P1)
+
+- [x] Schema: `sales_orders`, `sales_order_lines`, `sales_order_costs`, `sales_order_events`, `approval_rules`, `approval_requests`
+- [x] Quyền `sales.order.*` đã khai báo (xác nhận, duyệt, giao vận chuyển, xác nhận giao, huỷ, sửa giá, xem giá vốn…)
+- [ ] Form đơn hàng và bảng tính: VAT từng dòng, chiết khấu dòng và toàn đơn phân bổ xuống dòng, làm tròn từng dòng, phí ship không VAT (P0)
+- [ ] 9 trạng thái đơn và chuyển trạng thái theo sơ đồ §8.1 đặc tả, lịch sử đơn (P0)
+- [ ] Quy tắc duyệt 1 cấp: chiết khấu vượt %, vượt hạn mức nợ, giá dưới giá vốn, tổng đơn lớn (P0)
+- [ ] Xác nhận → giữ hàng; thiếu tồn → chặn (P0)
+- [ ] Xuất hàng → tự sinh phiếu xuất, chốt giá vốn, bút toán 157 (P0)
+- [ ] Đang vận chuyển, đã giao (ghi doanh thu, công nợ theo bên thu tiền), giao thất bại, giao lại, hoàn tất tự động (P0)
+- [ ] Huỷ đơn: nhả giữ hàng; đơn đã thu chọn hoàn tiền hoặc giữ làm tiền trả trước (P0)
+- [ ] In đơn A4, phiếu giao A5, bill K80 bằng mẫu mặc định (P0)
+- [ ] Tab Chi phí đơn hàng, lãi gộp và lãi ròng đơn (P1)
+
+**Kiểm tra:** đơn đi hết Nháp → Chờ duyệt → Đã xác nhận → Đã xuất → Đang vận chuyển → Đã giao → thu đủ → Hoàn tất; tồn, giá vốn, công nợ, sổ quỹ và bút toán khớp nhau.
+
+### Giai đoạn 6 — Đổi trả (P1)
+
+- [x] Schema: `return_orders`, `return_order_lines`
+- [ ] Khách trả hàng: SL ≤ đã xuất − đã trả, tình trạng Tốt/Lỗi, hoàn tiền hoặc trừ công nợ, giá vốn nhập lại = giá vốn lúc xuất
+- [ ] Khách đổi hàng: hàng mới theo giá hiện hành, đi qua giao vận như đơn thường, thu thêm / hoàn lại chênh lệch
+- [ ] Trả hàng NCC theo phiếu nhập gốc, giá vốn của lô/lớp nhập gốc
+
+**Kiểm tra:** trả một phần đơn đã giao → `returned_qty`, tồn, công nợ và bút toán hàng bán bị trả lại đúng; không tạo được phiếu trả không có đơn gốc.
+
+### Giai đoạn 7 — Sổ quỹ, công nợ, đối soát (P0, P1, P2)
+
+- [x] Schema: `cash_accounts`, `cash_vouchers`, `cash_voucher_allocations`, `debt_entries`, `debt_settlements`, `debt_reconciliations`, `cod_settlements`, `cod_settlement_lines`
+- [ ] Tài khoản quỹ, số dư đầu (P0)
+- [ ] Phiếu thu, phiếu chi, chuyển quỹ nội bộ: ghi sổ ngay, huỷ sinh bút toán đảo, cấn trừ vào chứng từ còn nợ (P0)
+- [ ] Nhật ký thu chi theo quỹ, số dư luỹ kế, in sổ quỹ (P0)
+- [ ] Công nợ phải thu / phải trả theo open item, tuổi nợ theo nhóm cấu hình được (P0)
+- [ ] Nhập công nợ đầu kỳ (P0)
+- [ ] Đối soát COD / tiền sàn, import bảng kê Excel (P1)
+- [ ] Biên bản đối chiếu công nợ, xuất PDF/Excel (P2)
+
+**Kiểm tra:** thu tiền một phần cho 2 đơn → tự cấn trừ đơn hạn cũ trước; số dư quỹ, công nợ và trạng thái thanh toán đơn cập nhật đúng.
+
+### Giai đoạn 8 — Chi phí, lương, phân bổ (P1, P2)
+
+- [x] Schema: `expenses`, `payrolls`, `payroll_lines`, `allocation_rules`, `allocation_rule_sources`, `allocation_runs`, `allocation_results`
+- [x] Danh mục chi phí (cây, gắn tài khoản chi phí) quản lý qua `/catalogs/expense-categories`
+- [ ] Chi phí vận hành: chi ngay (sinh phiếu chi) hoặc ghi nợ phải trả (P1)
+- [ ] Bảng lương tháng chi tiết từng nhân viên (P2)
+- [ ] Phân bổ chi phí quản trị: quy tắc, chạy kỳ, xem trước, xác nhận, đảo (P2)
+
+**Kiểm tra:** ví dụ §5.10 đặc tả (marketing 100tr chia theo doanh thu 3 kênh) cho đúng 60tr / 30tr / 10tr.
+
+### Giai đoạn 9 — Kế toán (P0, P1, P2)
+
+- [x] Schema: `gl_accounts`, `fiscal_periods`, `account_mappings`, `journal_entries`, `journal_lines`, `opening_balances`
+- [x] Dữ liệu mẫu hệ thống tài khoản TT99 và bảng ánh xạ mặc định theo §11 đặc tả
+- [ ] Engine hạch toán tự động từ chứng từ theo bảng ánh xạ, bút toán bất biến (sửa = đảo + ghi mới) (P0)
+- [ ] Sổ nhật ký chung, mở chứng từ gốc từ bút toán (P0)
+- [ ] Job "dựng lại sổ" cho kỳ đang mở (P0)
+- [ ] Màn hình Hệ thống tài khoản và Ánh xạ tài khoản (P0)
+- [ ] Sổ cái, Bảng cân đối phát sinh (P1)
+- [ ] Bút toán thủ công có duyệt (P1)
+- [ ] Kỳ kế toán: mở, đóng (checklist), mở lại có lý do (P2)
+- [ ] Kết chuyển 911 tự động khi đóng kỳ (P2, cần xong trước 31/12)
+- [ ] Số dư đầu kỳ tài khoản (P2)
+
+**Kiểm tra:** sau luồng bán và mua mẫu, tổng Nợ = tổng Có trên Bảng cân đối phát sinh; số dư TK 156 khớp giá trị tồn kho, TK 131/331 khớp sổ công nợ, TK 111/112 khớp sổ quỹ.
+
+### Giai đoạn 10 — Báo cáo (P1, P2)
+
+- [ ] Tổng quan (dashboard) và Lãi lỗ theo tháng (P1)
+- [ ] Sản phẩm, Kho vận, Dòng tiền, Công nợ, Hiệu suất, Kênh bán (P2)
+- [ ] Bảng tổng hợp `report_daily_*` cập nhật bởi worker cho báo cáo nặng (P2)
+- [ ] Báo cáo đối chiếu tự động: sổ kho vs TK 156, công nợ vs TK 131/331, sổ quỹ vs TK 111/112
+
+**Kiểm tra:** số liệu báo cáo Lãi lỗ một tháng khớp với Bảng cân đối phát sinh cùng kỳ.
+
+### Giai đoạn 11 — Tiện ích dùng chung (P0, P1, P2)
+
+- [ ] Mẫu in mặc định cho đơn, phiếu giao, bill K80, phiếu nhập/xuất, phiếu thu/chi, PO (P0)
+- [ ] Thiết kế mẫu in kéo thả bằng pdfme (P2)
+- [ ] 🟡 Đính kèm trên chứng từ: bảng `attachments` và component `FileUpload` đã có; chưa gắn vào chứng từ nào
+- [ ] Thông báo trong app realtime qua SSE (P1)
+- [ ] Tìm kiếm toàn cục Ctrl+K không dấu (P2)
+- [ ] Xuất Excel theo bộ lọc, chạy nền khi > 5.000 dòng (P2)
+- [ ] Import Excel theo mẫu: tải mẫu → xem trước lỗi từng dòng → xác nhận (P2)
+- [ ] 🟡 Saved views: bảng `saved_views` đã có; chưa có API và giao diện (P2)
+- [ ] Quét barcode trong đơn/kho/kiểm kê, phím tắt, tự lưu nháp (P2)
+
+**Kiểm tra:** in được phiếu giao A5 của một đơn thật; thông báo "đơn chờ duyệt" hiện ngay ở tài khoản người duyệt.
+
+### Giai đoạn 12 — Vận hành, tích hợp, AI (P0, P2)
+
+- [x] Schema: `backup_jobs`, `backup_runs`, `zalo_groups`, `notification_rules`, `notification_deliveries`, `mcp_clients`, `mcp_query_logs`, `tech_logs`
+- [ ] Worker Rust, hàng đợi Redis Streams
+- [ ] Sao lưu: `mysqldump` nén + mã hoá AES hằng ngày 01:00, binlog, giữ 7 bản local, `rclone` lên Google Drive, kiểm tra khôi phục hằng tuần, màn hình Sao lưu (P0)
+- [ ] Cảnh báo ổ đĩa trống < 20% (P0)
+- [ ] Ghi log kỹ thuật WARN/ERROR vào `tech_logs`, màn hình Log kỹ thuật, giữ 30 ngày (P2)
+- [ ] Zalo bot: khai báo bot, nhóm, quy tắc sự kiện → nhóm, gửi qua hàng đợi có thử lại (P2)
+- [ ] MCP server (`rmcp`, Streamable HTTP), user MySQL `mcp_reader`, schema `miho_report` với các view đã che PII, quản lý token (P2)
+- [ ] OpenAPI 3 + Swagger UI nội bộ
+- [ ] Load test k6 1.000 VU
+- [ ] E2E Playwright cho các luồng chính
+- [ ] Unit test engine giá vốn / hạch toán / công nợ đạt ≥ 90% coverage
+
+**Kiểm tra:** chạy sao lưu thủ công → bản sao xuất hiện trên Google Drive → khôi phục thử vào DB tạm thành công.
+
+---
+
+## 4. Tiêu chí go-live
+
+- [ ] Tạo đơn → duyệt → xác nhận → xuất → giao → thu tiền → Hoàn tất chạy trơn tru; tồn, giá vốn, công nợ, sổ quỹ, bút toán khớp nhau.
+- [ ] PO → nhập kho (có lô/serial) → trả NCC đúng giá vốn và công nợ.
+- [ ] Không tạo được tồn âm khi nhiều người xuất cùng lúc (test đồng thời).
+- [ ] Sales chỉ thấy KH/đơn của mình; thủ kho chỉ thấy kho được gán.
+- [ ] Sao lưu chạy và khôi phục thử thành công ít nhất 1 lần.
+- [ ] Có phương án dự phòng: tuần đầu vẫn ghi chép song song (Excel) để đối chiếu.
+
+---
+
+## 5. Thông tin cần chủ dự án cung cấp
+
+| Nội dung | Ảnh hưởng | Trạng thái hiện tại trong hệ thống |
+|---|---|---|
+| Ngưỡng duyệt đơn: chiết khấu vượt bao nhiêu %, tổng đơn trên bao nhiêu đồng, vai trò nào duyệt | Cấu hình ngày go-live | `sales_approval` để trống (`NULL`): hai quy tắc này chưa áp dụng cho tới khi nhập giá trị |
+| % cho phép nhận vượt số lượng trên PO | Cấu hình ngày go-live | Mặc định 0% |
+| Zalo bot: đã tạo bot chưa, đã thêm bot vào các nhóm nội bộ chưa; danh sách nhóm và sự kiện muốn nhận. Cần kiểm tra API Zalo Bot có hỗ trợ gửi vào nhóm không, nếu không phải dùng Zalo OA | Zalo bot (P2) | Chưa làm |
+| Google Drive: tài khoản cá nhân (15 GB) hay Google Workspace; thư mục lưu bản sao | Sao lưu ngoài (P0) | Chưa làm |
+| VPS có tự đăng nhập Windows sau khi khởi động lại không | Docker Desktop tự chạy lại | Chưa xác nhận |
+| Năm tài chính có bắt đầu từ tháng 1 không | Kỳ kế toán | Mặc định tháng 1 (`fiscal.year_start_month = 1`) |
+| Có dùng màn hình Bảng lương tháng không; có cần tính BHXH / thuế TNCN không | Bảng lương (P2) | Đặc tả hiện không tính tự động BHXH/TNCN |
+| Danh sách người dùng và vai trò ban đầu, 2 kho, kênh bán, ĐVVC, sàn đang dùng | Chuẩn bị dữ liệu go-live | Chưa có |
+| Kế toán đối chiếu hệ thống tài khoản và bảng ánh xạ với TT99/2025 | Độ đúng của sổ sách | Đang dùng bảng mặc định §11; bút toán dựng lại được sau khi sửa ánh xạ |
+
+---
+
+## 6. Điểm khác nhau giữa đặc tả và mã hiện tại
+
+| Hạng mục | Đặc tả | Mã hiện tại |
+|---|---|---|
+| Thuật toán rate limit | GCRA / sliding window bằng Lua trên Redis | Đếm theo cửa sổ cố định trên Redis (`middleware::hit`) |
+| Mã quyền sửa giá, xem giá vốn | `sales.order.edit_price`, `product.cost.view` | `sales.order.price_override`, `sales.order.view_cost`, `product.product.view_cost` |
+| Phạm vi dữ liệu của vai trò | ERD liệt kê `ALL WAREHOUSE DEPARTMENT OWN` | `ALL WAREHOUSE OWN` |
+| Số replica `api` | 2 | 1 |
+| Service `worker`, `mcp`, `backup` | Có trong sơ đồ triển khai | Chưa có trong `docker-compose.yml` |
+
+Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.

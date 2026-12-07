@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Tổng quan
 
-Miho Manager: web app nội bộ quản lý bán hàng, kho, mua hàng, thu chi, công nợ và kế toán quản trị (TT99/2025). Đặc tả nghiệp vụ, các quyết định đã chốt (D01–D22) và câu hỏi còn mở nằm trong [docs/KE_HOACH_DU_AN.md](docs/KE_HOACH_DU_AN.md). Đọc phần liên quan trong đó trước khi làm một module mới. Toàn bộ chuỗi giao diện, thông báo lỗi và comment đều bằng tiếng Việt; giữ nguyên quy ước đó.
+Miho Manager: web app nội bộ quản lý bán hàng, kho, mua hàng, thu chi, công nợ và kế toán quản trị (TT99/2025). Đặc tả nghiệp vụ và nguyên tắc nghiệp vụ cốt lõi (§2) nằm trong [docs/KE_HOACH_DU_AN.md](docs/KE_HOACH_DU_AN.md); tiến độ, việc còn lại và thông tin còn chờ chủ dự án nằm trong [docs/KE_HOACH_TRIEN_KHAI.md](docs/KE_HOACH_TRIEN_KHAI.md). Đọc phần liên quan trước khi làm một module mới. Toàn bộ chuỗi giao diện, thông báo lỗi và comment đều bằng tiếng Việt; giữ nguyên quy ước đó.
 
 Hiện mới xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động). Phần lớn menu frontend còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
 
