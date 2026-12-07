@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Path, Query, State};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use miho_core::debt::{add_entry, payment_status, settle, NewEntry};
@@ -15,7 +15,7 @@ use miho_core::inventory::Direction;
 use miho_core::journal;
 use miho_core::pricing::{calculate, round_dong, CalcError, LineCalc, LineInput, Totals};
 use miho_core::returns::exchange_split;
-use miho_core::sales::{approval_reasons, discount_amount, discount_percent, ApprovalConfig, ApprovalFacts};
+use miho_core::sales::{approval_reasons, discount_amount, discount_percent, ApprovalConfig, ApprovalFacts, OrderProfit};
 use miho_core::sequence::next_number;
 use miho_core::stock::{open_period, post_document, release, reserve, reverse_document, sequence_for, vn_date, ReserveLine};
 use miho_core::text::normalize_phone;
@@ -50,6 +50,8 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/fail", post(fail))
         .route("/{id}/return-to-stock", post(return_to_stock))
         .route("/{id}/cancel", post(cancel))
+        .route("/{id}/costs", post(add_cost))
+        .route("/{id}/costs/{cost_id}", put(update_cost).delete(remove_cost))
 }
 
 /// Xem đơn: người bán hàng, hoặc thủ kho có quyền ghi sổ phiếu xuất (để xuất kho theo đơn).
@@ -328,6 +330,24 @@ struct Detail {
     events: Vec<EventOut>,
     /// Lý do cần duyệt của lần gửi duyệt gần nhất.
     approval_reasons: Option<SqlJson<Value>>,
+    /// Chi phí đơn hàng (quyền `sales.order_cost.view`).
+    costs: Vec<CostOut>,
+    /// Lãi gộp / lãi ròng khi đơn đã giao (quyền `sales.order.view_cost`).
+    profit: Option<OrderProfit>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct CostOut {
+    id: u64,
+    cost_type_id: u64,
+    cost_type_name: String,
+    partner_id: Option<u64>,
+    partner_name: Option<String>,
+    amount: Decimal,
+    vat_amount: Decimal,
+    note: Option<String>,
+    created_by_name: Option<String>,
+    created_at: DateTime<Utc>,
 }
 
 async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<Detail> {
@@ -435,6 +455,25 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
+    let costs: Vec<CostOut> = if user.can("sales.order_cost.view") {
+        sqlx::query_as(
+            "SELECT c.id, c.cost_type_id, t.name AS cost_type_name, c.partner_id, p.name AS partner_name, c.amount, c.vat_amount,
+                    c.note, u.full_name AS created_by_name, c.created_at
+               FROM sales_order_costs c JOIN lookup_values t ON t.id = c.cost_type_id
+               LEFT JOIN partners p ON p.id = c.partner_id LEFT JOIN users u ON u.id = c.created_by
+              WHERE c.order_id = ? ORDER BY c.id",
+        )
+        .bind(id)
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        Vec::new()
+    };
+    let profit = if can_see_cost(user) && matches!(header.status.as_str(), "DELIVERED" | "COMPLETED") {
+        Some(order_profit(state, &header).await?)
+    } else {
+        None
+    };
     if !can_see_cost(user) {
         header.cogs_amount = None;
         lines.iter_mut().for_each(|l| l.cogs_amount = None);
@@ -442,7 +481,35 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !can_see_cost(user) && !user.can("inventory.stock.view_value") {
         documents.iter_mut().for_each(|d| d.total_value = None);
     }
-    Ok(Detail { header, lines, payments, reservations, documents, events, approval_reasons: approval.map(|(r,)| r) })
+    Ok(Detail { header, lines, payments, reservations, documents, events, approval_reasons: approval.map(|(r,)| r), costs, profit })
+}
+
+/// Lãi đơn đã giao: trừ phần khách trả / đổi lại đã hoàn tất (doanh thu chưa VAT và giá vốn của phiếu nhập hoàn).
+async fn order_profit(state: &AppState, h: &HeaderRow) -> ApiResult<OrderProfit> {
+    let (returned_revenue,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(rl.line_total - rl.tax_amount), 0)
+           FROM return_order_lines rl JOIN return_orders r ON r.id = rl.return_id
+          WHERE r.origin_type = 'SO' AND r.origin_id = ? AND r.status = 'COMPLETED' AND rl.direction = 'IN'",
+    )
+    .bind(h.id)
+    .fetch_one(&state.db)
+    .await?;
+    let (returned_cogs,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(d.total_value), 0)
+           FROM return_orders r JOIN stock_documents d ON d.id = r.stock_document_id
+          WHERE r.origin_type = 'SO' AND r.origin_id = ? AND r.status = 'COMPLETED' AND r.return_type IN ('CUSTOMER_RETURN', 'EXCHANGE')",
+    )
+    .bind(h.id)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(OrderProfit::new(
+        h.subtotal - h.order_discount_amount,
+        h.shipping_fee,
+        returned_revenue,
+        h.cogs_amount.unwrap_or_default(),
+        returned_cogs,
+        h.direct_cost_amount,
+    ))
 }
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
@@ -1780,6 +1847,161 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .execute(&mut *tx)
         .await?;
     set_status(&mut tx, &user, id, &o, "CANCELLED", ", cancelled_at = NOW(3)", "CANCEL", Some(json!(req))).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+// ---------------------------------------------------------------- chi phí đơn hàng
+// Chi phí công ty tự chịu nhập tay trên đơn (§5.1.5) để tính lãi ròng đơn. Chưa hạch toán, chưa ghi công nợ / thanh toán
+// (xem mục 6 kế hoạch triển khai). `sales_orders.direct_cost_amount` = tổng số tiền (chưa VAT) các chi phí của đơn.
+
+const ALL_STATUSES: &[&str] = &[
+    "DRAFT", "PENDING_APPROVAL", "CONFIRMED", "SHIPPED", "IN_TRANSIT", "DELIVERED", "COMPLETED", "CANCELLED", "DELIVERY_FAILED",
+];
+
+#[derive(Deserialize, Serialize)]
+struct CostReq {
+    cost_type_id: u64,
+    partner_id: Option<u64>,
+    amount: Decimal,
+    #[serde(default)]
+    vat_amount: Decimal,
+    note: Option<String>,
+}
+
+async fn check_cost(tx: &mut Tx<'_>, req: &mut CostReq, current_type: Option<u64>) -> ApiResult<()> {
+    let mut e = BTreeMap::new();
+    req.amount = round_dong(req.amount);
+    req.vat_amount = round_dong(req.vat_amount);
+    req.note = non_empty(req.note.as_deref()).map(str::to_string);
+    if req.amount <= Decimal::ZERO {
+        err(&mut e, "amount", "Số tiền phải lớn hơn 0");
+    }
+    if req.vat_amount < Decimal::ZERO {
+        err(&mut e, "vat_amount", "Tiền VAT không được âm");
+    }
+    if req.note.as_ref().is_some_and(|n| n.chars().count() > 512) {
+        err(&mut e, "note", "Ghi chú tối đa 512 ký tự");
+    }
+    // Loại đang dùng; giữ nguyên loại cũ khi sửa thì được dù loại đó đã ngừng dùng.
+    let (ok,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
+                        WHERE v.id = ? AND t.code = 'ORDER_COST_TYPE' AND (v.is_active = 1 OR v.id = ?))",
+    )
+    .bind(req.cost_type_id)
+    .bind(current_type)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !ok {
+        err(&mut e, "cost_type_id", "Chọn loại chi phí đơn hàng");
+    }
+    if let Some(p) = req.partner_id {
+        let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM partners WHERE id = ?)").bind(p).fetch_one(&mut **tx).await?;
+        if !ok {
+            err(&mut e, "partner_id", "Không tìm thấy đối tượng nhận");
+        }
+    }
+    if !e.is_empty() {
+        return Err(AppError::Validation(e).into());
+    }
+    Ok(())
+}
+
+/// Cập nhật tổng chi phí đơn, ghi lịch sử đơn và nhật ký hoạt động.
+#[allow(clippy::too_many_arguments)]
+async fn cost_changed(
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    id: u64,
+    o: &Locked,
+    kind: &str,
+    cost_id: u64,
+    before: Option<Value>,
+    after: Option<Value>,
+) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE sales_orders SET direct_cost_amount = (SELECT COALESCE(SUM(amount), 0) FROM sales_order_costs WHERE order_id = ?)
+          WHERE id = ?",
+    )
+    .bind(id)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    event(tx, id, kind, None, None, Some(json!({ "before": before, "after": after })), user.id).await?;
+    log_change(&mut **tx, &user.actor, kind, "sales", "sales_order_cost", cost_id, Some(&o.code), before, after).await?;
+    Ok(())
+}
+
+/// (loại, đối tượng, số tiền, VAT, ghi chú) của một chi phí đơn.
+type CostRow = (u64, Option<u64>, Decimal, Decimal, Option<String>);
+
+async fn load_cost(tx: &mut Tx<'_>, id: u64, cost_id: u64) -> ApiResult<(u64, Value)> {
+    let row: Option<CostRow> = sqlx::query_as(
+        "SELECT cost_type_id, partner_id, amount, vat_amount, note FROM sales_order_costs WHERE id = ? AND order_id = ? FOR UPDATE",
+    )
+    .bind(cost_id)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (t, p, a, v, n) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy chi phí đơn hàng".into()))?;
+    Ok((t, json!({ "cost_type_id": t, "partner_id": p, "amount": a, "vat_amount": v, "note": n })))
+}
+
+async fn add_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<CostReq>) -> ApiResult<Json<Detail>> {
+    user.require("sales.order_cost.create")?;
+    let mut tx = state.db.begin().await?;
+    let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
+    check_cost(&mut tx, &mut req, None).await?;
+    let cost_id = sqlx::query(
+        "INSERT INTO sales_order_costs (order_id, cost_type_id, partner_id, amount, vat_amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(req.cost_type_id)
+    .bind(req.partner_id)
+    .bind(req.amount)
+    .bind(req.vat_amount)
+    .bind(&req.note)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    cost_changed(&mut tx, &user, id, &o, "COST_ADD", cost_id, None, Some(json!(req))).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+async fn update_cost(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, cost_id)): Path<(u64, u64)>,
+    Json(mut req): Json<CostReq>,
+) -> ApiResult<Json<Detail>> {
+    user.require("sales.order_cost.update")?;
+    let mut tx = state.db.begin().await?;
+    let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
+    let (current_type, before) = load_cost(&mut tx, id, cost_id).await?;
+    check_cost(&mut tx, &mut req, Some(current_type)).await?;
+    sqlx::query("UPDATE sales_order_costs SET cost_type_id = ?, partner_id = ?, amount = ?, vat_amount = ?, note = ? WHERE id = ?")
+        .bind(req.cost_type_id)
+        .bind(req.partner_id)
+        .bind(req.amount)
+        .bind(req.vat_amount)
+        .bind(&req.note)
+        .bind(cost_id)
+        .execute(&mut *tx)
+        .await?;
+    cost_changed(&mut tx, &user, id, &o, "COST_UPDATE", cost_id, Some(before), Some(json!(req))).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+async fn remove_cost(State(state): State<AppState>, user: AuthUser, Path((id, cost_id)): Path<(u64, u64)>) -> ApiResult<Json<Detail>> {
+    user.require("sales.order_cost.delete")?;
+    let mut tx = state.db.begin().await?;
+    let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
+    let (_, before) = load_cost(&mut tx, id, cost_id).await?;
+    sqlx::query("DELETE FROM sales_order_costs WHERE id = ?").bind(cost_id).execute(&mut *tx).await?;
+    cost_changed(&mut tx, &user, id, &o, "COST_DELETE", cost_id, Some(before), None).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

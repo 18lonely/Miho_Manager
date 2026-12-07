@@ -123,6 +123,21 @@ interface SoDetail {
     changes: Record<string, unknown> | null; user_name: string | null; created_at: string;
   }[];
   approval_reasons: { rule: string; message: string }[] | null;
+  costs: OrderCost[];
+  profit: { net_revenue: string; cogs: string; gross_profit: string; direct_cost: string; net_profit: string } | null;
+}
+
+interface OrderCost {
+  id: number;
+  cost_type_id: number;
+  cost_type_name: string;
+  partner_id: number | null;
+  partner_name: string | null;
+  amount: string;
+  vat_amount: string;
+  note: string | null;
+  created_by_name: string | null;
+  created_at: string;
 }
 
 const DATE = 'YYYY-MM-DD';
@@ -137,7 +152,103 @@ const EVENT_LABEL: Record<string, string> = {
   CREATE: 'Tạo đơn', UPDATE: 'Sửa đơn', SUBMIT: 'Gửi duyệt', APPROVE: 'Duyệt', REJECT: 'Từ chối duyệt', CONFIRM: 'Xác nhận',
   REOPEN: 'Mở lại để sửa', SHIP: 'Xuất kho', HANDOVER: 'Bàn giao ĐVVC', DELIVER: 'Đã giao', COMPLETE: 'Hoàn tất',
   FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn', UNCOMPLETE: 'Bỏ hoàn tất',
+  COST_ADD: 'Thêm chi phí đơn', COST_UPDATE: 'Sửa chi phí đơn', COST_DELETE: 'Xoá chi phí đơn',
 };
+
+/** Tab Chi phí đơn hàng: chi phí công ty tự chịu (nhập tay) và lãi gộp / lãi ròng khi đơn đã giao. */
+function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDetail) => void }) {
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [editing, setEditing] = useState<OrderCost | 'new' | null>(null);
+  const save = useMutation({
+    mutationFn: async ({ cost, body }: { cost?: OrderCost; body?: unknown }) => {
+      const base = `/sales-orders/${detail.id}/costs`;
+      if (!body) return (await api.delete<SoDetail>(`${base}/${cost!.id}`)).data;
+      return (cost ? await api.put<SoDetail>(`${base}/${cost.id}`, body) : await api.post<SoDetail>(base, body)).data;
+    },
+    onSuccess: (d) => {
+      message.success('Đã cập nhật chi phí đơn hàng');
+      setEditing(null);
+      onChange(d);
+    },
+    onError: (e) => message.error(applyFormErrors(form, e) ?? problemOf(e).title),
+  });
+  const open = (c: OrderCost | 'new') => {
+    form.resetFields();
+    if (c !== 'new') form.setFieldsValue({ ...c, amount: Number(c.amount), vat_amount: Number(c.vat_amount) });
+    setEditing(c);
+  };
+  const p = detail.profit;
+  return (
+    <>
+      {can('sales.order_cost.create') && (
+        <Button icon={<PlusOutlined />} style={{ marginBottom: 8 }} onClick={() => open('new')}>Thêm chi phí</Button>
+      )}
+      <Table<OrderCost>
+        rowKey="id" size="small" pagination={false} dataSource={detail.costs} locale={{ emptyText: 'Chưa có chi phí' }}
+        columns={[
+          { title: 'Loại chi phí', dataIndex: 'cost_type_name', width: 200 },
+          { title: 'Đối tượng nhận', dataIndex: 'partner_name', width: 180 },
+          { title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right', render: fmtNumber },
+          { title: 'VAT', dataIndex: 'vat_amount', width: 100, align: 'right', render: fmtNumber },
+          { title: 'Ghi chú', dataIndex: 'note' },
+          { title: 'Người nhập', key: 'by', width: 170, render: (_, c) => <>{c.created_by_name} · {fmtDateTime(c.created_at)}</> },
+          { title: '', key: 'act', width: 90, render: (_, c) => (
+            <Space size={4}>
+              {can('sales.order_cost.update') && <Button size="small" type="link" onClick={() => open(c)}>Sửa</Button>}
+              {can('sales.order_cost.delete') && (
+                <Popconfirm title="Xoá chi phí này?" okText="Xoá" cancelText="Không" onConfirm={() => save.mutateAsync({ cost: c })}>
+                  <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              )}
+            </Space>
+          ) },
+        ]}
+      />
+      <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>
+        Tổng chi phí đơn (chưa VAT) <b>{fmtNumber(detail.direct_cost_amount)}</b>
+      </Typography.Paragraph>
+      {can('sales.order.view_cost') && (p ? (
+        <Descriptions size="small" column={5} bordered>
+          <Descriptions.Item label="DT thuần">{fmtNumber(p.net_revenue)}</Descriptions.Item>
+          <Descriptions.Item label="Giá vốn">{fmtNumber(p.cogs)}</Descriptions.Item>
+          <Descriptions.Item label="Lãi gộp">{fmtNumber(p.gross_profit)}</Descriptions.Item>
+          <Descriptions.Item label="Chi phí đơn">{fmtNumber(p.direct_cost)}</Descriptions.Item>
+          <Descriptions.Item label="Lãi ròng đơn"><b>{fmtNumber(p.net_profit)}</b></Descriptions.Item>
+        </Descriptions>
+      ) : <Typography.Text type="secondary">Lãi gộp và lãi ròng tính khi đơn đã giao.</Typography.Text>)}
+      <Modal open={!!editing} title={editing === 'new' ? 'Thêm chi phí đơn hàng' : 'Sửa chi phí đơn hàng'}
+        okText="Lưu" cancelText="Đóng" confirmLoading={save.isPending} onCancel={() => setEditing(null)}
+        onOk={async () => {
+          const v = await form.validateFields();
+          await save.mutateAsync({ cost: editing === 'new' ? undefined : editing!, body: v });
+        }}>
+        <Form form={form} layout="vertical">
+          <Form.Item name="cost_type_id" label="Loại chi phí" rules={[{ required: true, message: 'Chọn loại chi phí' }]}>
+            <LookupSelect type="ORDER_COST_TYPE" />
+          </Form.Item>
+          <Form.Item name="partner_id" label="Đối tượng nhận (ĐVVC, sàn…)">
+            <RefSelect catalog="partners" />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="amount" label="Số tiền (chưa VAT)" rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                <InputNumber min={0} style={{ width: '100%' }} {...money} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="vat_amount" label="VAT" initialValue={0}>
+                <InputNumber min={0} style={{ width: '100%' }} {...money} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} maxLength={512} /></Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
 
 const disc = (type: string | null | undefined, value: number | undefined, base: number) =>
   (type === 'PERCENT' ? round((base * (value ?? 0)) / 100) : round(value ?? 0));
@@ -744,6 +855,10 @@ export default function SalesOrdersPage() {
                   />
                 ),
               },
+              ...(can('sales.order_cost.view') ? [{
+                key: 'costs', label: `Chi phí đơn (${detail.costs.length})`,
+                children: <OrderCosts detail={detail} onChange={(d) => { fill(d); reload(); }} />,
+              }] : []),
               {
                 key: 'docs', label: `Chứng từ kho (${detail.documents.length})`, children: (
                   <Table

@@ -67,12 +67,43 @@ pub fn approval_reasons(cfg: &ApprovalConfig, f: &ApprovalFacts) -> Vec<(&'stati
     out
 }
 
+/// Lãi của một đơn đã giao (§5.1.3): DT thuần = tiền hàng sau chiết khấu (chưa VAT) + phí ship − hàng bị trả lại (chưa VAT);
+/// giá vốn = giá vốn đã xuất − giá vốn hàng nhận lại; lãi gộp = DT thuần − giá vốn; lãi ròng = lãi gộp − chi phí đơn hàng.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct OrderProfit {
+    pub net_revenue: Decimal,
+    pub cogs: Decimal,
+    pub gross_profit: Decimal,
+    pub direct_cost: Decimal,
+    pub net_profit: Decimal,
+}
+
+impl OrderProfit {
+    /// `goods` = tạm tính − CK toàn đơn (tổng giá tính thuế các dòng).
+    pub fn new(goods: Decimal, shipping_fee: Decimal, returned_revenue: Decimal, cogs: Decimal, returned_cogs: Decimal, direct_cost: Decimal) -> Self {
+        let net_revenue = goods + shipping_fee - returned_revenue;
+        let cogs = cogs - returned_cogs;
+        let gross_profit = net_revenue - cogs;
+        Self { net_revenue, cogs, gross_profit, direct_cost, net_profit: gross_profit - direct_cost }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn d(v: i64) -> Decimal {
         Decimal::from(v)
+    }
+
+    #[test]
+    fn lai_don_tru_hang_tra_lai_va_chi_phi() {
+        // Hàng 200.000 sau CK, ship 30.000; trả lại 50.000 (chưa VAT) giá vốn 20.000; giá vốn xuất 80.000; chi phí đơn 25.000.
+        let p = OrderProfit::new(d(200_000), d(30_000), d(50_000), d(80_000), d(20_000), d(25_000));
+        assert_eq!(p.net_revenue, d(180_000));
+        assert_eq!(p.cogs, d(60_000));
+        assert_eq!(p.gross_profit, d(120_000));
+        assert_eq!(p.net_profit, d(95_000));
     }
 
     #[test]
