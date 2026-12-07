@@ -1,0 +1,77 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from './client';
+
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface LookupValue {
+  id: number;
+  type_id: number;
+  code: string;
+  name: string;
+  text_color: string | null;
+  bg_color: string | null;
+  sort_order: number;
+  is_system: boolean;
+  is_active: boolean;
+}
+
+/** Toàn bộ danh mục dùng chung (nhóm theo mã loại), cache 5 phút. */
+export function useLookups() {
+  return useQuery({
+    queryKey: ['lookups'],
+    queryFn: async () => (await api.get<Record<string, LookupValue[]>>('/lookups')).data,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface OptionItem {
+  id: number;
+  code: string;
+  name?: string;
+  text_color?: string | null;
+  bg_color?: string | null;
+  parent_id?: number | null;
+  [k: string]: unknown;
+}
+
+/** Đường dẫn lấy danh sách chọn theo khoá danh mục. */
+export function optionsUrl(key: string): string {
+  switch (key) {
+    case 'users':
+      return '/options/users';
+    case 'partners':
+      return '/options/partners';
+    case 'gl-accounts':
+      return '/options/gl-accounts';
+    default:
+      return `/catalogs/${key}/options`;
+  }
+}
+
+export function useOptions(key: string | undefined, params?: Record<string, unknown>) {
+  return useQuery({
+    queryKey: ['options', key, params],
+    enabled: !!key,
+    queryFn: async () => (await api.get<{ items: OptionItem[] }>(optionsUrl(key!), { params })).data.items,
+    staleTime: 60_000,
+  });
+}
+
+/** Danh sách có phân trang + bộ lọc phía máy chủ. */
+export function usePaged<T>(url: string, params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: ['paged', url, params],
+    enabled,
+    queryFn: async () => (await api.get<Paged<T>>(url, { params: clean(params) })).data,
+    placeholderData: (prev) => prev,
+  });
+}
+
+function clean(params: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+}

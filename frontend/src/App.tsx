@@ -1,0 +1,56 @@
+import type { ReactNode } from 'react';
+import { Spin } from 'antd';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useAuth } from '@/auth/AuthContext';
+import MainLayout from '@/layouts/MainLayout';
+import ChangePassword from '@/pages/ChangePassword';
+import Login from '@/pages/Login';
+import Placeholder from '@/pages/Placeholder';
+import CatalogPage from '@/pages/admin/CatalogPage';
+import LookupsPage from '@/pages/admin/LookupsPage';
+import RolesPage from '@/pages/admin/RolesPage';
+import UsersPage from '@/pages/admin/UsersPage';
+import WarehousesPage from '@/pages/inventory/WarehousesPage';
+import ActivityPage from '@/pages/monitor/ActivityPage';
+
+/** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
+const CATALOG_ROUTES: Record<string, string> = {
+  '/admin/channels': 'sales-channels',
+  '/admin/carriers': 'shipping-carriers',
+  '/admin/units': 'units',
+  '/admin/tax-rates': 'tax-rates',
+  '/admin/expense-categories': 'expense-categories',
+  '/admin/departments': 'departments',
+  '/products/categories': 'product-categories',
+};
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <Spin fullscreen />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (user.must_change_password && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+  return <>{children}</>;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
+        <Route path="/change-password" element={<ChangePassword />} />
+        <Route path="/admin/users" element={<UsersPage />} />
+        <Route path="/admin/roles" element={<RolesPage />} />
+        <Route path="/admin/lookups" element={<LookupsPage />} />
+        <Route path="/inventory/warehouses" element={<WarehousesPage />} />
+        <Route path="/monitor/activity" element={<ActivityPage />} />
+        {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
+          <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />
+        ))}
+        <Route path="*" element={<Placeholder />} />
+      </Route>
+    </Routes>
+  );
+}

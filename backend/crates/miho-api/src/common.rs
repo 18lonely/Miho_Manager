@@ -1,0 +1,80 @@
+//! Tiện ích dùng chung cho các route: phân trang, chuẩn hoá đầu vào, ghi nhật ký.
+
+use miho_core::audit::{self, ActivityEntry, Actor};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::MySqlExecutor;
+
+/// Lưu ý: không dùng `#[serde(flatten)]` với Query (serde_urlencoded không đọc được số qua flatten).
+#[derive(Debug, Deserialize, Clone)]
+pub struct PageQuery {
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
+}
+
+impl PageQuery {
+    pub fn page(&self) -> u32 {
+        self.page.unwrap_or(1).max(1)
+    }
+    pub fn size(&self) -> u32 {
+        self.page_size.unwrap_or(20).clamp(1, 200)
+    }
+    pub fn offset(&self) -> u64 {
+        (self.page() as u64 - 1) * self.size() as u64
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Page<T: Serialize> {
+    pub items: Vec<T>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+impl<T: Serialize> Page<T> {
+    pub fn new(items: Vec<T>, total: i64, q: &PageQuery) -> Self {
+        Self { items, total, page: q.page(), page_size: q.size() }
+    }
+}
+
+/// Chuỗi tìm kiếm LIKE an toàn (escape % _ \).
+pub fn like_pattern(q: &str) -> String {
+    let escaped = q.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+pub fn non_empty(s: Option<&str>) -> Option<&str> {
+    s.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Ghi nhật ký hoạt động gọn cho thao tác CRUD.
+#[allow(clippy::too_many_arguments)]
+pub async fn log_change<'e, E: MySqlExecutor<'e>>(
+    exec: E,
+    actor: &Actor,
+    action: &str,
+    module: &str,
+    entity_type: &str,
+    entity_id: u64,
+    entity_code: Option<&str>,
+    before: Option<Value>,
+    after: Option<Value>,
+) -> sqlx::Result<()> {
+    audit::log(exec, actor, ActivityEntry {
+        action,
+        module,
+        entity_type: Some(entity_type),
+        entity_id: Some(entity_id),
+        entity_code,
+        before,
+        after,
+    })
+    .await
+}
+
+/// Màu dạng #RRGGBB hoặc #RGB.
+pub fn is_hex_color(s: &str) -> bool {
+    let h = s.strip_prefix('#').unwrap_or("");
+    (h.len() == 6 || h.len() == 3) && h.chars().all(|c| c.is_ascii_hexdigit())
+}

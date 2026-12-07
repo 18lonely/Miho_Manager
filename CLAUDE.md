@@ -1,0 +1,101 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Tổng quan
+
+Miho Manager: web app nội bộ quản lý bán hàng, kho, mua hàng, thu chi, công nợ và kế toán quản trị (TT99/2025). Đặc tả nghiệp vụ, các quyết định đã chốt (D01–D22) và câu hỏi còn mở nằm trong [docs/KE_HOACH_DU_AN.md](docs/KE_HOACH_DU_AN.md). Đọc phần liên quan trong đó trước khi làm một module mới. Toàn bộ chuỗi giao diện, thông báo lỗi và comment đều bằng tiếng Việt; giữ nguyên quy ước đó.
+
+Hiện mới xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động). Phần lớn menu frontend còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
+
+## Lệnh thường dùng
+
+Máy chủ không cài Rust/Node; backend được build và test trong container. Chạy từ thư mục gốc repo (PowerShell):
+
+```powershell
+# Toàn bộ hệ thống (MySQL, Redis, MinIO, ClamAV, api, web)
+cd deploy; copy .env.example .env; docker compose up -d --build
+docker compose --profile tunnel up -d          # thêm Cloudflare Tunnel
+
+# Rebuild riêng API sau khi sửa backend
+docker compose up -d --build api
+
+# Test backend (cache cargo qua named volume)
+docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo/registry -v miho-cargo-target:/src/target -w /src rust:1-bookworm cargo test
+```
+
+- Chạy một test: thay `cargo test` bằng `cargo test -p miho-core sequence` (lọc theo tên/đường dẫn test). Đổi `cargo test` thành `cargo clippy --all-targets` hoặc `cargo fmt --check` để lint.
+- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `permissions.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`), không cần CSDL.
+- Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
+- Health check: `GET /api/v1/health`.
+
+## Kiến trúc
+
+**Luồng request:** Cloudflare Tunnel → `web` (nginx, phục vụ SPA và proxy `/api/` sang `api:8000`) → `api` (axum). nginx lấy IP thật từ `CF-Connecting-IP` chỉ khi kết nối đến từ mạng docker `172.28.0.0/16`. API cũng chỉ tin header IP từ `TRUSTED_PROXY_CIDR`. Rate limit theo IP gốc dựa vào điều này, nên đừng đổi subnet ở một nơi mà quên nơi kia. Không cổng nào được publish ra ngoài, chỉ bind `127.0.0.1`.
+
+**Backend (Cargo workspace `backend/`):**
+- `miho-core`: phần không phụ thuộc HTTP: `Config::from_env`, `AppError`, mật khẩu/JWT, danh mục quyền, đánh số chứng từ, chuẩn hoá văn bản, ghi audit. Engine tồn kho, giá vốn và hạch toán dự kiến đặt ở đây. Cấu trúc nhiều crate trong §3.9 của tài liệu kế hoạch chỉ là đề xuất; cấu trúc thật là 2 crate này.
+- `miho-api`: axum. Khi khởi động, `main.rs` chạy lần lượt: migration (`sqlx::migrate!("../../migrations")`) → `permissions::sync` → `bootstrap::ensure_admin` → kết nối MinIO/Redis → nạp `system_settings` (tải lại mỗi 60 giây). Route gom trong `routes/mod.rs` dưới `/api/v1`.
+- SQL dùng `sqlx::query`/`query_as` lúc runtime, không dùng macro `query!`, nên build không cần CSDL. MySQL 8.4, lưu thời gian UTC; múi giờ nghiệp vụ là UTC+7 (`sequence::vn_offset`).
+- Migration nằm trong `backend/migrations/` (đặt tên `YYYYMMDDNNNNNN_*.sql`) và tự chạy khi API khởi động. Không sửa migration đã áp dụng; thêm file mới.
+
+**Phân quyền:**
+- Mã quyền dạng `module.feature.action` được khai báo trong code ở `miho-core/src/permissions.rs` (`FEATURES`) và đồng bộ vào bảng `permissions` mỗi lần khởi động. Vai trò `ADMIN` tự nhận mọi quyền. Muốn thêm quyền thì thêm vào `FEATURES`, không thêm bằng SQL.
+- Handler nhận extractor `AuthUser` (`miho-api/src/auth.rs`) rồi gọi `user.require("catalog.unit.create")?`. Extractor kiểm JWT, `users.version` (tăng version để vô hiệu token cũ khi đổi quyền/vai trò/kho), chặn mọi route ngoài `/auth/` khi `must_change_password`, áp rate limit theo user, và cache `Authz` trong Redis theo key `authz:{user}:{ver}`.
+- Phạm vi dữ liệu `DataScope` gồm `Own` < `Warehouse` < `All`; người có nhiều vai trò lấy phạm vi rộng nhất. Danh sách cần lọc theo `warehouse_ids` khi phạm vi là `Warehouse`.
+
+**Quy ước API:**
+- Lỗi đi qua `AppError` (core) → `ApiError` (api), trả theo RFC 7807 kèm `code` máy đọc được. Lỗi nghiệp vụ dùng `AppError::business("STOCK_NOT_ENOUGH", "...")` (HTTP 422); lỗi theo trường dùng `AppError::field(...)`.
+- Phân trang dùng `PageQuery`/`Page<T>` trong `common.rs`. Thao tác ghi gọi `common::log_change` (before/after JSON) trong cùng giao dịch.
+- Số chứng từ cấp bằng `sequence::next_number(tx, doc_type)` bên trong giao dịch của chứng từ (khoá `FOR UPDATE` trên `number_sequences`). Mẫu số được seed trong migration.
+- Danh mục đơn giản (ĐVT, thuế suất, kho, phòng ban, danh mục SP, kênh bán, ĐVVC...) không viết handler riêng. Chúng được khai báo trong mảng `CATALOGS` ở `routes/catalogs.rs` (bảng, trường, quyền, cây, phạm vi kho) và dùng chung một bộ CRUD `/catalogs/{key}`. Danh mục chỉ có mã/tên/màu nằm ở `lookups`.
+- Upload: kiểm giới hạn 10 MB ở nginx và ở API, đoán MIME từ nội dung, quét ClamAV, lưu MinIO, tải về qua URL ký HMAC (`storage.rs`).
+- Cấu hình chỉnh được lúc chạy (ví dụ ngưỡng rate limit) nằm trong bảng `system_settings` (JSON), không nằm trong biến môi trường.
+
+**Frontend (`frontend/src`, React 18 + Vite + Ant Design 5 + TanStack Query, alias `@` = `src`):**
+- `api/client.ts`: access token chỉ giữ trong bộ nhớ, refresh token nằm trong cookie HttpOnly. Khi gặp 401, client gọi `/auth/refresh` đúng một lần dùng chung rồi thử lại request.
+- `App.tsx`: `RequireAuth` ép đổi mật khẩu. `CATALOG_ROUTES` ánh xạ đường dẫn sang khoá danh mục API, và `CatalogPage` dùng chung cho mọi danh mục đó (tự dựng form theo metadata từ API).
+- `layouts/menu.tsx`: cây menu theo các phân hệ trong kế hoạch, mỗi mục gắn mã quyền `*.view` để ẩn hoặc hiện.
+- `api/hooks.ts`: `useLookups`, `useOptions(key)` cho ô chọn.
+
+## Triển khai
+
+- Docker Desktop (WSL2) trên Windows 11. Cấu hình MySQL truyền bằng tham số `command` vì file `.cnf` mount từ Windows bị MySQL bỏ qua.
+- Image MinIO được build từ mã nguồn (`deploy/minio/Dockerfile`, tag `RELEASE.2025-10-15T17-29-55Z`) vì image chính thức đã ngừng phát hành.
+- Lần chạy đầu tạo tài khoản `admin` với mật khẩu `ADMIN_INITIAL_PASSWORD`. Nếu `admin` đã tồn tại thì không bao giờ ghi đè mật khẩu. `JWT_SECRET` phải dài ít nhất 32 ký tự.
+- `deploy/.env` chứa secret và đã có trong `.gitignore`.
+
+## Nguyên tắc khi viết code
+
+Theo [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) (bản đầy đủ: skill `karpathy-guidelines` trong `.claude/skills/`). Các nguyên tắc này thiên về thận trọng hơn tốc độ; việc nhỏ thì tự cân nhắc.
+
+**1. Nghĩ trước khi code: không tự giả định, không giấu chỗ chưa rõ, nêu đánh đổi.**
+- Nói rõ giả định. Chưa chắc thì hỏi.
+- Có nhiều cách hiểu thì trình bày ra, không lặng lẽ chọn một.
+- Có cách đơn giản hơn thì nói. Phản biện khi cần.
+- Có gì chưa rõ thì dừng lại, chỉ ra chỗ chưa rõ và hỏi.
+
+**2. Đơn giản trước: code tối thiểu để giải quyết vấn đề, không viết phòng xa.**
+- Không thêm tính năng ngoài yêu cầu.
+- Không tạo abstraction cho code chỉ dùng một lần.
+- Không thêm "linh hoạt" hay "cấu hình được" khi không ai yêu cầu.
+- Không xử lý lỗi cho tình huống không thể xảy ra.
+- Viết 200 dòng mà 50 dòng là đủ thì viết lại.
+
+Tự hỏi: "Một kỹ sư senior có thấy cái này phức tạp quá không?" Nếu có thì đơn giản hoá.
+
+**3. Sửa đúng chỗ: chỉ động vào những gì phải động, chỉ dọn rác do mình tạo ra.**
+- Không "cải thiện" code, comment hay định dạng bên cạnh.
+- Không refactor thứ đang chạy tốt.
+- Theo đúng style hiện có, kể cả khi mình thích cách khác.
+- Thấy code chết không liên quan thì báo, không tự xoá.
+- Xoá import/biến/hàm mà chính thay đổi của mình làm thừa; không xoá code chết có sẵn nếu không được yêu cầu.
+
+Phép thử: mọi dòng thay đổi phải truy được về yêu cầu của người dùng.
+
+**4. Làm theo mục tiêu: đặt tiêu chí thành công, lặp đến khi kiểm chứng được.**
+- "Thêm validate" → "Viết test cho đầu vào sai rồi làm cho test qua".
+- "Sửa bug" → "Viết test tái hiện bug rồi làm cho test qua".
+- "Refactor X" → "Đảm bảo test qua trước và sau".
+
+Việc nhiều bước thì nêu kế hoạch ngắn, mỗi bước kèm cách kiểm tra (`1. [Bước] → kiểm tra: [cách]`).

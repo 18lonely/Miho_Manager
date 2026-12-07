@@ -1,0 +1,44 @@
+use serde_json::Value;
+use sqlx::MySqlExecutor;
+
+/// Ngữ cảnh người thao tác, gắn vào nhật ký hoạt động.
+#[derive(Clone, Debug, Default)]
+pub struct Actor {
+    pub user_id: Option<u64>,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+    pub request_id: Option<String>,
+}
+
+pub struct ActivityEntry<'a> {
+    pub action: &'a str,
+    pub module: &'a str,
+    pub entity_type: Option<&'a str>,
+    pub entity_id: Option<u64>,
+    pub entity_code: Option<&'a str>,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+}
+
+/// Ghi nhật ký hoạt động. Gọi trong cùng giao dịch với thao tác nghiệp vụ để không mất vết.
+pub async fn log<'e, E: MySqlExecutor<'e>>(exec: E, actor: &Actor, e: ActivityEntry<'_>) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO activity_logs (user_id, action, module, entity_type, entity_id, entity_code,
+                                    before_data, after_data, ip, user_agent, request_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(actor.user_id)
+    .bind(e.action)
+    .bind(e.module)
+    .bind(e.entity_type)
+    .bind(e.entity_id)
+    .bind(e.entity_code)
+    .bind(e.before)
+    .bind(e.after)
+    .bind(&actor.ip)
+    .bind(actor.user_agent.as_deref().map(|s| s.chars().take(512).collect::<String>()))
+    .bind(&actor.request_id)
+    .execute(exec)
+    .await?;
+    Ok(())
+}

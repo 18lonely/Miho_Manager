@@ -1,0 +1,211 @@
+import { useState } from 'react';
+import { App, Button, Card, Drawer, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { KeyOutlined, LockOutlined, MoreOutlined, PlusOutlined, UnlockOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import { FilterBar, RefSelect, applyFormErrors, fmtDateTime } from '@/components/common';
+
+interface UserRow {
+  id: number;
+  username: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  department_id: number | null;
+  department_name: string | null;
+  status: 'ACTIVE' | 'LOCKED';
+  must_change_password: boolean;
+  locked_until: string | null;
+  last_login_at: string | null;
+  version: number;
+  role_names: string | null;
+}
+
+interface RoleRow {
+  id: number;
+  code: string;
+  name: string;
+  data_scope: string;
+}
+
+const PASSWORD_RULES = [
+  { required: true, message: 'Nhập mật khẩu' },
+  { min: 8, message: 'Ít nhất 8 ký tự' },
+  { pattern: /(?=.*\p{L})(?=.*\d)/u, message: 'Phải có cả chữ và số' },
+];
+
+export default function UsersPage() {
+  const { can, user: me } = useAuth();
+  const { message, modal } = App.useApp();
+  const qc = useQueryClient();
+  const [form] = Form.useForm();
+  const [pwForm] = Form.useForm();
+  const [filters, setFilters] = useState<{ q?: string; status?: string; role_id?: number }>({});
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [resetFor, setResetFor] = useState<UserRow | null>(null);
+
+  const list = usePaged<UserRow>('/admin/users', { ...filters, page, page_size: pageSize });
+  const roles = useQuery({ queryKey: ['roles'], queryFn: async () => (await api.get<RoleRow[]>('/admin/roles')).data });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/admin/users'] });
+
+  const openEdit = async (id: number | 'new') => {
+    form.resetFields();
+    if (id !== 'new') {
+      const d = (await api.get(`/admin/users/${id}`)).data;
+      form.setFieldsValue(d);
+    }
+    setEditing(id);
+  };
+
+  const save = useMutation({
+    mutationFn: (v: Record<string, unknown>) => (editing === 'new' ? api.post('/admin/users', v) : api.put(`/admin/users/${editing}`, v)),
+    onSuccess: () => {
+      message.success('Đã lưu người dùng');
+      setEditing(null);
+      reload();
+    },
+    onError: (e) => {
+      const msg = applyFormErrors(form, e);
+      if (msg) message.error(msg);
+    },
+  });
+
+  const action = useMutation({
+    mutationFn: ({ id, act, body }: { id: number; act: string; body?: unknown }) => api.post(`/admin/users/${id}/${act}`, body),
+    onSuccess: (_, v) => {
+      message.success(v.act === 'lock' ? 'Đã khoá tài khoản' : v.act === 'unlock' ? 'Đã mở khoá' : 'Đã đặt lại mật khẩu');
+      setResetFor(null);
+      reload();
+    },
+    onError: (e) => {
+      const msg = applyFormErrors(pwForm, e);
+      if (msg) message.error(msg);
+    },
+  });
+
+  const status = (r: UserRow) => {
+    if (r.status === 'LOCKED') return <Tag color="red">Đã khoá</Tag>;
+    if (r.locked_until && new Date(r.locked_until) > new Date()) return <Tag color="orange">Tạm khoá (sai mật khẩu)</Tag>;
+    if (r.must_change_password) return <Tag color="gold">Chờ đổi mật khẩu</Tag>;
+    return <Tag color="green">Hoạt động</Tag>;
+  };
+
+  return (
+    <Card title="Người dùng">
+      <FilterBar
+        placeholder="Tìm tên đăng nhập, họ tên, email, SĐT"
+        onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
+        onReload={() => list.refetch()}
+        extra={can('admin.user.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
+      >
+        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+          onChange={(status) => { setFilters((f) => ({ ...f, status })); setPage(1); }}
+          options={[{ value: 'ACTIVE', label: 'Hoạt động' }, { value: 'LOCKED', label: 'Đã khoá' }]} />
+        <Select allowClear placeholder="Vai trò" style={{ width: 200 }}
+          onChange={(role_id) => { setFilters((f) => ({ ...f, role_id })); setPage(1); }}
+          options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} />
+      </FilterBar>
+      <Table<UserRow>
+        rowKey="id"
+        loading={list.isFetching}
+        dataSource={list.data?.items}
+        pagination={{ current: page, pageSize, total: list.data?.total, showSizeChanger: true, showTotal: (t) => `${t} người dùng`,
+          onChange: (p, s) => { setPage(p); setPageSize(s); } }}
+        onRow={(r) => ({ onDoubleClick: () => can('admin.user.update') && openEdit(r.id) })}
+        columns={[
+          { title: 'Tên đăng nhập', dataIndex: 'username', width: 160,
+            render: (u, r) => can('admin.user.update') ? <a onClick={() => openEdit(r.id)}>{u}</a> : u },
+          { title: 'Họ tên', dataIndex: 'full_name' },
+          { title: 'Vai trò', dataIndex: 'role_names' },
+          { title: 'Phòng ban', dataIndex: 'department_name' },
+          { title: 'Điện thoại', dataIndex: 'phone', width: 120 },
+          { title: 'Trạng thái', key: 'st', width: 170, render: (_, r) => status(r) },
+          { title: 'Đăng nhập gần nhất', dataIndex: 'last_login_at', width: 160, render: fmtDateTime },
+          {
+            key: 'a', width: 50,
+            render: (_, r) => {
+              const items = [
+                can('admin.user.reset_password') && { key: 'reset', icon: <KeyOutlined />, label: 'Đặt lại mật khẩu', onClick: () => { pwForm.resetFields(); setResetFor(r); } },
+                can('admin.user.lock') && r.status === 'ACTIVE' && r.id !== me?.id && {
+                  key: 'lock', icon: <LockOutlined />, danger: true, label: 'Khoá tài khoản',
+                  onClick: () => modal.confirm({
+                    title: `Khoá tài khoản ${r.username}?`, content: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.',
+                    okText: 'Khoá', okButtonProps: { danger: true }, cancelText: 'Huỷ',
+                    onOk: () => action.mutateAsync({ id: r.id, act: 'lock' }),
+                  }),
+                },
+                can('admin.user.lock') && (r.status === 'LOCKED' || r.locked_until) && {
+                  key: 'unlock', icon: <UnlockOutlined />, label: 'Mở khoá', onClick: () => action.mutate({ id: r.id, act: 'unlock' }),
+                },
+              ].filter(Boolean) as { key: string }[];
+              return items.length ? (
+                <Dropdown menu={{ items }} trigger={['click']}><Button type="text" size="small" icon={<MoreOutlined />} /></Dropdown>
+              ) : null;
+            },
+          },
+        ]}
+      />
+
+      <Drawer
+        open={editing !== null}
+        width={520}
+        title={editing === 'new' ? 'Thêm người dùng' : 'Sửa người dùng'}
+        onClose={() => setEditing(null)}
+        destroyOnClose
+        extra={<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
+      >
+        <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
+          <Form.Item name="version" hidden><Input /></Form.Item>
+          <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
+            extra={editing === 'new' ? 'Chữ không dấu, số, ".", "_", "-" — không đổi được sau khi tạo' : undefined}>
+            <Input disabled={editing !== 'new'} autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="full_name" label="Họ tên" rules={[{ required: true, message: 'Nhập họ tên' }]}><Input /></Form.Item>
+          {editing === 'new' && (
+            <Form.Item name="password" label="Mật khẩu ban đầu" rules={PASSWORD_RULES}
+              extra="Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên">
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+          )}
+          <Space.Compact block>
+            <Form.Item name="email" label="Email" style={{ flex: 1 }}><Input /></Form.Item>
+            <Form.Item name="phone" label="Điện thoại" style={{ flex: 1, marginLeft: 8 }}><Input /></Form.Item>
+          </Space.Compact>
+          <Form.Item name="department_id" label="Phòng ban"><RefSelect catalog="departments" /></Form.Item>
+          <Form.Item name="role_ids" label="Vai trò" rules={[{ required: true, message: 'Chọn ít nhất một vai trò' }]}>
+            <Select mode="multiple" options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} optionFilterProp="label" />
+          </Form.Item>
+          <Form.Item name="warehouse_ids" label="Kho được phép thao tác"
+            extra={<Typography.Text type="secondary">Áp dụng cho vai trò có phạm vi dữ liệu "Theo kho được gán"</Typography.Text>}>
+            <RefSelect catalog="warehouses" mode="multiple" />
+          </Form.Item>
+        </Form>
+      </Drawer>
+
+      <Modal
+        open={!!resetFor}
+        title={`Đặt lại mật khẩu: ${resetFor?.username}`}
+        okText="Đặt lại"
+        cancelText="Huỷ"
+        confirmLoading={action.isPending}
+        onOk={() => pwForm.submit()}
+        onCancel={() => setResetFor(null)}
+        destroyOnClose
+      >
+        <Typography.Paragraph type="secondary">
+          Người dùng sẽ bị đăng xuất khỏi mọi thiết bị và phải đổi mật khẩu ở lần đăng nhập tới.
+        </Typography.Paragraph>
+        <Form form={pwForm} layout="vertical" onFinish={(v) => action.mutate({ id: resetFor!.id, act: 'reset-password', body: v })}>
+          <Form.Item name="new_password" label="Mật khẩu mới" rules={PASSWORD_RULES}>
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}
+

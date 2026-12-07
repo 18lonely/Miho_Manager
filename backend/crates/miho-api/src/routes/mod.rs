@@ -1,0 +1,49 @@
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+use crate::state::AppState;
+
+pub mod activity;
+pub mod auth;
+pub mod catalogs;
+pub mod files;
+pub mod lookups;
+pub mod options;
+pub mod roles;
+pub mod users;
+
+pub fn api_router() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health))
+        .nest("/auth", auth::router())
+        .nest("/catalogs", catalogs::router())
+        .nest("/lookups", lookups::router())
+        .nest("/options", options::router())
+        .nest("/files", files::router())
+        .nest("/admin/users", users::router())
+        .nest("/admin/roles", roles::router())
+        .nest("/admin/permissions", roles::permissions_router())
+        .nest("/monitor/activity", activity::router())
+}
+
+/// Kiểm tra sống: MySQL bắt buộc (503 nếu lỗi), Redis & MinIO báo trạng thái.
+async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let db_ok = sqlx::query("SELECT 1").execute(&state.db).await.is_ok();
+    let mut conn = state.redis.clone();
+    let redis_ok = redis::cmd("PING").query_async::<String>(&mut conn).await.is_ok();
+    let storage_ok = state.storage.healthy().await;
+    let status = if db_ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (
+        status,
+        Json(json!({
+            "status": if db_ok && redis_ok && storage_ok { "ok" } else { "degraded" },
+            "db": db_ok,
+            "redis": redis_ok,
+            "storage": storage_ok,
+            "version": env!("CARGO_PKG_VERSION"),
+        })),
+    )
+}
