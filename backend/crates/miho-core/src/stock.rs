@@ -632,8 +632,9 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
                 total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
             }
             Direction::Out => {
-                // Hàng thiếu khi nhận chuyển kho đã rời kho nguồn, không chặn theo hạn dùng.
-                let exempt = matches!(doc.doc_type.as_str(), "DAMAGE" | "RETURN_OUT") || doc.source_type.as_deref() == Some("TRANSFER");
+                // Hàng thiếu khi nhận chuyển kho / kiểm kê đã không còn trong kho, không chặn theo hạn dùng.
+                let exempt = matches!(doc.doc_type.as_str(), "DAMAGE" | "RETURN_OUT")
+                    || matches!(doc.source_type.as_deref(), Some("TRANSFER" | "COUNT"));
                 if l.exp_date.is_some_and(|e| e < today) && !exempt {
                     return Err(AppError::business("LOT_EXPIRED", format!("Lô của SKU {} đã hết hạn, không được xuất", l.sku)));
                 }

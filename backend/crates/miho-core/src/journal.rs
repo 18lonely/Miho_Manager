@@ -36,6 +36,9 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("TRANSFER_SHORTAGE_LANDED", "Chuyển kho thiếu khi nhận (chi phí mua)"),
     ("STOCK_DAMAGE_DESTROY", "Huỷ hàng lỗi (giá mua)"),
     ("STOCK_DAMAGE_DESTROY_LANDED", "Huỷ hàng lỗi (chi phí mua)"),
+    ("STOCK_COUNT_SURPLUS", "Kiểm kê thừa"),
+    ("STOCK_COUNT_SHORTAGE", "Kiểm kê thiếu (giá mua)"),
+    ("STOCK_COUNT_SHORTAGE_LANDED", "Kiểm kê thiếu (chi phí mua)"),
     ("SALE_GOODS_OUT", "Xuất kho đơn bán — hàng gửi đi bán (giá mua)"),
     ("SALE_GOODS_OUT_LANDED", "Xuất kho đơn bán — hàng gửi đi bán (chi phí mua)"),
     ("SALE_REVENUE", "Đơn đã giao — doanh thu hàng hoá"),
@@ -386,6 +389,11 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
         ("ISSUE", Some("TRANSFER")) => {
             let postings = vec![Posting::new("TRANSFER_SHORTAGE", purchase), Posting::new("TRANSFER_SHORTAGE_LANDED", landed)];
             ("TRANSFER_SHORTAGE", postings, "Hàng thiếu khi nhận chuyển kho")
+        }
+        ("RECEIPT", Some("COUNT")) => ("STOCK_COUNT_SURPLUS", vec![Posting::new("STOCK_COUNT_SURPLUS", purchase + landed)], "Kiểm kê thừa"),
+        ("ISSUE", Some("COUNT")) => {
+            let postings = vec![Posting::new("STOCK_COUNT_SHORTAGE", purchase), Posting::new("STOCK_COUNT_SHORTAGE_LANDED", landed)];
+            ("STOCK_COUNT_SHORTAGE", postings, "Kiểm kê thiếu")
         }
         ("DAMAGE", Some("DAMAGE")) => {
             let postings = vec![Posting::new("STOCK_DAMAGE_DESTROY", purchase), Posting::new("STOCK_DAMAGE_DESTROY_LANDED", landed)];

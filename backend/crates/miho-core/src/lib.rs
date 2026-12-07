@@ -3,6 +3,7 @@
 
 pub mod audit;
 pub mod config;
+pub mod count;
 pub mod damage;
 pub mod debt;
 pub mod error;

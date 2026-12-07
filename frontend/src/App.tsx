@@ -21,6 +21,7 @@ import StockDocumentsPage from '@/pages/inventory/StockDocumentsPage';
 import StockPage from '@/pages/inventory/StockPage';
 import TransfersPage from '@/pages/inventory/TransfersPage';
 import DamagesPage from '@/pages/inventory/DamagesPage';
+import CountsPage from '@/pages/inventory/CountsPage';
 import WarehousesPage from '@/pages/inventory/WarehousesPage';
 import ActivityPage from '@/pages/monitor/ActivityPage';
 import PartnersPage from '@/pages/partners/PartnersPage';
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="/inventory/issues" element={<StockDocumentsPage key="issue" kind="issue" />} />
         <Route path="/inventory/transfers" element={<TransfersPage />} />
         <Route path="/inventory/damages" element={<DamagesPage />} />
+        <Route path="/inventory/counts" element={<CountsPage />} />
         <Route path="/products/list" element={<ProductsPage />} />
         <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
         <Route path="/sales/orders" element={<SalesOrdersPage />} />
