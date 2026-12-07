@@ -8,6 +8,7 @@ import Login from '@/pages/Login';
 import Placeholder from '@/pages/Placeholder';
 import AccountsPage from '@/pages/accounting/AccountsPage';
 import JournalPage from '@/pages/accounting/JournalPage';
+import LedgerPage from '@/pages/accounting/LedgerPage';
 import MappingsPage from '@/pages/accounting/MappingsPage';
 import CatalogPage from '@/pages/admin/CatalogPage';
 import CashAccountsPage from '@/pages/cash/CashAccountsPage';
@@ -87,6 +88,7 @@ export default function App() {
         <Route path="/accounting/journal" element={<JournalPage />} />
         <Route path="/accounting/accounts" element={<AccountsPage />} />
         <Route path="/accounting/mappings" element={<MappingsPage />} />
+        <Route path="/reports/ledger" element={<LedgerPage />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
         {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
           <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />

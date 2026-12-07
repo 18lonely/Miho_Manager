@@ -664,12 +664,70 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     Ok((deleted, created as u64))
 }
 
+/// Số liệu một TK trên Bảng cân đối phát sinh: số dư đầu kỳ (Nợ − Có), phát sinh Nợ, phát sinh Có.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TbAmounts {
+    pub opening: Decimal,
+    pub debit: Decimal,
+    pub credit: Decimal,
+}
+
+impl TbAmounts {
+    /// Số dư cuối kỳ (Nợ − Có).
+    pub fn closing(&self) -> Decimal {
+        self.opening + self.debit - self.credit
+    }
+}
+
+/// Tách số dư ròng (Nợ − Có) thành (dư Nợ, dư Có).
+pub fn split_balance(net: Decimal) -> (Decimal, Decimal) {
+    if net >= Decimal::ZERO {
+        (net, Decimal::ZERO)
+    } else {
+        (Decimal::ZERO, -net)
+    }
+}
+
+/// Cộng số liệu của từng TK (bút toán chỉ ghi vào TK chi tiết) lên chính nó và mọi TK cha theo `parents`
+/// (id TK → id TK cha).
+pub fn roll_up(parents: &BTreeMap<u64, Option<u64>>, own: &BTreeMap<u64, TbAmounts>) -> BTreeMap<u64, TbAmounts> {
+    let mut out: BTreeMap<u64, TbAmounts> = BTreeMap::new();
+    for (&id, a) in own {
+        let mut cur = Some(id);
+        while let Some(acc) = cur {
+            let t = out.entry(acc).or_default();
+            t.opening += a.opening;
+            t.debit += a.debit;
+            t.credit += a.credit;
+            cur = parents.get(&acc).copied().flatten();
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn dec(v: i64) -> Decimal {
         Decimal::from(v)
+    }
+
+    #[test]
+    fn roll_up_cong_len_tk_cha() {
+        // 156 ← 1561, 1562; 131 không có TK con.
+        let parents = BTreeMap::from([(1, None), (2, Some(1)), (3, Some(1)), (4, None)]);
+        let own = BTreeMap::from([
+            (2, TbAmounts { opening: dec(100), debit: dec(50), credit: dec(30) }),
+            (3, TbAmounts { opening: dec(10), debit: dec(0), credit: dec(5) }),
+            (4, TbAmounts { opening: dec(-20), debit: dec(0), credit: dec(15) }),
+        ]);
+        let r = roll_up(&parents, &own);
+        assert_eq!(r[&1], TbAmounts { opening: dec(110), debit: dec(50), credit: dec(35) });
+        assert_eq!(r[&1].closing(), dec(125));
+        assert_eq!(r[&2].closing(), dec(120));
+        assert_eq!(split_balance(r[&4].closing()), (dec(0), dec(35)));
+        assert_eq!(split_balance(r[&1].closing()), (dec(125), dec(0)));
     }
 
     fn m(id: u64, event: &str, cond: &[(&str, &str)], dr: u64, cr: u64, priority: i32) -> Mapping {

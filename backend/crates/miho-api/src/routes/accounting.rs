@@ -12,7 +12,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use miho_core::journal::{rebuild_open_periods, CONDITION_KEYS, EVENTS};
+use miho_core::journal::{rebuild_open_periods, roll_up, split_balance, TbAmounts, CONDITION_KEYS, EVENTS};
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub fn router() -> Router<AppState> {
         .route("/mappings/{id}", put(update_mapping).delete(remove_mapping))
         .route("/journal", get(journal))
         .route("/journal/rebuild", post(rebuild))
+        .route("/trial-balance", get(trial_balance))
+        .route("/ledger", get(ledger))
 }
 
 fn invalid(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String>) {
@@ -466,6 +468,14 @@ struct LineRow {
     partner_name: Option<String>,
 }
 
+/// Đường dẫn màn hình chứng từ gốc của bút toán `e` (cần `LEFT JOIN stock_documents sd`).
+const LINK_SQL: &str = "CASE e.source_type
+                  WHEN 'STOCK_DOC' THEN IF(sd.doc_type IN ('RECEIPT', 'RETURN_IN', 'TRANSFER_IN'), '/inventory/receipts', '/inventory/issues')
+                  WHEN 'SALES_ORDER' THEN '/sales/orders'
+                  WHEN 'CASH_VOUCHER' THEN '/cash/vouchers'
+                  WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
+                                             FROM return_orders ro WHERE ro.id = e.source_id) END AS link";
+
 fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
     qb.push(" WHERE 1 = 1");
     if let Some(from) = q.from {
@@ -503,19 +513,14 @@ async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<
     push_journal_filter(&mut qb, &q);
     let (total_debit, total_credit): (Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
 
-    let mut qb = QueryBuilder::<MySql>::new(
+    let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT e.id, e.code, e.entry_date, e.source_type, e.source_id, e.source_code, e.event_code, e.description,
                 e.is_manual = 1 AS is_manual, e.status, r.code AS reversal_of_code,
-                CASE e.source_type
-                  WHEN 'STOCK_DOC' THEN IF(sd.doc_type IN ('RECEIPT', 'RETURN_IN', 'TRANSFER_IN'), '/inventory/receipts', '/inventory/issues')
-                  WHEN 'SALES_ORDER' THEN '/sales/orders'
-                  WHEN 'CASH_VOUCHER' THEN '/cash/vouchers'
-                  WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
-                                             FROM return_orders ro WHERE ro.id = e.source_id) END AS link
+                {LINK_SQL}
            FROM journal_entries e
            LEFT JOIN journal_entries r ON r.id = e.reversal_of_id
-           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id",
-    );
+           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id"
+    ));
     push_journal_filter(&mut qb, &q);
     qb.push(" ORDER BY e.entry_date, e.id LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
     let mut entries: Vec<EntryRow> = qb.build_query_as().fetch_all(&state.db).await?;
@@ -554,4 +559,169 @@ async fn rebuild(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
     log_change(&mut *tx, &user.actor, "REBUILD", "accounting", "journal", 0, None, None, Some(result.clone())).await?;
     tx.commit().await?;
     Ok(Json(result))
+}
+
+// ---------------------------------------------------------------- sổ cái, bảng cân đối phát sinh
+// Số dư đầu kỳ tính từ bút toán trước ngày bắt đầu (chưa có số dư đầu kỳ TK). Bỏ qua bút toán nháp.
+
+#[derive(Deserialize)]
+struct RangeQuery {
+    from: NaiveDate,
+    to: NaiveDate,
+}
+
+fn check_range(from: NaiveDate, to: NaiveDate) -> ApiResult<()> {
+    if from > to {
+        return Err(AppError::field("from", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc").into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct TbRow {
+    id: u64,
+    code: String,
+    name: String,
+    level: i8,
+    is_postable: bool,
+    opening_debit: Decimal,
+    opening_credit: Decimal,
+    debit: Decimal,
+    credit: Decimal,
+    closing_debit: Decimal,
+    closing_credit: Decimal,
+}
+
+/// Bảng cân đối phát sinh: mọi TK có số dư hoặc phát sinh, TK cha cộng dồn TK con; dòng tổng cộng TK cấp 1.
+async fn trial_balance(State(state): State<AppState>, user: AuthUser, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
+    user.require("report.ledger.view")?;
+    check_range(q.from, q.to)?;
+    let accounts: Vec<(u64, String, String, i8, Option<u64>, bool)> =
+        sqlx::query_as("SELECT id, code, name, level, parent_id, is_postable = 1 FROM gl_accounts ORDER BY code")
+            .fetch_all(&state.db)
+            .await?;
+    let sums: Vec<(u64, Decimal, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT l.gl_account_id,
+                COALESCE(SUM(CASE WHEN e.entry_date < ? THEN l.debit - l.credit ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? THEN l.debit ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? THEN l.credit ELSE 0 END), 0)
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+          WHERE e.status <> 'DRAFT' AND e.entry_date <= ?
+          GROUP BY l.gl_account_id",
+    )
+    .bind(q.from)
+    .bind(q.from)
+    .bind(q.from)
+    .bind(q.to)
+    .fetch_all(&state.db)
+    .await?;
+    let parents: BTreeMap<u64, Option<u64>> = accounts.iter().map(|a| (a.0, a.4)).collect();
+    let own: BTreeMap<u64, TbAmounts> =
+        sums.into_iter().map(|(id, opening, debit, credit)| (id, TbAmounts { opening, debit, credit })).collect();
+    let totals = roll_up(&parents, &own);
+
+    let mut rows = Vec::new();
+    let mut sum = [Decimal::ZERO; 6];
+    for (id, code, name, level, parent_id, is_postable) in accounts {
+        let Some(t) = totals.get(&id) else { continue };
+        if t.opening.is_zero() && t.debit.is_zero() && t.credit.is_zero() {
+            continue;
+        }
+        let (opening_debit, opening_credit) = split_balance(t.opening);
+        let (closing_debit, closing_credit) = split_balance(t.closing());
+        let row = TbRow { id, code, name, level, is_postable, opening_debit, opening_credit, debit: t.debit, credit: t.credit, closing_debit, closing_credit };
+        if parent_id.is_none() {
+            for (s, v) in sum.iter_mut().zip([opening_debit, opening_credit, t.debit, t.credit, closing_debit, closing_credit]) {
+                *s += v;
+            }
+        }
+        rows.push(row);
+    }
+    Ok(Json(json!({
+        "items": rows,
+        "total": {
+            "opening_debit": sum[0], "opening_credit": sum[1], "debit": sum[2], "credit": sum[3],
+            "closing_debit": sum[4], "closing_credit": sum[5],
+        },
+    })))
+}
+
+#[derive(Deserialize)]
+struct LedgerQuery {
+    account_id: u64,
+    from: NaiveDate,
+    to: NaiveDate,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct LedgerLine {
+    entry_id: u64,
+    entry_date: NaiveDate,
+    entry_code: String,
+    source_id: Option<u64>,
+    source_code: Option<String>,
+    link: Option<String>,
+    description: String,
+    account_code: String,
+    /// TK đối ứng: các TK bên kia của bút toán (ngoài TK đang xem).
+    contra: Option<String>,
+    debit: Decimal,
+    credit: Decimal,
+    partner_name: Option<String>,
+    /// Số dư luỹ kế sau dòng (Nợ − Có).
+    #[sqlx(skip)]
+    balance: Decimal,
+}
+
+/// Sổ cái một TK (gồm TK con): số dư đầu kỳ, từng dòng phát sinh kèm TK đối ứng và số dư luỹ kế, số dư cuối kỳ.
+async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<LedgerQuery>) -> ApiResult<Json<Value>> {
+    user.require("report.ledger.view")?;
+    check_range(q.from, q.to)?;
+    let (code, name): (String, String) = sqlx::query_as("SELECT code, name FROM gl_accounts WHERE id = ?")
+        .bind(q.account_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy tài khoản".into()))?;
+    let prefix = format!("{code}%");
+    let (opening,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(l.debit - l.credit), 0)
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
+          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date < ?",
+    )
+    .bind(&prefix)
+    .bind(q.from)
+    .fetch_one(&state.db)
+    .await?;
+    let mut lines: Vec<LedgerLine> = sqlx::query_as(&format!(
+        "SELECT e.id AS entry_id, e.entry_date, e.code AS entry_code, e.source_id, e.source_code, {LINK_SQL},
+                e.description, a.code AS account_code,
+                (SELECT GROUP_CONCAT(DISTINCT oa.code ORDER BY oa.code SEPARATOR ', ')
+                   FROM journal_lines ol JOIN gl_accounts oa ON oa.id = ol.gl_account_id
+                  WHERE ol.entry_id = l.entry_id AND (ol.debit > 0) <> (l.debit > 0) AND oa.code NOT LIKE ?) AS contra,
+                l.debit, l.credit, p.name AS partner_name
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN gl_accounts a ON a.id = l.gl_account_id
+           LEFT JOIN partners p ON p.id = l.partner_id
+           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id
+          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ? AND ?
+          ORDER BY e.entry_date, e.id, l.id"
+    ))
+    .bind(&prefix)
+    .bind(&prefix)
+    .bind(q.from)
+    .bind(q.to)
+    .fetch_all(&state.db)
+    .await?;
+    let (mut balance, mut debit, mut credit) = (opening, Decimal::ZERO, Decimal::ZERO);
+    for l in &mut lines {
+        balance += l.debit - l.credit;
+        debit += l.debit;
+        credit += l.credit;
+        l.balance = balance;
+    }
+    Ok(Json(json!({
+        "account": { "id": q.account_id, "code": code, "name": name },
+        "opening": opening, "debit": debit, "credit": credit, "closing": balance, "items": lines,
+    })))
 }
