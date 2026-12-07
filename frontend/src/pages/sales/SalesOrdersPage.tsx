@@ -9,9 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import {
-  FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber,
-} from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 
@@ -380,6 +378,7 @@ export default function SalesOrdersPage() {
   };
 
   const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
 
   /** Giá theo bảng giá của khách cho SKU × ĐVT trên dòng. */
   const loadPrice = async (row: number) => {

@@ -1,11 +1,12 @@
 //! Lõi nghiệp vụ Miho: cấu hình, lỗi, bảo mật, phân quyền, đánh số chứng từ,
-//! chuẩn hoá văn bản, giá vốn (`inventory`) và engine ghi sổ kho (`stock`). Engine hạch toán sẽ nằm ở đây.
+//! chuẩn hoá văn bản, giá vốn (`inventory`), engine ghi sổ kho (`stock`) và engine hạch toán (`journal`).
 
 pub mod audit;
 pub mod config;
 pub mod debt;
 pub mod error;
 pub mod inventory;
+pub mod journal;
 pub mod permissions;
 pub mod pricing;
 pub mod product;

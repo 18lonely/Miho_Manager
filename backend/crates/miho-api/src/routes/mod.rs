@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::state::AppState;
 
+pub mod accounting;
 pub mod activity;
 pub mod auth;
 pub mod cash_accounts;
@@ -43,6 +44,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/cash-accounts", cash_accounts::router())
         .nest("/cash-vouchers", cash_vouchers::router())
         .nest("/debts", debts::router())
+        .nest("/accounting", accounting::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

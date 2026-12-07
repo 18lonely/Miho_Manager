@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use miho_core::debt::{add_entry, allocate_oldest_first, settle, unsettle_all, NewEntry};
+use miho_core::journal;
 use miho_core::sequence::next_number;
 use miho_core::stock::{open_period, vn_date};
 use miho_core::text::amount_in_words;
@@ -680,6 +681,7 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
         .bind(id)
         .execute(&mut **tx)
         .await?;
+    journal::post_cash_voucher(tx, id, Some(user.id)).await?;
     log_change(&mut **tx, &user.actor, "POST", "cash", "cash_voucher", id, Some(&v.code), None, None).await?;
     for o in orders {
         refresh_payment(tx, user, o).await?;
@@ -755,11 +757,14 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .await?;
         settle(&mut tx, entry, rev, v.amount, today).await?;
     }
-    sqlx::query("UPDATE cash_vouchers SET status = 'CANCELLED', cancel_reason = ?, version = version + 1 WHERE id = ?")
-        .bind(&reason)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE cash_vouchers SET status = 'CANCELLED', cancel_reason = ?, cancelled_at = NOW(3), version = version + 1 WHERE id = ?",
+    )
+    .bind(&reason)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    journal::cancel_cash_voucher(&mut tx, id, today, Some(user.id)).await?;
     log_change(&mut *tx, &user.actor, "CANCEL", "cash", "cash_voucher", id, Some(&v.code), None, Some(json!({ "reason": reason }))).await?;
     let orders: Vec<(u64,)> =
         sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'SALES_ORDER'")

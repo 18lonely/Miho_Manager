@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use miho_core::debt::{add_entry, payment_status, settle, NewEntry};
 use miho_core::inventory::Direction;
+use miho_core::journal;
 use miho_core::pricing::{calculate, round_dong, CalcError, LineCalc, LineInput, Totals};
 use miho_core::sales::{approval_reasons, discount_amount, discount_percent, ApprovalConfig, ApprovalFacts};
 use miho_core::sequence::next_number;
@@ -1384,6 +1385,7 @@ async fn deliver(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     }
     sqlx::query("UPDATE sales_orders SET due_date = ? WHERE id = ?").bind(due).bind(id).execute(&mut *tx).await?;
     set_status(&mut tx, &user, id, &o, "DELIVERED", ", delivered_at = NOW(3)", "DELIVER", None).await?;
+    journal::post_sales_delivery(&mut tx, id, Some(user.id)).await?;
     refresh_payment(&mut tx, &user, id).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))

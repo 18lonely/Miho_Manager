@@ -9,6 +9,7 @@
 //! - Huỷ chứng từ đã ghi sổ bằng chứng từ đảo (sửa = đảo + ghi mới), không sửa dữ liệu cũ.
 //! - Chưa hỗ trợ ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (cần job tính lại giá vốn).
 //! - Giữ hàng (`reserve` / `release`): tăng / giảm `stock_balances.qty_reserved` theo lô (FEFO), ghi `stock_reservations`.
+//! - Ghi sổ / huỷ chứng từ sinh bút toán qua `journal::post_stock_document` trong cùng giao dịch.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -17,6 +18,7 @@ use rust_decimal::Decimal;
 use sqlx::types::Json;
 use sqlx::{MySql, MySqlExecutor, QueryBuilder, Transaction};
 
+use crate::journal;
 use crate::inventory::{fifo_allocate, money, split_value, unit_cost, AvgState, CostMethod, Direction};
 use crate::sequence::{next_number_at, vn_offset};
 use crate::{AppError, AppResult};
@@ -657,7 +659,7 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
     .bind(doc_id)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    journal::post_stock_document(tx, doc_id, user_id).await
 }
 
 /// Huỷ chứng từ đã ghi sổ bằng chứng từ đảo (ngày hiện tại, cùng giá vốn đã chốt).
@@ -829,5 +831,6 @@ pub async fn reverse_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
         .bind(doc_id)
         .execute(&mut **tx)
         .await?;
+    journal::post_stock_document(tx, new_id, user_id).await?;
     Ok((new_id, code))
 }

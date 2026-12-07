@@ -1,0 +1,555 @@
+//! Kế toán (§5.12): hệ thống tài khoản, ánh xạ tài khoản (định khoản tự động), sổ nhật ký chung, dựng lại sổ.
+//! Bút toán do engine `miho_core::journal` sinh khi ghi sổ chứng từ; ở đây chỉ đọc và dựng lại.
+//!
+//! - Chỉ TK không có TK con mới hạch toán được (`is_postable`): thêm TK con thì TK cha thôi hạch toán, nên TK cha
+//!   đang được dùng (bút toán, ánh xạ, quỹ, phiếu, danh mục chi phí) thì không thêm TK con được.
+//! - Mỗi sự kiện engine đang dùng phải còn ít nhất một quy tắc ánh xạ đang dùng không điều kiện (quy tắc mặc định).
+//! - Sửa ánh xạ không tự sửa bút toán cũ: bấm "Dựng lại sổ" để sinh lại bút toán của các kỳ đang mở.
+
+use std::collections::BTreeMap;
+
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use chrono::NaiveDate;
+use miho_core::journal::{rebuild_open_periods, CONDITION_KEYS, EVENTS};
+use miho_core::AppError;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use sqlx::types::Json as SqlJson;
+use sqlx::{MySql, QueryBuilder, Transaction};
+
+use crate::auth::AuthUser;
+use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::error::ApiResult;
+use crate::state::AppState;
+
+type Tx<'a> = Transaction<'a, MySql>;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounts/{id}", put(update_account).delete(remove_account))
+        .route("/mappings", get(list_mappings).post(create_mapping))
+        .route("/mappings/{id}", put(update_mapping).delete(remove_mapping))
+        .route("/journal", get(journal))
+        .route("/journal/rebuild", post(rebuild))
+}
+
+fn invalid(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String>) {
+    e.entry(field.into()).or_default().push(msg.into());
+}
+
+// ---------------------------------------------------------------- hệ thống tài khoản
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Account {
+    id: u64,
+    code: String,
+    name: String,
+    parent_id: Option<u64>,
+    level: i8,
+    nature: String,
+    is_postable: bool,
+    track_partner: bool,
+    is_system: bool,
+    is_active: bool,
+}
+
+const ACCOUNT_SQL: &str = "SELECT id, code, name, parent_id, level, nature, is_postable = 1 AS is_postable,
+        track_partner = 1 AS track_partner, is_system = 1 AS is_system, is_active = 1 AS is_active FROM gl_accounts";
+
+async fn list_accounts(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    user.require("accounting.account.view")?;
+    let rows: Vec<Account> = sqlx::query_as(&format!("{ACCOUNT_SQL} ORDER BY code")).fetch_all(&state.db).await?;
+    Ok(Json(json!({ "items": rows })))
+}
+
+async fn load_account(tx: &mut Tx<'_>, id: u64) -> ApiResult<Account> {
+    sqlx::query_as(&format!("{ACCOUNT_SQL} WHERE id = ? FOR UPDATE"))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy tài khoản".into()).into())
+}
+
+/// TK đã được dùng ở bút toán, ánh xạ, quỹ, phiếu thu chi, danh mục chi phí hoặc số dư đầu kỳ.
+async fn account_used(tx: &mut Tx<'_>, id: u64) -> ApiResult<bool> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM journal_lines WHERE gl_account_id = ?)
+                   OR EXISTS(SELECT 1 FROM account_mappings WHERE debit_account_id = ? OR credit_account_id = ?)
+                   OR EXISTS(SELECT 1 FROM cash_accounts WHERE gl_account_id = ?)
+                   OR EXISTS(SELECT 1 FROM cash_vouchers WHERE debit_account_id = ? OR credit_account_id = ?)
+                   OR EXISTS(SELECT 1 FROM expense_categories WHERE gl_account_id = ?)
+                   OR EXISTS(SELECT 1 FROM opening_balances WHERE gl_account_id = ?)";
+    let mut q = sqlx::query_as::<_, (bool,)>(sql);
+    for _ in 0..8 {
+        q = q.bind(id);
+    }
+    Ok(q.fetch_one(&mut **tx).await?.0)
+}
+
+#[derive(Deserialize, Serialize)]
+struct AccountReq {
+    #[serde(default)]
+    code: String,
+    name: String,
+    parent_id: Option<u64>,
+    nature: String,
+    #[serde(default)]
+    track_partner: bool,
+    #[serde(default = "yes")]
+    is_active: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn check_account(req: &mut AccountReq, e: &mut BTreeMap<String, Vec<String>>) {
+    req.name = req.name.trim().to_string();
+    if req.name.is_empty() || req.name.chars().count() > 255 {
+        invalid(e, "name", "Nhập tên tài khoản (tối đa 255 ký tự)");
+    }
+    if !matches!(req.nature.as_str(), "DEBIT" | "CREDIT" | "BOTH") {
+        invalid(e, "nature", "Tính chất phải là Dư Nợ, Dư Có hoặc Lưỡng tính");
+    }
+}
+
+async fn create_account(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<AccountReq>) -> ApiResult<Json<Account>> {
+    user.require("accounting.account.create")?;
+    let mut e = BTreeMap::new();
+    req.code = req.code.trim().to_string();
+    check_account(&mut req, &mut e);
+    if req.code.len() < 3 || req.code.len() > 20 || !req.code.chars().all(|c| c.is_ascii_digit()) {
+        invalid(&mut e, "code", "Số hiệu TK gồm 3–20 chữ số");
+    }
+    let mut tx = state.db.begin().await?;
+    let parent = match req.parent_id {
+        Some(p) => Some(load_account(&mut tx, p).await?),
+        None => None,
+    };
+    let level = match &parent {
+        Some(p) => {
+            if !req.code.starts_with(&p.code) || req.code.len() <= p.code.len() {
+                invalid(&mut e, "code", format!("Số hiệu TK con phải bắt đầu bằng {} và dài hơn", p.code));
+            }
+            p.level + 1
+        }
+        None => {
+            if req.code.len() != 3 {
+                invalid(&mut e, "code", "TK cấp 1 có 3 chữ số; TK chi tiết hãy chọn TK cha");
+            }
+            1
+        }
+    };
+    if !e.is_empty() {
+        return Err(AppError::Validation(e).into());
+    }
+    if let Some(p) = &parent {
+        if p.is_postable {
+            if account_used(&mut tx, p.id).await? {
+                return Err(AppError::business(
+                    "ACCOUNT_IN_USE",
+                    format!("TK {} đang được dùng để hạch toán, không thêm TK con được", p.code),
+                )
+                .into());
+            }
+            sqlx::query("UPDATE gl_accounts SET is_postable = 0 WHERE id = ?").bind(p.id).execute(&mut *tx).await?;
+        }
+    }
+    let id = sqlx::query(
+        "INSERT INTO gl_accounts (code, name, parent_id, level, nature, is_postable, track_partner, is_system, is_active)
+         VALUES (?, ?, ?, ?, ?, 1, ?, 0, ?)",
+    )
+    .bind(&req.code)
+    .bind(&req.name)
+    .bind(req.parent_id)
+    .bind(level)
+    .bind(&req.nature)
+    .bind(req.track_partner)
+    .bind(req.is_active)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "gl_account", id, Some(&req.code), None, Some(json!(req))).await?;
+    let row = load_account(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+/// Sửa tên, tính chất, theo dõi đối tượng, trạng thái (số hiệu và TK cha không đổi).
+async fn update_account(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<AccountReq>,
+) -> ApiResult<Json<Account>> {
+    user.require("accounting.account.update")?;
+    let mut e = BTreeMap::new();
+    check_account(&mut req, &mut e);
+    if !e.is_empty() {
+        return Err(AppError::Validation(e).into());
+    }
+    let mut tx = state.db.begin().await?;
+    let before = load_account(&mut tx, id).await?;
+    if before.is_active && !req.is_active {
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM account_mappings WHERE is_active = 1 AND (debit_account_id = ? OR credit_account_id = ?)",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if n > 0 {
+            return Err(AppError::business("ACCOUNT_IN_USE", format!("TK {} đang dùng trong ánh xạ tài khoản", before.code)).into());
+        }
+    }
+    sqlx::query("UPDATE gl_accounts SET name = ?, nature = ?, track_partner = ?, is_active = ? WHERE id = ?")
+        .bind(&req.name)
+        .bind(&req.nature)
+        .bind(req.track_partner)
+        .bind(req.is_active)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    log_change(&mut *tx, &user.actor, "UPDATE", "accounting", "gl_account", id, Some(&before.code), Some(json!(before)), Some(json!(req)))
+        .await?;
+    let row = load_account(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+/// Xoá TK chi tiết tự thêm, chưa dùng, không có TK con; TK cha hết TK con thì hạch toán lại được.
+async fn remove_account(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
+    user.require("accounting.account.delete")?;
+    let mut tx = state.db.begin().await?;
+    let a = load_account(&mut tx, id).await?;
+    if a.is_system {
+        return Err(AppError::business("ACCOUNT_SYSTEM", "TK mẫu của hệ thống không xoá được, chỉ ngừng sử dụng").into());
+    }
+    let (children,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM gl_accounts WHERE parent_id = ?").bind(id).fetch_one(&mut *tx).await?;
+    if children > 0 || account_used(&mut tx, id).await? {
+        return Err(AppError::business("ACCOUNT_IN_USE", format!("TK {} có TK con hoặc đã được dùng, chỉ ngừng sử dụng", a.code)).into());
+    }
+    sqlx::query("DELETE FROM gl_accounts WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    if let Some(p) = a.parent_id {
+        sqlx::query(
+            "UPDATE gl_accounts SET is_postable = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM (SELECT parent_id FROM gl_accounts) c WHERE c.parent_id = ?)",
+        )
+        .bind(p)
+        .bind(p)
+        .execute(&mut *tx)
+        .await?;
+    }
+    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "gl_account", id, Some(&a.code), Some(json!(a)), None).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- ánh xạ tài khoản
+
+#[derive(Serialize, sqlx::FromRow)]
+struct MappingRow {
+    id: u64,
+    event_code: String,
+    description: Option<String>,
+    conditions: Option<SqlJson<Value>>,
+    debit_account_id: u64,
+    debit_code: String,
+    debit_name: String,
+    credit_account_id: u64,
+    credit_code: String,
+    credit_name: String,
+    priority: i32,
+    is_active: bool,
+}
+
+const MAPPING_SQL: &str = "SELECT m.id, m.event_code, m.description, m.conditions, m.debit_account_id, d.code AS debit_code,
+        d.name AS debit_name, m.credit_account_id, c.code AS credit_code, c.name AS credit_name, m.priority, m.is_active = 1 AS is_active
+   FROM account_mappings m JOIN gl_accounts d ON d.id = m.debit_account_id JOIN gl_accounts c ON c.id = m.credit_account_id";
+
+async fn list_mappings(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    user.require("accounting.mapping.view")?;
+    let rows: Vec<MappingRow> =
+        sqlx::query_as(&format!("{MAPPING_SQL} ORDER BY m.event_code, m.priority DESC, m.id")).fetch_all(&state.db).await?;
+    let events: Vec<Value> = EVENTS.iter().map(|(code, label)| json!({ "code": code, "label": label })).collect();
+    Ok(Json(json!({ "events": events, "condition_keys": CONDITION_KEYS, "items": rows })))
+}
+
+#[derive(Deserialize, Serialize)]
+struct MappingReq {
+    #[serde(default)]
+    event_code: String,
+    description: Option<String>,
+    #[serde(default)]
+    conditions: Map<String, Value>,
+    debit_account_id: u64,
+    credit_account_id: u64,
+    #[serde(default)]
+    priority: i32,
+    #[serde(default = "yes")]
+    is_active: bool,
+}
+
+/// Kiểm tra quy tắc; trả về điều kiện đã chuẩn hoá (bỏ giá trị rỗng, rỗng hết thì NULL).
+async fn check_mapping(tx: &mut Tx<'_>, req: &MappingReq) -> ApiResult<Option<Value>> {
+    let mut e = BTreeMap::new();
+    let mut cond = Map::new();
+    for (k, v) in &req.conditions {
+        if v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()) {
+            continue;
+        }
+        if !CONDITION_KEYS.contains(&k.as_str()) {
+            invalid(&mut e, "conditions", format!("Điều kiện {k} không được hỗ trợ"));
+        }
+        cond.insert(k.clone(), v.clone());
+    }
+    for (field, id) in [("debit_account_id", req.debit_account_id), ("credit_account_id", req.credit_account_id)] {
+        let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM gl_accounts WHERE id = ? AND is_postable = 1 AND is_active = 1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+        if ok.is_none() {
+            invalid(&mut e, field, "Chọn TK chi tiết đang sử dụng");
+        }
+    }
+    if req.debit_account_id == req.credit_account_id {
+        invalid(&mut e, "credit_account_id", "TK Có phải khác TK Nợ");
+    }
+    if !e.is_empty() {
+        return Err(AppError::Validation(e).into());
+    }
+    Ok((!cond.is_empty()).then_some(Value::Object(cond)))
+}
+
+/// Sự kiện engine đang dùng phải còn quy tắc mặc định (không điều kiện) đang dùng.
+async fn require_default(tx: &mut Tx<'_>, event: &str) -> ApiResult<()> {
+    if !EVENTS.iter().any(|(c, _)| *c == event) {
+        return Ok(());
+    }
+    let (n,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM account_mappings
+          WHERE event_code = ? AND is_active = 1 AND (conditions IS NULL OR JSON_LENGTH(conditions) = 0)",
+    )
+    .bind(event)
+    .fetch_one(&mut **tx)
+    .await?;
+    if n == 0 {
+        return Err(AppError::business(
+            "MAPPING_DEFAULT_REQUIRED",
+            format!("Nghiệp vụ {event} cần ít nhất một quy tắc mặc định (không điều kiện) đang dùng"),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn load_mapping(tx: &mut Tx<'_>, id: u64) -> ApiResult<MappingRow> {
+    sqlx::query_as(&format!("{MAPPING_SQL} WHERE m.id = ?"))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy quy tắc ánh xạ".into()).into())
+}
+
+async fn create_mapping(State(state): State<AppState>, user: AuthUser, Json(req): Json<MappingReq>) -> ApiResult<Json<MappingRow>> {
+    user.require("accounting.mapping.update")?;
+    if !EVENTS.iter().any(|(c, _)| *c == req.event_code) {
+        return Err(AppError::field("event_code", "Chọn nghiệp vụ").into());
+    }
+    let mut tx = state.db.begin().await?;
+    let cond = check_mapping(&mut tx, &req).await?;
+    let id = sqlx::query(
+        "INSERT INTO account_mappings (event_code, description, conditions, debit_account_id, credit_account_id, priority, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&req.event_code)
+    .bind(non_empty(req.description.as_deref()))
+    .bind(cond.map(SqlJson))
+    .bind(req.debit_account_id)
+    .bind(req.credit_account_id)
+    .bind(req.priority)
+    .bind(req.is_active)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "account_mapping", id, Some(&req.event_code), None, Some(json!(req))).await?;
+    let row = load_mapping(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+/// Sửa quy tắc (không đổi nghiệp vụ).
+async fn update_mapping(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<MappingReq>,
+) -> ApiResult<Json<MappingRow>> {
+    user.require("accounting.mapping.update")?;
+    let mut tx = state.db.begin().await?;
+    let before = load_mapping(&mut tx, id).await?;
+    let cond = check_mapping(&mut tx, &req).await?;
+    sqlx::query(
+        "UPDATE account_mappings SET description = ?, conditions = ?, debit_account_id = ?, credit_account_id = ?, priority = ?,
+                is_active = ? WHERE id = ?",
+    )
+    .bind(non_empty(req.description.as_deref()))
+    .bind(cond.map(SqlJson))
+    .bind(req.debit_account_id)
+    .bind(req.credit_account_id)
+    .bind(req.priority)
+    .bind(req.is_active)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    require_default(&mut tx, &before.event_code).await?;
+    log_change(&mut *tx, &user.actor, "UPDATE", "accounting", "account_mapping", id, Some(&before.event_code), Some(json!(before)),
+        Some(json!(req))).await?;
+    let row = load_mapping(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(row))
+}
+
+async fn remove_mapping(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
+    user.require("accounting.mapping.update")?;
+    let mut tx = state.db.begin().await?;
+    let before = load_mapping(&mut tx, id).await?;
+    sqlx::query("DELETE FROM account_mappings WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    require_default(&mut tx, &before.event_code).await?;
+    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "account_mapping", id, Some(&before.event_code), Some(json!(before)), None)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- sổ nhật ký chung
+
+#[derive(Deserialize)]
+struct JournalQuery {
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    account_id: Option<u64>,
+    q: Option<String>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct EntryRow {
+    id: u64,
+    code: String,
+    entry_date: NaiveDate,
+    source_type: Option<String>,
+    source_id: Option<u64>,
+    source_code: Option<String>,
+    event_code: Option<String>,
+    description: String,
+    is_manual: bool,
+    status: String,
+    reversal_of_code: Option<String>,
+    /// Đường dẫn màn hình chứng từ gốc trên giao diện.
+    link: Option<String>,
+    #[sqlx(skip)]
+    lines: Vec<LineRow>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct LineRow {
+    #[serde(skip)]
+    entry_id: u64,
+    account_code: String,
+    account_name: String,
+    debit: Decimal,
+    credit: Decimal,
+    partner_name: Option<String>,
+}
+
+fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
+    qb.push(" WHERE 1 = 1");
+    if let Some(from) = q.from {
+        qb.push(" AND e.entry_date >= ").push_bind(from);
+    }
+    if let Some(to) = q.to {
+        qb.push(" AND e.entry_date <= ").push_bind(to);
+    }
+    if let Some(a) = q.account_id {
+        // TK đã chọn hoặc TK con của nó.
+        qb.push(" AND EXISTS (SELECT 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
+                               JOIN gl_accounts sel ON sel.id = ")
+            .push_bind(a)
+            .push(" WHERE fl.entry_id = e.id AND fa.code LIKE CONCAT(sel.code, '%'))");
+    }
+    if let Some(text) = non_empty(q.q.as_deref()) {
+        let p = like_pattern(text);
+        qb.push(" AND (e.code LIKE ").push_bind(p.clone()).push(" OR e.source_code LIKE ").push_bind(p.clone());
+        qb.push(" OR e.description LIKE ").push_bind(p).push(")");
+    }
+}
+
+/// Sổ nhật ký chung: bút toán theo ngày, mỗi bút toán kèm các dòng Nợ / Có; tổng phát sinh theo bộ lọc.
+async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<JournalQuery>) -> ApiResult<Json<Value>> {
+    user.require("accounting.journal.view")?;
+    let paging = PageQuery { page: q.page, page_size: q.page_size };
+
+    let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM journal_entries e");
+    push_journal_filter(&mut qb, &q);
+    let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
+
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT COALESCE(SUM(l.debit), 0), COALESCE(SUM(l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id",
+    );
+    push_journal_filter(&mut qb, &q);
+    let (total_debit, total_credit): (Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
+
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT e.id, e.code, e.entry_date, e.source_type, e.source_id, e.source_code, e.event_code, e.description,
+                e.is_manual = 1 AS is_manual, e.status, r.code AS reversal_of_code,
+                CASE e.source_type
+                  WHEN 'STOCK_DOC' THEN IF(sd.doc_type IN ('RECEIPT', 'RETURN_IN', 'TRANSFER_IN'), '/inventory/receipts', '/inventory/issues')
+                  WHEN 'SALES_ORDER' THEN '/sales/orders'
+                  WHEN 'CASH_VOUCHER' THEN '/cash/vouchers' END AS link
+           FROM journal_entries e
+           LEFT JOIN journal_entries r ON r.id = e.reversal_of_id
+           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id",
+    );
+    push_journal_filter(&mut qb, &q);
+    qb.push(" ORDER BY e.entry_date, e.id LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
+    let mut entries: Vec<EntryRow> = qb.build_query_as().fetch_all(&state.db).await?;
+
+    if !entries.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT l.entry_id, a.code AS account_code, a.name AS account_name, l.debit, l.credit, p.name AS partner_name
+               FROM journal_lines l JOIN gl_accounts a ON a.id = l.gl_account_id LEFT JOIN partners p ON p.id = l.partner_id
+              WHERE l.entry_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for e in &entries {
+            sep.push_bind(e.id);
+        }
+        qb.push(") ORDER BY l.entry_id, l.credit > 0, l.id");
+        let lines: Vec<LineRow> = qb.build_query_as().fetch_all(&state.db).await?;
+        for l in lines {
+            if let Some(e) = entries.iter_mut().find(|e| e.id == l.entry_id) {
+                e.lines.push(l);
+            }
+        }
+    }
+    let page = Page::new(entries, total, &paging);
+    Ok(Json(json!({
+        "items": page.items, "total": page.total, "page": page.page, "page_size": page.page_size,
+        "total_debit": total_debit, "total_credit": total_credit,
+    })))
+}
+
+/// Dựng lại sổ các kỳ đang mở theo ánh xạ hiện tại (một giao dịch).
+async fn rebuild(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    user.require("accounting.journal.regenerate")?;
+    let mut tx = state.db.begin().await?;
+    let (deleted, created) = rebuild_open_periods(&mut tx, Some(user.id)).await?;
+    let result = json!({ "deleted": deleted, "created": created });
+    log_change(&mut *tx, &user.actor, "REBUILD", "accounting", "journal", 0, None, None, Some(result.clone())).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}

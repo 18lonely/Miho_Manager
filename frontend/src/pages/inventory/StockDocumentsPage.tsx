@@ -9,7 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 
 type Kind = 'receipt' | 'issue';
@@ -208,6 +208,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   };
 
   const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
 
   const toBody = (v: Record<string, unknown>) => ({
     ...v,

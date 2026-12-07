@@ -6,6 +6,9 @@ import MainLayout from '@/layouts/MainLayout';
 import ChangePassword from '@/pages/ChangePassword';
 import Login from '@/pages/Login';
 import Placeholder from '@/pages/Placeholder';
+import AccountsPage from '@/pages/accounting/AccountsPage';
+import JournalPage from '@/pages/accounting/JournalPage';
+import MappingsPage from '@/pages/accounting/MappingsPage';
 import CatalogPage from '@/pages/admin/CatalogPage';
 import CashAccountsPage from '@/pages/cash/CashAccountsPage';
 import CashBookPage from '@/pages/cash/CashBookPage';
@@ -71,6 +74,9 @@ export default function App() {
         <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
         <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />
         <Route path="/partners/collectors" element={<PartnersPage key="collector" kind="collector" />} />
+        <Route path="/accounting/journal" element={<JournalPage />} />
+        <Route path="/accounting/accounts" element={<AccountsPage />} />
+        <Route path="/accounting/mappings" element={<MappingsPage />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
         {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
           <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />

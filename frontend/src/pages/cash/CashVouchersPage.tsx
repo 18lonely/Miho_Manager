@@ -9,7 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useLookups, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 
 type VType = 'RECEIPT' | 'PAYMENT' | 'TRANSFER';
 
@@ -187,6 +187,7 @@ export default function CashVouchersPage() {
     setEditing(id);
   };
   const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
 
   /** Tự phân bổ số tiền phiếu vào các chứng từ còn nợ theo hạn cũ trước. */
   const autoAllocate = () => {

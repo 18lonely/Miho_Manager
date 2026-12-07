@@ -1,0 +1,690 @@
+//! Engine hạch toán tự động (§11): chứng từ nghiệp vụ → bút toán `journal_entries` / `journal_lines`.
+//! Chạy TRONG giao dịch của chứng từ.
+//!
+//! - Mỗi chứng từ sinh các định khoản (sự kiện, số tiền, đối tượng). TK Nợ / Có lấy từ `account_mappings`:
+//!   quy tắc của sự kiện có mọi điều kiện khớp ngữ cảnh chứng từ (kho, kênh bán, lý do nhập / xuất), chọn
+//!   `priority` cao nhất rồi quy tắc nhiều điều kiện nhất (cụ thể nhất).
+//! - Phiếu thu / chi / chuyển quỹ đã có sẵn TK Nợ / Có trên phiếu (theo quỹ và loại thu chi) nên ghi thẳng.
+//! - Dòng cùng TK, cùng bên, cùng đối tượng được gộp; đối tượng chỉ giữ trên TK có theo dõi đối tượng.
+//! - Bút toán bất biến: huỷ chứng từ → bút toán đảo (đổi bên Nợ / Có của bút toán gốc), bút toán gốc chuyển REVERSED.
+//! - `rebuild_open_periods` xoá bút toán tự động của các kỳ đang mở rồi sinh lại từ chứng từ (sau khi sửa ánh xạ).
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde_json::Value;
+use sqlx::types::Json;
+use sqlx::{MySql, QueryBuilder, Transaction};
+
+use crate::inventory::split_value;
+use crate::pricing::round_dong;
+use crate::sequence::next_number;
+use crate::stock::{open_period, vn_date};
+use crate::{AppError, AppResult};
+
+type Tx<'a> = Transaction<'a, MySql>;
+
+/// Các sự kiện engine đang sinh bút toán (mã, diễn giải). Ánh xạ của sự kiện khác chờ module tương ứng.
+pub const EVENTS: &[(&str, &str)] = &[
+    ("PURCHASE_RECEIPT", "Nhập kho mua hàng (giá trị hàng)"),
+    ("PURCHASE_VAT", "Nhập kho mua hàng (thuế GTGT đầu vào)"),
+    ("STOCK_RECEIPT_OTHER", "Nhập kho khác"),
+    ("STOCK_ISSUE_OTHER", "Xuất kho khác (giá mua)"),
+    ("STOCK_ISSUE_OTHER_LANDED", "Xuất kho khác (chi phí mua)"),
+    ("SALE_GOODS_OUT", "Xuất kho đơn bán — hàng gửi đi bán (giá mua)"),
+    ("SALE_GOODS_OUT_LANDED", "Xuất kho đơn bán — hàng gửi đi bán (chi phí mua)"),
+    ("SALE_REVENUE", "Đơn đã giao — doanh thu hàng hoá"),
+    ("SALE_VAT", "Đơn đã giao — thuế GTGT đầu ra"),
+    ("SALE_SHIPPING_FEE", "Đơn đã giao — phí vận chuyển thu khách"),
+    ("SALE_COGS", "Đơn đã giao — giá vốn"),
+];
+
+/// Khoá điều kiện của quy tắc ánh xạ mà ngữ cảnh chứng từ cung cấp.
+pub const CONDITION_KEYS: &[&str] = &["warehouse_id", "channel_id", "reason"];
+
+/// Loại chứng từ nguồn lưu trên bút toán.
+pub const SRC_STOCK: &str = "STOCK_DOC";
+pub const SRC_SALES_ORDER: &str = "SALES_ORDER";
+pub const SRC_CASH: &str = "CASH_VOUCHER";
+
+/// Một quy tắc ánh xạ (đang dùng).
+#[derive(Debug, Clone)]
+pub struct Mapping {
+    pub id: u64,
+    pub event_code: String,
+    pub conditions: BTreeMap<String, String>,
+    pub debit_account_id: u64,
+    pub credit_account_id: u64,
+    pub priority: i32,
+}
+
+/// Chuẩn hoá điều kiện JSON (`{"warehouse_id": 2, "reason": "INTERNAL"}`) thành chuỗi để so khớp.
+pub fn conditions_of(v: Option<&Value>) -> BTreeMap<String, String> {
+    v.and_then(Value::as_object)
+        .map(|o| {
+            o.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Quy tắc áp dụng cho sự kiện trong ngữ cảnh: mọi điều kiện phải khớp; ưu tiên `priority` cao, rồi nhiều điều kiện hơn.
+pub fn resolve<'a>(mappings: &'a [Mapping], event: &str, ctx: &BTreeMap<String, String>) -> Option<&'a Mapping> {
+    mappings
+        .iter()
+        .filter(|m| m.event_code == event && m.conditions.iter().all(|(k, v)| ctx.get(k) == Some(v)))
+        .max_by_key(|m| (m.priority, m.conditions.len(), std::cmp::Reverse(m.id)))
+}
+
+/// Một định khoản: sự kiện, số tiền, đối tượng bên Nợ / bên Có.
+#[derive(Debug, Clone)]
+pub struct Posting {
+    pub event: &'static str,
+    pub amount: Decimal,
+    pub debit_partner: Option<u64>,
+    pub credit_partner: Option<u64>,
+}
+
+impl Posting {
+    pub fn new(event: &'static str, amount: Decimal) -> Self {
+        Self { event, amount, debit_partner: None, credit_partner: None }
+    }
+}
+
+/// Một dòng bút toán (một bên).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub account_id: u64,
+    pub debit: Decimal,
+    pub credit: Decimal,
+    pub partner_id: Option<u64>,
+}
+
+fn push_line(lines: &mut Vec<Line>, account_id: u64, debit: Decimal, credit: Decimal, partner_id: Option<u64>) {
+    let is_debit = !debit.is_zero();
+    match lines.iter_mut().find(|l| l.account_id == account_id && l.partner_id == partner_id && !l.debit.is_zero() == is_debit) {
+        Some(l) => {
+            l.debit += debit;
+            l.credit += credit;
+        }
+        None => lines.push(Line { account_id, debit, credit, partner_id }),
+    }
+}
+
+/// Định khoản → dòng bút toán (các dòng Nợ trước, Có sau; gộp dòng trùng TK / đối tượng).
+/// `tracks_partner(tk)` cho biết TK có theo dõi đối tượng. Lỗi = mã sự kiện chưa có ánh xạ.
+pub fn build_lines(
+    postings: &[Posting],
+    mappings: &[Mapping],
+    ctx: &BTreeMap<String, String>,
+    tracks_partner: impl Fn(u64) -> bool,
+) -> Result<Vec<Line>, &'static str> {
+    let (mut debits, mut credits) = (Vec::new(), Vec::new());
+    for p in postings.iter().filter(|p| !p.amount.is_zero()) {
+        let m = resolve(mappings, p.event, ctx).ok_or(p.event)?;
+        let dp = p.debit_partner.filter(|_| tracks_partner(m.debit_account_id));
+        let cp = p.credit_partner.filter(|_| tracks_partner(m.credit_account_id));
+        push_line(&mut debits, m.debit_account_id, p.amount, Decimal::ZERO, dp);
+        push_line(&mut credits, m.credit_account_id, Decimal::ZERO, p.amount, cp);
+    }
+    debits.extend(credits);
+    Ok(debits)
+}
+
+/// Chia các khoản (sự kiện, số tiền) cho các đối tượng theo phần của từng đối tượng (tổng hai bên bằng nhau):
+/// lấp đầy lần lượt, không làm tròn, nên tổng theo từng đối tượng đúng bằng phần của đối tượng đó.
+pub fn fill_shares(amounts: &[(&'static str, Decimal)], shares: &[(u64, Decimal)]) -> Vec<(&'static str, u64, Decimal)> {
+    let mut out = Vec::new();
+    let mut caps: Vec<(u64, Decimal)> = shares.to_vec();
+    let mut i = 0;
+    for &(event, amount) in amounts {
+        let mut left = amount;
+        while left > Decimal::ZERO && i < caps.len() {
+            let take = left.min(caps[i].1);
+            if take > Decimal::ZERO {
+                out.push((event, caps[i].0, take));
+                caps[i].1 -= take;
+                left -= take;
+            }
+            if caps[i].1 <= Decimal::ZERO {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- ghi bút toán
+
+async fn load_mappings(tx: &mut Tx<'_>) -> AppResult<Vec<Mapping>> {
+    type Row = (u64, String, Option<Json<Value>>, u64, u64, i32);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, event_code, conditions, debit_account_id, credit_account_id, priority FROM account_mappings WHERE is_active = 1",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, event_code, cond, debit_account_id, credit_account_id, priority)| Mapping {
+            id,
+            event_code,
+            conditions: conditions_of(cond.as_ref().map(|j| &j.0)),
+            debit_account_id,
+            credit_account_id,
+            priority,
+        })
+        .collect())
+}
+
+async fn partner_accounts(tx: &mut Tx<'_>) -> AppResult<Vec<u64>> {
+    let rows: Vec<(u64,)> = sqlx::query_as("SELECT id FROM gl_accounts WHERE track_partner = 1").fetch_all(&mut **tx).await?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+/// Phần đầu bút toán.
+struct Head<'a> {
+    date: NaiveDate,
+    source_type: &'static str,
+    source_id: u64,
+    source_code: &'a str,
+    event_code: &'a str,
+    description: String,
+    channel_id: Option<u64>,
+    reversal_of: Option<u64>,
+    user: Option<u64>,
+}
+
+async fn insert_entry(tx: &mut Tx<'_>, h: Head<'_>, lines: &[Line]) -> AppResult<Option<u64>> {
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let debit: Decimal = lines.iter().map(|l| l.debit).sum();
+    let credit: Decimal = lines.iter().map(|l| l.credit).sum();
+    if debit != credit {
+        return Err(AppError::Internal(anyhow::anyhow!("bút toán {} lệch Nợ {debit} / Có {credit}", h.source_code)));
+    }
+    let (period_id, _) = open_period(tx, h.date).await?;
+    // Số bút toán theo thời điểm tạo (dựng lại sổ cho tháng trước không làm trùng số).
+    let code = next_number(tx, "JOURNAL").await?;
+    let id = sqlx::query(
+        "INSERT INTO journal_entries (code, entry_date, period_id, source_type, source_id, source_code, event_code, description,
+                                      is_manual, status, reversal_of_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'POSTED', ?, ?)",
+    )
+    .bind(&code)
+    .bind(h.date)
+    .bind(period_id)
+    .bind(h.source_type)
+    .bind(h.source_id)
+    .bind(h.source_code)
+    .bind(h.event_code)
+    .bind(h.description.chars().take(512).collect::<String>())
+    .bind(h.reversal_of)
+    .bind(h.user)
+    .execute(&mut **tx)
+    .await?
+    .last_insert_id();
+    let mut qb = QueryBuilder::<MySql>::new("INSERT INTO journal_lines (entry_id, gl_account_id, debit, credit, partner_id, channel_id) ");
+    qb.push_values(lines, |mut b, l| {
+        b.push_bind(id).push_bind(l.account_id).push_bind(l.debit).push_bind(l.credit).push_bind(l.partner_id).push_bind(h.channel_id);
+    });
+    qb.build().execute(&mut **tx).await?;
+    Ok(Some(id))
+}
+
+/// Định khoản theo ánh xạ rồi ghi bút toán.
+async fn post_mapped(tx: &mut Tx<'_>, h: Head<'_>, postings: &[Posting], ctx: &BTreeMap<String, String>) -> AppResult<Option<u64>> {
+    let mappings = load_mappings(tx).await?;
+    let tracked = partner_accounts(tx).await?;
+    let lines = build_lines(postings, &mappings, ctx, |a| tracked.contains(&a)).map_err(|event| {
+        let label = EVENTS.iter().find(|(c, _)| *c == event).map(|(_, l)| *l).unwrap_or(event);
+        AppError::business("MAPPING_MISSING", format!("Chưa có ánh xạ tài khoản đang dùng cho nghiệp vụ \"{label}\" ({event})"))
+    })?;
+    insert_entry(tx, h, &lines).await
+}
+
+/// Bút toán đảo cho mọi bút toán còn hiệu lực của chứng từ gốc; bút toán gốc chuyển REVERSED.
+#[allow(clippy::too_many_arguments)]
+async fn reverse_source(
+    tx: &mut Tx<'_>,
+    orig_type: &'static str,
+    orig_id: u64,
+    source_type: &'static str,
+    source_id: u64,
+    source_code: &str,
+    date: NaiveDate,
+    description: String,
+    user: Option<u64>,
+) -> AppResult<()> {
+    let entries: Vec<(u64, Option<String>)> = sqlx::query_as(
+        "SELECT id, event_code FROM journal_entries
+          WHERE source_type = ? AND source_id = ? AND status = 'POSTED' AND reversal_of_id IS NULL ORDER BY id FOR UPDATE",
+    )
+    .bind(orig_type)
+    .bind(orig_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (entry, event) in entries {
+        // (TK, Nợ, Có, đối tượng, kênh)
+        type Row = (u64, Decimal, Decimal, Option<u64>, Option<u64>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT gl_account_id, debit, credit, partner_id, channel_id FROM journal_lines WHERE entry_id = ? ORDER BY id",
+        )
+        .bind(entry)
+        .fetch_all(&mut **tx)
+        .await?;
+        let channel_id = rows.first().and_then(|r| r.4);
+        let lines: Vec<Line> =
+            rows.into_iter().map(|(account_id, d, c, partner_id, _)| Line { account_id, debit: c, credit: d, partner_id }).collect();
+        insert_entry(tx, Head {
+            date,
+            source_type,
+            source_id,
+            source_code,
+            event_code: event.as_deref().unwrap_or(""),
+            description: description.clone(),
+            channel_id,
+            reversal_of: Some(entry),
+            user,
+        }, &lines)
+        .await?;
+        sqlx::query("UPDATE journal_entries SET status = 'REVERSED' WHERE id = ?").bind(entry).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- theo loại chứng từ
+
+#[derive(sqlx::FromRow)]
+struct StockDoc {
+    code: String,
+    doc_type: String,
+    source_type: Option<String>,
+    source_id: Option<u64>,
+    posting_date: NaiveDate,
+    warehouse_id: u64,
+    partner_id: Option<u64>,
+    reversal_of_id: Option<u64>,
+    reason_code: Option<String>,
+    note: Option<String>,
+}
+
+/// Bút toán của chứng từ kho đã ghi sổ (gọi từ engine kho). Chứng từ đảo → bút toán đảo của chứng từ gốc.
+pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>) -> AppResult<()> {
+    let d: StockDoc = sqlx::query_as(
+        "SELECT d.code, d.doc_type, d.source_type, d.source_id, d.posting_date, d.warehouse_id, d.partner_id, d.reversal_of_id,
+                r.code AS reason_code, d.note
+           FROM stock_documents d LEFT JOIN lookup_values r ON r.id = d.reason_id WHERE d.id = ?",
+    )
+    .bind(doc_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let description = d.note.clone().filter(|n| !n.trim().is_empty());
+    if let Some(orig) = d.reversal_of_id {
+        let desc = description.unwrap_or_else(|| format!("Huỷ phiếu kho {}", d.code));
+        return reverse_source(tx, SRC_STOCK, orig, SRC_STOCK, doc_id, &d.code, d.posting_date, desc, user).await;
+    }
+    // (giá trị dòng, phần giá mua, phần chi phí mua, thuế suất dòng PO)
+    let lines: Vec<(Decimal, Decimal, Decimal, Option<Decimal>)> = sqlx::query_as(
+        "SELECT l.total_cost, l.unit_purchase_cost, l.unit_landed_cost, pol.tax_rate
+           FROM stock_document_lines l
+           LEFT JOIN purchase_order_lines pol ON pol.id = l.source_line_id AND ? = 'PO'
+          WHERE l.document_id = ?",
+    )
+    .bind(d.source_type.as_deref())
+    .bind(doc_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (mut purchase, mut landed) = (Decimal::ZERO, Decimal::ZERO);
+    for (total, up, ul, _) in &lines {
+        let (p, l) = split_value(*total, *up, *ul);
+        purchase += p;
+        landed += l;
+    }
+    let mut ctx = BTreeMap::from([("warehouse_id".to_string(), d.warehouse_id.to_string())]);
+    if let Some(r) = &d.reason_code {
+        ctx.insert("reason".into(), r.clone());
+    }
+    let mut channel_id = None;
+    let (event, postings, label) = match (d.doc_type.as_str(), d.source_type.as_deref()) {
+        ("RECEIPT", Some("PO")) => {
+            // Cùng cách tính với công nợ phải trả: giá trị và thuế làm tròn đến đồng từng dòng.
+            let value: Decimal = lines.iter().map(|(t, ..)| round_dong(*t)).sum();
+            let vat: Decimal = lines.iter().map(|(t, _, _, rate)| round_dong(*t * rate.unwrap_or_default())).sum();
+            let supplier = Posting { credit_partner: d.partner_id, ..Posting::new("PURCHASE_RECEIPT", value) };
+            let tax = Posting { credit_partner: d.partner_id, ..Posting::new("PURCHASE_VAT", vat) };
+            ("PURCHASE_RECEIPT", vec![supplier, tax], "Nhập kho mua hàng")
+        }
+        ("RECEIPT", Some("MANUAL")) => ("STOCK_RECEIPT_OTHER", vec![Posting::new("STOCK_RECEIPT_OTHER", purchase + landed)], "Nhập kho khác"),
+        ("ISSUE", Some("SO")) => {
+            let so: Option<(u64,)> = sqlx::query_as("SELECT channel_id FROM sales_orders WHERE id = ?")
+                .bind(d.source_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+            channel_id = so.map(|r| r.0);
+            if let Some(c) = channel_id {
+                ctx.insert("channel_id".into(), c.to_string());
+            }
+            let postings = vec![Posting::new("SALE_GOODS_OUT", purchase), Posting::new("SALE_GOODS_OUT_LANDED", landed)];
+            ("SALE_GOODS_OUT", postings, "Xuất kho hàng gửi đi bán")
+        }
+        ("ISSUE", Some("MANUAL")) => {
+            let postings = vec![Posting::new("STOCK_ISSUE_OTHER", purchase), Posting::new("STOCK_ISSUE_OTHER_LANDED", landed)];
+            ("STOCK_ISSUE_OTHER", postings, "Xuất kho khác")
+        }
+        _ => {
+            return Err(AppError::business(
+                "JOURNAL_UNSUPPORTED",
+                format!("Chưa có định khoản tự động cho phiếu kho {} ({})", d.code, d.doc_type),
+            ))
+        }
+    };
+    let head = Head {
+        date: d.posting_date,
+        source_type: SRC_STOCK,
+        source_id: doc_id,
+        source_code: &d.code,
+        event_code: event,
+        description: description.unwrap_or_else(|| format!("{label} {}", d.code)),
+        channel_id,
+        reversal_of: None,
+        user,
+    };
+    post_mapped(tx, head, &postings, &ctx).await.map(|_| ())
+}
+
+/// Bút toán khi đơn bán Đã giao: Nợ 131 theo bên thu tiền (đúng các khoản công nợ phải thu của đơn) / Có doanh thu,
+/// thuế GTGT đầu ra, doanh thu phí ship; Nợ 632 / Có 157 theo giá vốn phiếu xuất. Gọi sau khi đã ghi công nợ.
+pub async fn post_sales_delivery(tx: &mut Tx<'_>, so_id: u64, user: Option<u64>) -> AppResult<()> {
+    type SoRow = (String, u64, u64, Option<DateTime<Utc>>, Decimal, Decimal, Decimal);
+    let (code, channel_id, warehouse_id, delivered_at, total, vat, shipping): SoRow = sqlx::query_as(
+        "SELECT code, channel_id, warehouse_id, delivered_at, total_amount, vat_amount, shipping_fee FROM sales_orders WHERE id = ?",
+    )
+    .bind(so_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let date = vn_date(delivered_at.unwrap_or_else(Utc::now));
+    let shares: Vec<(u64, Decimal)> = sqlx::query_as(
+        "SELECT partner_id, debit FROM debt_entries WHERE side = 'AR' AND doc_type = 'SALES_ORDER' AND doc_id = ? AND debit > 0 ORDER BY id",
+    )
+    .bind(so_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (cogs,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(total_value), 0) FROM stock_documents
+          WHERE source_type = 'SO' AND source_id = ? AND doc_type = 'ISSUE' AND status = 'POSTED' AND reversal_of_id IS NULL",
+    )
+    .bind(so_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let amounts = [("SALE_REVENUE", total - vat - shipping), ("SALE_VAT", vat), ("SALE_SHIPPING_FEE", shipping)];
+    let mut postings: Vec<Posting> = fill_shares(&amounts, &shares)
+        .into_iter()
+        .map(|(event, partner, amount)| Posting { debit_partner: Some(partner), ..Posting::new(event, amount) })
+        .collect();
+    postings.push(Posting::new("SALE_COGS", cogs));
+    let ctx = BTreeMap::from([
+        ("warehouse_id".to_string(), warehouse_id.to_string()),
+        ("channel_id".to_string(), channel_id.to_string()),
+    ]);
+    let head = Head {
+        date,
+        source_type: SRC_SALES_ORDER,
+        source_id: so_id,
+        source_code: &code,
+        event_code: "SALE_REVENUE",
+        description: format!("Doanh thu, giá vốn đơn bán {code}"),
+        channel_id: Some(channel_id),
+        reversal_of: None,
+        user,
+    };
+    post_mapped(tx, head, &postings, &ctx).await.map(|_| ())
+}
+
+/// Bút toán của phiếu thu / chi / chuyển quỹ đã ghi sổ: Nợ / Có theo TK trên phiếu, đối tượng trên TK theo dõi đối tượng.
+pub async fn post_cash_voucher(tx: &mut Tx<'_>, id: u64, user: Option<u64>) -> AppResult<()> {
+    type VRow = (String, String, NaiveDate, Option<u64>, Decimal, Option<u64>, Option<u64>, String);
+    let (code, vtype, date, partner, amount, debit, credit, reason): VRow = sqlx::query_as(
+        "SELECT code, voucher_type, posting_date, partner_id, amount, debit_account_id, credit_account_id, reason
+           FROM cash_vouchers WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let (Some(debit), Some(credit)) = (debit, credit) else {
+        return Err(AppError::business("VOUCHER_NO_ACCOUNT", format!("Phiếu {code} chưa có TK Nợ / Có")));
+    };
+    let tracked = partner_accounts(tx).await?;
+    let pick = |a: u64| partner.filter(|_| tracked.contains(&a));
+    let mut lines = Vec::new();
+    push_line(&mut lines, debit, amount, Decimal::ZERO, pick(debit));
+    push_line(&mut lines, credit, Decimal::ZERO, amount, pick(credit));
+    let event = match vtype.as_str() {
+        "RECEIPT" => "CASH_RECEIPT",
+        "PAYMENT" => "CASH_PAYMENT",
+        _ => "CASH_TRANSFER",
+    };
+    let head = Head {
+        date,
+        source_type: SRC_CASH,
+        source_id: id,
+        source_code: &code,
+        event_code: event,
+        description: reason,
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    insert_entry(tx, head, &lines).await.map(|_| ())
+}
+
+/// Huỷ phiếu thu / chi: bút toán đảo ghi ngày huỷ.
+pub async fn cancel_cash_voucher(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code, reason): (String, Option<String>) =
+        sqlx::query_as("SELECT code, cancel_reason FROM cash_vouchers WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let desc = format!("Huỷ phiếu {code}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
+    reverse_source(tx, SRC_CASH, id, SRC_CASH, id, &code, date, desc, user).await
+}
+
+// ---------------------------------------------------------------- dựng lại sổ
+
+enum Source {
+    Stock(u64),
+    Delivery(u64),
+    CashPost(u64),
+    CashCancel(u64, NaiveDate),
+}
+
+/// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
+/// thời gian (bút toán đảo đọc bút toán gốc đã sinh trước). Bút toán thủ công và kỳ đã khoá giữ nguyên.
+/// Trả về (số bút toán đã xoá, số bút toán đã sinh).
+pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResult<(u64, u64)> {
+    let periods: Vec<(u64, NaiveDate, NaiveDate)> =
+        sqlx::query_as("SELECT id, start_date, end_date FROM fiscal_periods WHERE status = 'OPEN' ORDER BY start_date FOR UPDATE")
+            .fetch_all(&mut **tx)
+            .await?;
+    if periods.is_empty() {
+        return Ok((0, 0));
+    }
+    let in_open = |d: NaiveDate| periods.iter().any(|(_, s, e)| *s <= d && d <= *e);
+    let ids = periods.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(",");
+
+    // Gỡ liên kết đảo trước (khoá ngoại tự tham chiếu) rồi xoá; dòng bút toán xoá theo ON DELETE CASCADE.
+    sqlx::query(&format!("UPDATE journal_entries SET reversal_of_id = NULL WHERE is_manual = 0 AND period_id IN ({ids})"))
+        .execute(&mut **tx)
+        .await?;
+    let deleted = sqlx::query(&format!("DELETE FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    // Bút toán gốc ở kỳ đã khoá có bút toán đảo vừa bị xoá: trở lại POSTED, bút toán đảo sẽ được sinh lại.
+    sqlx::query(
+        "UPDATE journal_entries e SET e.status = 'POSTED'
+          WHERE e.status = 'REVERSED' AND NOT EXISTS (SELECT 1 FROM (SELECT reversal_of_id FROM journal_entries
+                                                       WHERE reversal_of_id IS NOT NULL) r WHERE r.reversal_of_id = e.id)",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    // (thời điểm, thứ tự, nguồn)
+    let mut sources: Vec<(DateTime<Utc>, u8, u64, Source)> = Vec::new();
+    let stock: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(&format!(
+        "SELECT id, COALESCE(posted_at, created_at) FROM stock_documents WHERE status IN ('POSTED', 'CANCELLED') AND period_id IN ({ids})"
+    ))
+    .fetch_all(&mut **tx)
+    .await?;
+    sources.extend(stock.into_iter().map(|(id, at)| (at, 0, id, Source::Stock(id))));
+    let delivered: Vec<(u64, DateTime<Utc>)> =
+        sqlx::query_as("SELECT id, delivered_at FROM sales_orders WHERE delivered_at IS NOT NULL").fetch_all(&mut **tx).await?;
+    sources.extend(delivered.into_iter().filter(|(_, at)| in_open(vn_date(*at))).map(|(id, at)| (at, 1, id, Source::Delivery(id))));
+    let cash: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(&format!(
+        "SELECT id, COALESCE(posted_at, created_at) FROM cash_vouchers WHERE status IN ('POSTED', 'CANCELLED') AND period_id IN ({ids})"
+    ))
+    .fetch_all(&mut **tx)
+    .await?;
+    sources.extend(cash.into_iter().map(|(id, at)| (at, 2, id, Source::CashPost(id))));
+    let cancelled: Vec<(u64, DateTime<Utc>)> =
+        sqlx::query_as("SELECT id, COALESCE(cancelled_at, updated_at) FROM cash_vouchers WHERE status = 'CANCELLED'")
+            .fetch_all(&mut **tx)
+            .await?;
+    sources.extend(
+        cancelled
+            .into_iter()
+            .filter(|(_, at)| in_open(vn_date(*at)))
+            .map(|(id, at)| (at, 3, id, Source::CashCancel(id, vn_date(at)))),
+    );
+    sources.sort_by_key(|s| (s.0, s.1, s.2));
+
+    for (_, _, _, src) in sources {
+        match src {
+            Source::Stock(id) => post_stock_document(tx, id, user).await?,
+            Source::Delivery(id) => post_sales_delivery(tx, id, user).await?,
+            Source::CashPost(id) => post_cash_voucher(tx, id, user).await?,
+            Source::CashCancel(id, date) => cancel_cash_voucher(tx, id, date, user).await?,
+        }
+    }
+    let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok((deleted, created as u64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dec(v: i64) -> Decimal {
+        Decimal::from(v)
+    }
+
+    fn m(id: u64, event: &str, cond: &[(&str, &str)], dr: u64, cr: u64, priority: i32) -> Mapping {
+        Mapping {
+            id,
+            event_code: event.into(),
+            conditions: cond.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            debit_account_id: dr,
+            credit_account_id: cr,
+            priority,
+        }
+    }
+
+    fn ctx(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn resolve_prefers_specific_rule() {
+        let maps = vec![
+            m(1, "STOCK_ISSUE_OTHER", &[], 6418, 1561, 0),
+            m(2, "STOCK_ISSUE_OTHER", &[("reason", "INTERNAL")], 6428, 1561, 0),
+            m(3, "STOCK_ISSUE_OTHER", &[("reason", "INTERNAL"), ("warehouse_id", "2")], 6427, 1561, 0),
+        ];
+        assert_eq!(resolve(&maps, "STOCK_ISSUE_OTHER", &ctx(&[("reason", "GIFT")])).unwrap().id, 1);
+        assert_eq!(resolve(&maps, "STOCK_ISSUE_OTHER", &ctx(&[("reason", "INTERNAL"), ("warehouse_id", "1")])).unwrap().id, 2);
+        assert_eq!(resolve(&maps, "STOCK_ISSUE_OTHER", &ctx(&[("reason", "INTERNAL"), ("warehouse_id", "2")])).unwrap().id, 3);
+        assert!(resolve(&maps, "SALE_COGS", &ctx(&[])).is_none());
+    }
+
+    #[test]
+    fn resolve_priority_beats_specificity() {
+        let maps = vec![m(1, "E", &[], 1, 2, 5), m(2, "E", &[("channel_id", "3")], 3, 4, 0)];
+        assert_eq!(resolve(&maps, "E", &ctx(&[("channel_id", "3")])).unwrap().id, 1);
+    }
+
+    #[test]
+    fn conditions_normalize_numbers() {
+        let v = serde_json::json!({ "warehouse_id": 2, "reason": "INTERNAL", "channel_id": null });
+        let c = conditions_of(Some(&v));
+        assert_eq!(c.get("warehouse_id").map(String::as_str), Some("2"));
+        assert_eq!(c.get("reason").map(String::as_str), Some("INTERNAL"));
+        assert!(!c.contains_key("channel_id"));
+    }
+
+    #[test]
+    fn build_lines_merges_and_balances() {
+        // 131 / 5111, 131 / 33311, 131 / 5113, 632 / 157; TK 131 (id 131) theo dõi đối tượng.
+        let maps = vec![
+            m(1, "SALE_REVENUE", &[], 131, 5111, 0),
+            m(2, "SALE_VAT", &[], 131, 33311, 0),
+            m(3, "SALE_SHIPPING_FEE", &[], 131, 5113, 0),
+            m(4, "SALE_COGS", &[], 632, 157, 0),
+        ];
+        let amounts = [("SALE_REVENUE", dec(2930)), ("SALE_VAT", dec(293)), ("SALE_SHIPPING_FEE", dec(30000))];
+        // COD 30.000 ghi nợ ĐVVC (id 9), phần còn lại 3.223 ghi nợ khách (id 7).
+        let mut postings: Vec<Posting> = fill_shares(&amounts, &[(9, dec(30000)), (7, dec(3223))])
+            .into_iter()
+            .map(|(e, p, a)| Posting { debit_partner: Some(p), ..Posting::new(e, a) })
+            .collect();
+        postings.push(Posting::new("SALE_COGS", dec(2650)));
+        postings.push(Posting::new("SALE_VAT", Decimal::ZERO));
+        let lines = build_lines(&postings, &maps, &ctx(&[]), |a| a == 131).unwrap();
+        let by = |acc: u64, partner: Option<u64>| lines.iter().find(|l| l.account_id == acc && l.partner_id == partner).cloned();
+        assert_eq!(by(131, Some(9)).unwrap().debit, dec(30000));
+        assert_eq!(by(131, Some(7)).unwrap().debit, dec(3223));
+        assert_eq!(by(5111, None).unwrap().credit, dec(2930));
+        assert_eq!(by(33311, None).unwrap().credit, dec(293));
+        assert_eq!(by(5113, None).unwrap().credit, dec(30000));
+        assert_eq!(by(632, None).unwrap().debit, dec(2650));
+        assert_eq!(lines.len(), 7);
+        // Nợ trước, Có sau.
+        assert!(lines[..3].iter().all(|l| !l.debit.is_zero()));
+        let total_d: Decimal = lines.iter().map(|l| l.debit).sum();
+        let total_c: Decimal = lines.iter().map(|l| l.credit).sum();
+        assert_eq!(total_d, total_c);
+    }
+
+    #[test]
+    fn build_lines_drops_partner_on_untracked_account() {
+        let maps = vec![m(1, "PURCHASE_RECEIPT", &[], 1561, 331, 0), m(2, "PURCHASE_VAT", &[], 1331, 331, 0)];
+        let postings = vec![
+            Posting { credit_partner: Some(5), ..Posting::new("PURCHASE_RECEIPT", dec(59429)) },
+            Posting { credit_partner: Some(5), ..Posting::new("PURCHASE_VAT", dec(5943)) },
+        ];
+        let lines = build_lines(&postings, &maps, &ctx(&[]), |a| a == 331).unwrap();
+        assert_eq!(lines, vec![
+            Line { account_id: 1561, debit: dec(59429), credit: Decimal::ZERO, partner_id: None },
+            Line { account_id: 1331, debit: dec(5943), credit: Decimal::ZERO, partner_id: None },
+            Line { account_id: 331, debit: Decimal::ZERO, credit: dec(65372), partner_id: Some(5) },
+        ]);
+    }
+
+    #[test]
+    fn build_lines_reports_missing_mapping() {
+        let postings = vec![Posting::new("SALE_GOODS_OUT_LANDED", dec(1))];
+        assert_eq!(build_lines(&postings, &[], &ctx(&[]), |_| false), Err("SALE_GOODS_OUT_LANDED"));
+        // Số tiền 0 không cần ánh xạ.
+        assert_eq!(build_lines(&[Posting::new("X", Decimal::ZERO)], &[], &ctx(&[]), |_| false), Ok(vec![]));
+    }
+
+    #[test]
+    fn fill_shares_exact_per_partner() {
+        let out = fill_shares(&[("A", dec(100)), ("B", dec(10)), ("C", dec(5))], &[(1, dec(50)), (2, dec(65))]);
+        let sum = |p: u64| out.iter().filter(|x| x.1 == p).map(|x| x.2).sum::<Decimal>();
+        assert_eq!(sum(1), dec(50));
+        assert_eq!(sum(2), dec(65));
+        assert_eq!(out, vec![("A", 1, dec(50)), ("A", 2, dec(50)), ("B", 2, dec(10)), ("C", 2, dec(5))]);
+    }
+}

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, ColorPicker, Input, Select, Space, Tag, Tooltip, type FormInstance } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -143,6 +144,18 @@ export function FilterBar({
 /** Số tiền / số lượng kiểu Việt Nam (1.250.000). API trả Decimal dạng chuỗi. */
 export function fmtNumber(v?: string | number | null) {
   return v == null || v === '' ? '' : Number(v).toLocaleString('vi-VN');
+}
+
+/** Mở chi tiết theo tham số `?open=<id>` trên URL (liên kết từ màn hình khác, vd Sổ nhật ký chung). */
+export function useOpenParam(open: (id: number) => unknown) {
+  const [params, setParams] = useSearchParams();
+  const id = Number(params.get('open'));
+  useEffect(() => {
+    if (id) {
+      open(id);
+      setParams({}, { replace: true });
+    }
+  }, [id]);
 }
 
 export function fmtDateTime(v?: string | null) {
