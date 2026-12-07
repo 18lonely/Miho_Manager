@@ -103,6 +103,10 @@ interface SoDetail {
   due_date: string | null;
   cancel_reason_id: number | null;
   cancel_note: string | null;
+  /** Đơn giao đổi: phiếu đổi hàng sinh ra đơn và giá trị hàng khách đổi đã cấn trừ vào đơn. */
+  source_return_id: number | null;
+  source_return_code: string | null;
+  exchange_credit: string;
   created_by_name: string | null;
   version: number;
   lines: SoLine[];
@@ -477,7 +481,8 @@ export default function SalesOrdersPage() {
   const canShip = can('inventory.issue.create') && can('inventory.issue.post');
   const paid = Number(detail?.paid_amount ?? 0);
   const returned = Number(detail?.returned_amount ?? 0);
-  const remaining = Number(detail?.total_amount ?? 0) - returned - paid;
+  const exchangeCredit = Number(detail?.exchange_credit ?? 0);
+  const remaining = Number(detail?.total_amount ?? 0) - returned - exchangeCredit - paid;
   const delivered = status === 'DELIVERED' || status === 'COMPLETED';
   const collectFromCollector = delivered && detail?.collection_method !== 'DIRECT';
   const canCollect = !!id && !['CANCELLED', 'COMPLETED'].includes(status ?? '') && remaining > 0
@@ -624,6 +629,9 @@ export default function SalesOrdersPage() {
             {id && delivered && can('sales.return.create') && (
               <Button onClick={() => navigate(`/sales/returns?origin=${id}`)}>Trả hàng</Button>
             )}
+            {id && delivered && can('sales.return.create') && (
+              <Button onClick={() => navigate(`/sales/exchanges?origin=${id}`)}>Đổi hàng</Button>
+            )}
             {id && (['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(status ?? '') || failedReturned) && can('sales.order.cancel') && (
               <Button danger onClick={() => openModal('cancel')}>Huỷ đơn</Button>
             )}
@@ -662,11 +670,17 @@ export default function SalesOrdersPage() {
               <Descriptions.Item label="Thanh toán">
                 <LookupTag type="PAYMENT_STATUS" code={detail.payment_status} /> Đã thu {fmtNumber(detail.paid_amount)}
                 {returned > 0 && ` · hàng trả lại ${fmtNumber(returned)}`}
+                {exchangeCredit > 0 && ` · hàng đổi cấn trừ ${fmtNumber(exchangeCredit)}`}
                 {remaining > 0 && detail.status !== 'CANCELLED' && ` · còn ${fmtNumber(remaining)}`}
                 {detail.due_date && ` · hạn ${fmtDate(detail.due_date)}`}
               </Descriptions.Item>
               <Descriptions.Item label="Ghi chú" span={2}>{detail.note}</Descriptions.Item>
               <Descriptions.Item label="Ghi chú nội bộ">{detail.internal_note}</Descriptions.Item>
+              {detail.source_return_id && (
+                <Descriptions.Item label="Đơn giao đổi của phiếu" span={3}>
+                  <a onClick={() => navigate(`/sales/exchanges?open=${detail.source_return_id}`)}>{detail.source_return_code}</a>
+                </Descriptions.Item>
+              )}
               {detail.status === 'CANCELLED' && (
                 <Descriptions.Item label="Lý do huỷ" span={3}>
                   <LookupTag type="CANCEL_REASON" id={detail.cancel_reason_id} /> {detail.cancel_note}

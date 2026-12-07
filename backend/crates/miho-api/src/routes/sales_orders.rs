@@ -14,6 +14,7 @@ use miho_core::debt::{add_entry, payment_status, settle, NewEntry};
 use miho_core::inventory::Direction;
 use miho_core::journal;
 use miho_core::pricing::{calculate, round_dong, CalcError, LineCalc, LineInput, Totals};
+use miho_core::returns::exchange_split;
 use miho_core::sales::{approval_reasons, discount_amount, discount_percent, ApprovalConfig, ApprovalFacts};
 use miho_core::sequence::next_number;
 use miho_core::stock::{open_period, post_document, release, reserve, reverse_document, sequence_for, vn_date, ReserveLine};
@@ -23,11 +24,11 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
-use sqlx::{MySql, QueryBuilder, Transaction};
+use sqlx::{Executor, MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
@@ -218,6 +219,9 @@ struct HeaderRow {
     total_amount: Decimal,
     paid_amount: Decimal,
     returned_amount: Decimal,
+    /// Đơn giao đổi: giá trị hàng khách đổi đã nhận về cấn trừ vào đơn.
+    #[sqlx(default)]
+    exchange_credit: Decimal,
     cogs_amount: Option<Decimal>,
     direct_cost_amount: Decimal,
     due_date: Option<NaiveDate>,
@@ -228,6 +232,9 @@ struct HeaderRow {
     cancelled_at: Option<DateTime<Utc>>,
     cancel_reason_id: Option<u64>,
     cancel_note: Option<String>,
+    /// Đơn giao đổi: phiếu đổi hàng sinh ra đơn.
+    source_return_id: Option<u64>,
+    source_return_code: Option<String>,
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
     version: u32,
@@ -335,8 +342,9 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
                 so.order_discount_value, so.order_discount_amount, so.shipping_fee, so.vat_amount, so.total_amount,
                 so.paid_amount, so.returned_amount, so.cogs_amount, so.direct_cost_amount, so.due_date, so.confirmed_at, so.shipped_at,
                 so.delivered_at, so.completed_at, so.cancelled_at, so.cancel_reason_id, so.cancel_note,
-                cu.full_name AS created_by_name, so.created_at, so.version
+                so.source_return_id, xr.code AS source_return_code, cu.full_name AS created_by_name, so.created_at, so.version
            FROM sales_orders so
+           LEFT JOIN return_orders xr ON xr.id = so.source_return_id
            JOIN partners c ON c.id = so.customer_id
            JOIN partners rp ON rp.id = so.receivable_partner_id
            JOIN sales_channels ch ON ch.id = so.channel_id
@@ -352,6 +360,9 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     .ok_or_else(|| AppError::NotFound("Không tìm thấy đơn hàng".into()))?;
     if !can_access(user, header.warehouse_id, header.salesperson_id) {
         return Err(AppError::Forbidden.into());
+    }
+    if header.source_return_id.is_some() {
+        header.exchange_credit = exchange_credit(&state.db, id, header.total_amount).await?;
     }
     let mut lines: Vec<LineOut> = sqlx::query_as(
         "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, u.name AS unit_name,
@@ -851,6 +862,9 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("sales.order.delete")?;
     let before = load_detail(&state, &user, id).await?;
+    if let Some(code) = &before.header.source_return_code {
+        return Err(AppError::Conflict(format!("Đơn giao đổi của phiếu {code} không xoá được; huỷ phiếu đổi hàng hoặc huỷ đơn")).into());
+    }
     let mut tx = state.db.begin().await?;
     let n = sqlx::query("DELETE FROM sales_orders WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
     if n == 0 {
@@ -1267,6 +1281,203 @@ async fn handover(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
+// ---------------------------------------------------------------- đơn giao đổi hàng (UC-RET-02)
+
+/// Dòng hàng giao mới của phiếu đổi hàng. Bỏ trống đơn giá = giá theo bảng giá hiện hành.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct ExchangeLine {
+    pub variant_id: u64,
+    pub unit_id: u64,
+    pub qty: Decimal,
+    pub unit_price: Option<Decimal>,
+}
+
+/// Dòng hàng giao mới đã tính tiền như dòng đơn bán.
+pub struct PricedLine {
+    pub factor: Decimal,
+    pub unit_price: Decimal,
+    pub tax_amount: Decimal,
+    pub line_total: Decimal,
+}
+
+/// Đơn giao đổi lấy khách, kênh, kho, NV, người nhận, ĐVVC theo đơn gốc; thuế suất bán của sản phẩm; không chiết khấu,
+/// không phí ship. Đơn gốc COD vẫn thu COD (phần chênh lệch), đơn khác khách trả trực tiếp.
+async fn exchange_req(tx: &mut Tx<'_>, origin_id: u64, code: &str, lines: &[ExchangeLine]) -> ApiResult<SoReq> {
+    type Row = (u64, u64, Option<u64>, u64, u64, String, String, String, String);
+    let (customer_id, channel_id, carrier_id, warehouse_id, salesperson_id, receiver, phone, address, method): Row = sqlx::query_as(
+        "SELECT customer_id, channel_id, carrier_id, warehouse_id, salesperson_id, receiver_name, shipping_phone, shipping_address,
+                collection_method FROM sales_orders WHERE id = ?",
+    )
+    .bind(origin_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut out = Vec::with_capacity(lines.len());
+    for l in lines {
+        let tax: Option<(Option<u64>,)> = sqlx::query_as(
+            "SELECT p.sale_tax_rate_id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?",
+        )
+        .bind(l.variant_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        out.push(SoLineReq {
+            variant_id: l.variant_id,
+            unit_id: l.unit_id,
+            qty: l.qty,
+            unit_price: l.unit_price,
+            discount_type: None,
+            discount_value: Decimal::ZERO,
+            tax_rate_id: tax.and_then(|t| t.0),
+            note: None,
+        });
+    }
+    let cod = method == "COD" && carrier_id.is_some();
+    Ok(SoReq {
+        customer_id,
+        channel_id,
+        carrier_id,
+        warehouse_id,
+        salesperson_id: Some(salesperson_id),
+        order_date: None,
+        expected_delivery_date: None,
+        receiver_name: Some(receiver),
+        shipping_phone: Some(phone),
+        shipping_address: Some(address),
+        collection_method: Some(if cod { "COD" } else { "DIRECT" }.into()),
+        cod_amount: cod.then_some(Decimal::ZERO),
+        tracking_no: None,
+        note: Some(format!("Giao hàng đổi theo phiếu {code}")),
+        internal_note: None,
+        order_discount_type: None,
+        order_discount_value: Decimal::ZERO,
+        shipping_fee: Decimal::ZERO,
+        lines: out,
+        version: None,
+    })
+}
+
+/// Lỗi theo trường của dòng đơn (`lines[i]…`) đổi thành trường của dòng hàng giao mới (`new_lines[i]…`).
+fn exchange_field_errors(e: AppError) -> AppError {
+    match e {
+        AppError::Validation(map) => AppError::Validation(
+            map.into_iter().map(|(k, v)| (if k.starts_with("lines") { format!("new_{k}") } else { k }, v)).collect(),
+        ),
+        other => other,
+    }
+}
+
+/// Tính tiền hàng giao mới của phiếu đổi hàng như đơn bán (giá theo bảng giá hiện hành của khách); trả về dòng và tổng.
+pub async fn price_exchange(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    origin_id: u64,
+    lines: &[ExchangeLine],
+) -> ApiResult<(Vec<PricedLine>, Decimal)> {
+    let mut req = exchange_req(tx, origin_id, "", lines).await?;
+    validate(&mut req).map_err(exchange_field_errors)?;
+    let p = prepare(state, user, &req).await.map_err(|e| ApiError(exchange_field_errors(e.0)))?;
+    let priced = p
+        .lines
+        .iter()
+        .map(|l| PricedLine { factor: l.factor, unit_price: l.unit_price, tax_amount: l.calc.tax, line_total: l.calc.total })
+        .collect();
+    Ok((priced, p.total))
+}
+
+/// Tạo đơn giao đổi đã xác nhận (giữ hàng) cho phiếu đổi hàng `return_id`. `returned` = giá trị hàng nhận về: đơn COD
+/// chỉ thu hộ phần khách phải trả thêm. Trả về (id, số đơn).
+#[allow(clippy::too_many_arguments)]
+pub async fn create_exchange_order(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    origin_id: u64,
+    return_id: u64,
+    return_code: &str,
+    lines: &[ExchangeLine],
+    returned: Decimal,
+) -> ApiResult<(u64, String)> {
+    let mut req = exchange_req(tx, origin_id, return_code, lines).await?;
+    validate(&mut req).map_err(exchange_field_errors)?;
+    let mut p = prepare(state, user, &req).await.map_err(|e| ApiError(exchange_field_errors(e.0)))?;
+    if req.collection_method.as_deref() == Some("COD") {
+        p.cod_amount = exchange_split(returned, p.total).2;
+        req.cod_amount = Some(p.cod_amount);
+    }
+    let code = next_number(tx, "SALES_ORDER").await?;
+    let id = sqlx::query(
+        "INSERT INTO sales_orders (code, customer_id, channel_id, warehouse_id, salesperson_id, order_date, receiver_name,
+                                   shipping_phone, shipping_address, receivable_partner_id, source_return_id, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, '', '', '', ?, ?, ?, ?)",
+    )
+    .bind(&code)
+    .bind(req.customer_id)
+    .bind(req.channel_id)
+    .bind(req.warehouse_id)
+    .bind(p.salesperson_id)
+    .bind(req.order_date)
+    .bind(p.receivable_partner_id)
+    .bind(return_id)
+    .bind(user.id)
+    .bind(user.id)
+    .execute(&mut **tx)
+    .await?
+    .last_insert_id();
+    write_order(tx, id, &req, &p).await?;
+    event(tx, id, "CREATE", None, Some("DRAFT"), Some(json!({ "exchange": return_code })), user.id).await?;
+    log_change(&mut **tx, &user.actor, "CREATE", "sales", "sales_order", id, Some(&code), None, Some(json!(req))).await?;
+    let o = lock(tx, user, id, &["DRAFT"]).await?;
+    reserve_order(tx, id, o.warehouse_id).await?;
+    set_status(tx, user, id, &o, "CONFIRMED", ", confirmed_at = NOW(3)", "CONFIRM", Some(json!({ "exchange": return_code }))).await?;
+    Ok((id, code))
+}
+
+/// Huỷ đơn giao đổi khi huỷ phiếu đổi hàng: đơn chưa xuất kho (hoặc giao thất bại đã nhập hoàn) và chưa thu tiền;
+/// đơn đã huỷ thì bỏ qua.
+pub async fn cancel_exchange_order(tx: &mut Tx<'_>, user: &AuthUser, id: u64, return_code: &str) -> ApiResult<()> {
+    let o = lock(tx, user, id, &["DRAFT", "PENDING_APPROVAL", "CONFIRMED", "DELIVERY_FAILED", "SHIPPED", "IN_TRANSIT", "DELIVERED",
+        "COMPLETED", "CANCELLED"]).await?;
+    if o.status == "CANCELLED" {
+        return Ok(());
+    }
+    let shipped = order_lines(tx, id).await?.iter().any(|l| l.shipped_qty > Decimal::ZERO);
+    if !matches!(o.status.as_str(), "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "DELIVERY_FAILED") || shipped {
+        return Err(AppError::business("EXCHANGE_ORDER_SHIPPED", format!(
+            "Đơn giao đổi {} đã xuất kho: xử lý trên đơn (giao thất bại → nhập hoàn kho → huỷ đơn) trước khi huỷ phiếu đổi", o.code
+        ))
+        .into());
+    }
+    if o.paid_amount > Decimal::ZERO {
+        return Err(AppError::business("EXCHANGE_ORDER_PAID", format!(
+            "Đơn giao đổi {} đã thu tiền: huỷ đơn trên màn hình đơn bán (hoàn tiền / giữ trả trước) trước", o.code
+        ))
+        .into());
+    }
+    release(tx, "SO", id, "RELEASED").await?;
+    sqlx::query("UPDATE approval_requests SET status = 'CANCELLED' WHERE doc_type = 'SO' AND doc_id = ? AND status = 'PENDING'")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE sales_orders SET cancel_note = ? WHERE id = ?")
+        .bind(format!("Huỷ phiếu đổi hàng {return_code}"))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    set_status(tx, user, id, &o, "CANCELLED", ", cancelled_at = NOW(3)", "CANCEL", Some(json!({ "exchange": return_code }))).await
+}
+
+/// Phần giá trị hàng khách đổi (phiếu đổi đã nhận hàng về) cấn trừ vào đơn giao đổi, không quá tổng đơn.
+pub async fn exchange_credit<'e, E: Executor<'e, Database = MySql>>(db: E, id: u64, total: Decimal) -> ApiResult<Decimal> {
+    let (returned,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(return_amount), 0) FROM return_orders WHERE exchange_order_id = ? AND return_type = 'EXCHANGE'
+            AND status = 'COMPLETED'",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?;
+    Ok(exchange_split(returned, total).0)
+}
+
 /// Ghi một dòng công nợ phải thu của đơn; trả về id dòng (không ghi khi số tiền bằng 0).
 #[allow(clippy::too_many_arguments)]
 async fn add_receivable(
@@ -1299,7 +1510,7 @@ async fn add_receivable(
 }
 
 /// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn; cập nhật trạng thái thanh toán
-/// (so với tổng đơn trừ phần hàng khách đã trả lại).
+/// (so với tổng đơn trừ phần hàng khách đã trả lại và phần hàng khách đổi cấn trừ vào đơn giao đổi).
 /// Đơn Đã giao thu đủ → Hoàn tất; đơn Hoàn tất mà số đã thu giảm (huỷ phiếu thu) → quay về Đã giao.
 pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<()> {
     let (received, refunded): (Decimal, Decimal) = sqlx::query_as(
@@ -1320,9 +1531,9 @@ pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiRe
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
-    // Phần phải thu sau khi trừ hàng khách đã trả lại.
+    // Phần phải thu sau khi trừ hàng khách đã trả lại và hàng khách đổi (đơn giao đổi).
     let (returned,): (Decimal,) = sqlx::query_as("SELECT returned_amount FROM sales_orders WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
-    let due = o.total_amount - returned;
+    let due = o.total_amount - returned - exchange_credit(&mut **tx, id, o.total_amount).await?;
     let status = if refunded > Decimal::ZERO && paid <= Decimal::ZERO { "REFUNDED" } else { payment_status(due, paid) };
     sqlx::query("UPDATE sales_orders SET paid_amount = ?, payment_status = ? WHERE id = ?")
         .bind(paid)
@@ -1346,8 +1557,8 @@ async fn due_date(tx: &mut Tx<'_>, partner: u64, delivered: NaiveDate) -> ApiRes
 }
 
 /// Giao thành công → Đã giao: ghi công nợ phải thu theo bên thu tiền (khách / ĐVVC thu hộ COD / sàn),
-/// hạn thanh toán = ngày giao + số ngày được nợ của bên phải trả. Tiền đặt cọc của đơn được cấn trừ ngay;
-/// đã thu đủ thì Hoàn tất.
+/// hạn thanh toán = ngày giao + số ngày được nợ của bên phải trả. Tiền đặt cọc của đơn và giá trị hàng khách đổi
+/// (đơn giao đổi) được cấn trừ ngay; đã thu đủ thì Hoàn tất.
 async fn deliver(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     user.require("sales.order.deliver")?;
     let mut tx = state.db.begin().await?;
@@ -1386,6 +1597,23 @@ async fn deliver(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
             let take = open.min(allocated).min(left);
             settle(&mut tx, entry, deposit, take, today).await?;
             left -= take;
+        }
+        // Đơn giao đổi: giá trị hàng khách đổi (phiếu đổi đã nhận hàng về) cấn trừ vào khoản phải thu của khách.
+        let credits: Vec<(u64, Decimal)> = sqlx::query_as(
+            "SELECT e.id, e.open_amount FROM debt_entries e JOIN return_orders r ON e.doc_type = 'EXCHANGE' AND e.doc_id = r.id
+              WHERE r.exchange_order_id = ? AND r.status = 'COMPLETED' AND e.partner_id = ? AND e.credit > 0 AND e.open_amount > 0
+              ORDER BY e.id FOR UPDATE",
+        )
+        .bind(id)
+        .bind(o.customer_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (credit, open) in credits {
+            let take = open.min(left);
+            if take > Decimal::ZERO {
+                settle(&mut tx, entry, credit, take, today).await?;
+                left -= take;
+            }
         }
     }
     sqlx::query("UPDATE sales_orders SET due_date = ? WHERE id = ?").bind(due).bind(id).execute(&mut *tx).await?;

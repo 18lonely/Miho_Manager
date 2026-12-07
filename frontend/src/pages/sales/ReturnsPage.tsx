@@ -3,15 +3,16 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, Table, Tag,
   Typography,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupSelect, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 
-type Kind = 'customer' | 'supplier';
+type Kind = 'customer' | 'exchange' | 'supplier';
 type Status = 'DRAFT' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
 
 interface ReturnRow {
@@ -25,13 +26,22 @@ interface ReturnRow {
   status: Status;
   settlement: 'REFUND' | 'DEBT_OFFSET' | null;
   return_amount: string;
+  /** Khách đổi hàng: tổng hàng giao mới, chênh lệch (> 0 khách trả thêm), đơn giao đổi. */
+  new_goods_amount: string;
+  difference_amount: string;
+  exchange_order_code: string | null;
+  exchange_order_status: string | null;
   note: string | null;
   created_by_name: string | null;
 }
 
 interface ReturnLine {
   id: number;
-  origin_line_id: number;
+  /** IN: hàng nhận về; OUT: hàng xuất trả NCC / hàng giao mới của phiếu đổi (không có dòng gốc). */
+  direction: 'IN' | 'OUT';
+  origin_line_id: number | null;
+  variant_id: number;
+  unit_id: number;
   sku: string;
   variant_name: string;
   unit_name: string;
@@ -55,6 +65,7 @@ interface ReturnDetail extends ReturnRow {
   refund_voucher_code: string | null;
   stock_document_id: number | null;
   stock_document_code: string | null;
+  exchange_order_id: number | null;
   completed_at: string | null;
   created_at: string;
   version: number;
@@ -102,6 +113,13 @@ const TEXT = {
     settlement: { DEBT_OFFSET: 'Trừ công nợ', REFUND: 'Hoàn tiền (lập phiếu chi)' }, condition: 'Tình trạng nhập lại',
     docPath: '/inventory/receipts',
   },
+  exchange: {
+    type: 'EXCHANGE', perm: 'sales.return', title: 'Khách đổi hàng', partner: 'Khách hàng', origin: 'Đơn bán gốc',
+    complete: 'Nhận hàng về & hoàn tất',
+    completeHint: 'Nhập hàng khách đổi về kho (giá vốn = giá vốn lúc xuất), cấn trừ giá trị vào đơn giao đổi; phần dư hoàn tiền / trừ công nợ.',
+    settlement: { DEBT_OFFSET: 'Trừ công nợ', REFUND: 'Hoàn tiền (lập phiếu chi)' }, condition: 'Tình trạng nhập lại',
+    docPath: '/inventory/receipts',
+  },
   supplier: {
     type: 'SUPPLIER_RETURN', perm: 'purchase.return', title: 'Trả hàng nhà cung cấp', partner: 'Nhà cung cấp', origin: 'Phiếu nhập gốc',
     complete: 'Xuất trả & hoàn tất', completeHint: 'Xuất hàng trả NCC theo giá nhập của lô / lớp nhập gốc, ghi giảm công nợ phải trả.',
@@ -110,13 +128,21 @@ const TEXT = {
   },
 } as const;
 
+/** Chênh lệch của phiếu đổi: > 0 khách trả thêm, < 0 hoàn lại / giảm nợ. */
+function diffText(v: string | number) {
+  const n = Number(v);
+  if (n > 0) return `Khách trả thêm ${fmtNumber(n)}`;
+  if (n < 0) return `Hoàn lại / giảm nợ ${fmtNumber(-n)}`;
+  return 'Ngang giá';
+}
+
 /** Ô chọn chứng từ gốc: đơn bán đã giao / phiếu nhập kho (tìm trên máy chủ). */
 function OriginSelect({ kind, value, onChange }: { kind: Kind; value?: number; onChange?: (v: number) => void }) {
   const [q, setQ] = useState('');
   const { data, isFetching } = useQuery({
     queryKey: ['return-origins', kind, q],
     queryFn: async () => {
-      if (kind === 'customer') {
+      if (kind !== 'supplier') {
         const r = await api.get<{ items: { id: number; code: string; customer_name: string; status: string }[] }>('/sales-orders', {
           params: { q: q || undefined, page_size: 30 },
         });
@@ -131,7 +157,7 @@ function OriginSelect({ kind, value, onChange }: { kind: Kind; value?: number; o
   });
   return (
     <Select showSearch filterOption={false} onSearch={setQ} value={value} onChange={onChange} loading={isFetching}
-      placeholder={kind === 'customer' ? 'Tìm đơn đã giao' : 'Tìm phiếu nhập theo PO'} options={data ?? []} style={{ width: '100%' }} />
+      placeholder={kind !== 'supplier' ? 'Tìm đơn đã giao' : 'Tìm phiếu nhập theo PO'} options={data ?? []} style={{ width: '100%' }} />
   );
 }
 
@@ -153,6 +179,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const [reason, setReason] = useState('');
   const originId = Form.useWatch('origin_id', form) as number | undefined;
   const settlement = Form.useWatch('settlement', form) as string | undefined;
+  const exchange = kind === 'exchange';
+  const newLines = Form.useWatch('new_lines', form) as { variant_id?: number }[] | undefined;
+  const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
+  const canOverride = can('sales.order.price_override');
 
   const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
@@ -162,7 +193,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const loadOrigin = async (id: number, d?: ReturnDetail | null) => {
     const o = (await api.get<Origin>('/returns/origin', { params: { return_type: t.type, origin_id: id } })).data;
     setOrigin(o);
-    setPicks(Object.fromEntries((d?.lines ?? []).map((l) => [l.origin_line_id, {
+    setPicks(Object.fromEntries((d?.lines ?? []).filter((l) => l.origin_line_id != null).map((l) => [l.origin_line_id, {
       qty: Number(l.qty), item_condition: l.item_condition, lot_id: l.lot_id ?? undefined, serial_nos: l.serial_nos ?? [],
     }])));
   };
@@ -170,6 +201,13 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const fill = async (d: ReturnDetail) => {
     setDetail(d);
     form.setFieldsValue(d);
+    if (exchange) {
+      const out = d.lines.filter((l) => l.origin_line_id == null);
+      form.setFieldsValue({ new_lines: out.map((l) => ({
+        variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
+      })) });
+      remember(await fetchVariants([...new Set(out.map((l) => l.variant_id))]));
+    }
     if (d.status === 'DRAFT') await loadOrigin(d.origin_id, d).catch(() => setOrigin(null));
   };
   const open = async (id: number | 'new', originFrom?: number) => {
@@ -178,7 +216,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     setPicks({});
     if (id === 'new') {
       setDetail(null);
-      form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom });
+      form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom, ...(exchange ? { new_lines: [{}] } : {}) });
       if (originFrom) await loadOrigin(originFrom).catch((e) => message.error(problemOf(e).title));
     } else {
       await fill((await api.get<ReturnDetail>(`/returns/${id}`)).data);
@@ -230,7 +268,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     },
     onSuccess: (d, { what }) => {
       setCancelling(false);
-      done(d, { complete: 'Đã hoàn tất phiếu trả', cancel: 'Đã huỷ phiếu', delete: 'Đã xoá nháp' }[what]);
+      done(d, { complete: 'Đã hoàn tất phiếu', cancel: 'Đã huỷ phiếu', delete: 'Đã xoá nháp' }[what]);
     },
     onError: fail,
   });
@@ -245,10 +283,21 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   };
   const docLink = (path: string, id: number | null, code: string | null) =>
     id ? <a onClick={() => navigate(`${path}?open=${id}`)}>{code}</a> : null;
+  /** Giá theo bảng giá hiện hành của khách cho dòng hàng giao mới. */
+  const loadPrice = async (row: number) => {
+    const l = form.getFieldValue(['new_lines', row]) as Record<string, number> | undefined;
+    if (!l?.variant_id || !l.unit_id) return;
+    const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
+      params: { partner_id: origin?.partner_id ?? detail?.partner_id, variant_id: l.variant_id, unit_id: l.unit_id },
+    });
+    form.setFieldValue(['new_lines', row, 'unit_price'], Number(data.price));
+  };
 
   return (
     <Card title={t.title}
-      extra={can(`${t.perm}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu trả</Button>}>
+      extra={can(`${t.perm}.create`) && (
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
+      )}>
       <FilterBar placeholder={`Tìm số phiếu, chứng từ gốc, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
@@ -270,12 +319,17 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (s: Status) => STATUS[s] },
           { title: 'Hình thức', dataIndex: 'settlement', width: 170, render: (s: keyof typeof t.settlement | null) => (s ? t.settlement[s] : '') },
           { title: 'Giá trị trả', dataIndex: 'return_amount', width: 120, align: 'right', render: fmtNumber },
+          ...(exchange ? [
+            { title: 'Hàng mới', dataIndex: 'new_goods_amount', width: 120, align: 'right' as const, render: fmtNumber },
+            { title: 'Chênh lệch', dataIndex: 'difference_amount', width: 120, align: 'right' as const, render: fmtNumber },
+            { title: 'Đơn giao đổi', dataIndex: 'exchange_order_code', width: 130 },
+          ] : []),
           { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
         ]}
       />
 
       <Drawer open={editing !== null} width={1250} destroyOnClose onClose={close}
-        title={editing === 'new' ? `Tạo phiếu — ${t.title.toLowerCase()}` : `Phiếu trả ${detail?.code ?? ''}`}
+        title={editing === 'new' ? `Tạo phiếu — ${t.title.toLowerCase()}` : `Phiếu ${exchange ? 'đổi' : 'trả'} ${detail?.code ?? ''}`}
         extra={(
           <Space>
             {status === 'DRAFT' && can(`${t.perm}.delete`) && (
@@ -303,13 +357,21 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
               <Descriptions.Item label={t.origin}>
-                {kind === 'customer' ? docLink('/sales/orders', detail.origin_id, detail.origin_code)
+                {kind !== 'supplier' ? docLink('/sales/orders', detail.origin_id, detail.origin_code)
                   : docLink('/inventory/receipts', detail.origin_id, detail.origin_code)}
               </Descriptions.Item>
               <Descriptions.Item label={t.partner}>{detail.partner_name}</Descriptions.Item>
               <Descriptions.Item label="Kho">{detail.warehouse_name}</Descriptions.Item>
               <Descriptions.Item label="Hình thức">{detail.settlement ? t.settlement[detail.settlement] : ''}</Descriptions.Item>
               <Descriptions.Item label="Giá trị trả"><b>{fmtNumber(detail.return_amount)}</b></Descriptions.Item>
+              {exchange && <Descriptions.Item label="Hàng giao mới">{fmtNumber(detail.new_goods_amount)}</Descriptions.Item>}
+              {exchange && <Descriptions.Item label="Chênh lệch"><b>{diffText(detail.difference_amount)}</b></Descriptions.Item>}
+              {exchange && (
+                <Descriptions.Item label="Đơn giao đổi">
+                  {docLink('/sales/orders', detail.exchange_order_id, detail.exchange_order_code)}{' '}
+                  {detail.exchange_order_status && <LookupTag type="ORDER_STATUS" code={detail.exchange_order_status} />}
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label="Phiếu kho">{docLink(t.docPath, detail.stock_document_id, detail.stock_document_code)}</Descriptions.Item>
               <Descriptions.Item label="Phiếu chi hoàn tiền">{docLink('/cash/vouchers', detail.refund_voucher_id, detail.refund_voucher_code)}</Descriptions.Item>
               <Descriptions.Item label="Người lập">{detail.created_by_name} · {fmtDateTime(detail.created_at)}</Descriptions.Item>
@@ -320,8 +382,13 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <Alert type="info" showIcon style={{ marginBottom: 12 }}
                 message={`Khi NCC hoàn tiền: lập phiếu thu loại "NCC hoàn tiền" (TK 331), cấn trừ vào chứng từ ${detail.code}.`} />
             )}
+            {exchange && detail.status === 'CONFIRMED' && (
+              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+                message="Hàng giao mới đi theo đơn giao đổi (xuất kho, bàn giao ĐVVC, đã giao / giao thất bại như đơn thường). Khi hàng khách đổi về kho, bấm «Nhận hàng về & hoàn tất»; khách trả thêm chênh lệch bằng phiếu thu / COD trên đơn giao đổi." />
+            )}
+            {exchange && <Typography.Title level={5}>Hàng nhận về</Typography.Title>}
             <Table<ReturnLine>
-              rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+              rowKey="id" size="small" pagination={false} dataSource={detail.lines.filter((l) => !exchange || l.origin_line_id != null)}
               columns={[
                 { title: 'SKU', dataIndex: 'sku', width: 130 },
                 { title: 'Tên', dataIndex: 'variant_name' },
@@ -334,6 +401,23 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                 { title: 'Giá trị trả', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
               ]}
             />
+            {exchange && (
+              <>
+                <Typography.Title level={5} style={{ marginTop: 16 }}>Hàng giao mới</Typography.Title>
+                <Table<ReturnLine>
+                  rowKey="id" size="small" pagination={false} dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
+                  columns={[
+                    { title: 'SKU', dataIndex: 'sku', width: 130 },
+                    { title: 'Tên', dataIndex: 'variant_name' },
+                    { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                    { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                    { title: 'Đơn giá', dataIndex: 'unit_price', width: 120, align: 'right', render: fmtNumber },
+                    { title: 'Thuế', dataIndex: 'tax_amount', width: 100, align: 'right', render: fmtNumber },
+                    { title: 'Thành tiền', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+                  ]}
+                />
+              </>
+            )}
           </>
         ) : (
           <Form form={form} layout="vertical" disabled={!editable}>
@@ -353,11 +437,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               </Col>
               <Col span={5}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
               <Col span={10}>
-                <Form.Item name="settlement" label="Xử lý tiền">
+                <Form.Item name="settlement" label={exchange ? 'Phần hàng trả vượt giá trị hàng mới' : 'Xử lý tiền'}>
                   <Radio.Group options={Object.entries(t.settlement).map(([value, label]) => ({ value, label }))} />
                 </Form.Item>
               </Col>
-              {kind === 'customer' && settlement === 'REFUND' && (
+              {kind !== 'supplier' && settlement === 'REFUND' && (
                 <Col span={6}>
                   <Form.Item name="refund_cash_account_id" label="Quỹ chi hoàn tiền" rules={[{ required: true, message: 'Chọn quỹ' }]}>
                     <RefSelect catalog="cash-accounts" />
@@ -380,7 +464,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   { title: 'SKU', dataIndex: 'sku', width: 120 },
                   { title: 'Tên', dataIndex: 'variant_name' },
                   { title: 'ĐVT', dataIndex: 'unit_name', width: 60 },
-                  { title: kind === 'customer' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                  { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
                   { title: 'Còn trả được', dataIndex: 'returnable', width: 90, align: 'right', render: fmtNumber },
                   { title: 'SL trả', key: 'qty_pick', width: 100, render: (_, l) => (
                     <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} style={{ width: 85 }}
@@ -405,6 +489,53 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               />
             ) : (
               <Typography.Text type="secondary">Chọn {t.origin.toLowerCase()} để hiện các dòng còn trả được.</Typography.Text>
+            )}
+            {exchange && (
+              <>
+                <Typography.Title level={5} style={{ marginTop: 16 }}>Hàng giao mới (giá theo bảng giá hiện hành)</Typography.Title>
+                <Form.List name="new_lines">
+                  {(fields, { add, remove }) => (
+                    <>
+                      {fields.map((f) => {
+                        const v = variants[newLines?.[f.name]?.variant_id as number];
+                        return (
+                          <Space key={f.key} align="start" style={{ display: 'flex' }}>
+                            <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}>
+                              <VariantSelect width={360} onPicked={(p) => {
+                                remember([p]);
+                                const unit = p.units?.find((u) => u.is_default_sale) ?? p.units?.find((u) => u.is_base);
+                                form.setFieldValue(['new_lines', f.name, 'unit_id'], unit?.unit_id);
+                                loadPrice(f.name).catch(fail);
+                              }} />
+                            </Form.Item>
+                            <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                              <Select placeholder="ĐVT" style={{ width: 90 }} onChange={() => setTimeout(() => loadPrice(f.name).catch(fail))}
+                                options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                            </Form.Item>
+                            <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                              <InputNumber<number> min={0} placeholder="SL" style={{ width: 90 }} />
+                            </Form.Item>
+                            <Form.Item name={[f.name, 'unit_price']}
+                              tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
+                              <InputNumber<number> min={0} placeholder="Đơn giá" style={{ width: 140 }} disabled={!canOverride || !editable} />
+                            </Form.Item>
+                            {editable && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
+                          </Space>
+                        );
+                      })}
+                      {editable && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>Thêm hàng giao mới</Button>}
+                    </>
+                  )}
+                </Form.List>
+                {detail && (
+                  <Alert type="info" showIcon style={{ marginTop: 12 }}
+                    message={`Lần lưu gần nhất: hàng giao mới ${fmtNumber(detail.new_goods_amount)} (gồm VAT), giá trị hàng trả ${fmtNumber(detail.return_amount)} → ${diffText(detail.difference_amount)}.`} />
+                )}
+                <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                  Xác nhận phiếu sẽ tạo đơn giao đổi đã giữ hàng, theo người nhận / ĐVVC của đơn gốc (đơn gốc COD thì COD chỉ thu phần chênh lệch).
+                  Đơn giao đổi đi qua xuất kho và giao vận như đơn thường.
+                </Typography.Paragraph>
+              </>
             )}
           </Form>
         )}

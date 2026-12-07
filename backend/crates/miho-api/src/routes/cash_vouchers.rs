@@ -24,7 +24,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
-use crate::routes::sales_orders::refresh_payment;
+use crate::routes::sales_orders::{exchange_credit, refresh_payment};
 use crate::state::AppState;
 
 type Tx<'a> = Transaction<'a, MySql>;
@@ -703,8 +703,9 @@ async fn check_prepayment(tx: &mut Tx<'_>, order: u64, partner: u64, amount: Dec
     if customer != partner {
         return Err(AppError::business("ORDER_NOT_RECEIVABLE", format!("Tiền đặt cọc của đơn {code} phải thu từ khách hàng của đơn")).into());
     }
-    if amount > total - paid {
-        return Err(AppError::business("DEBT_OVER_SETTLE", format!("Đơn {code} chỉ còn phải thu {}", (total - paid).normalize())).into());
+    let left = total - paid - exchange_credit(&mut **tx, order, total).await?;
+    if amount > left {
+        return Err(AppError::business("DEBT_OVER_SETTLE", format!("Đơn {code} chỉ còn phải thu {}", left.normalize())).into());
     }
     Ok(())
 }

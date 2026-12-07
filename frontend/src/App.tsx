@@ -73,6 +73,7 @@ export default function App() {
         <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
         <Route path="/sales/orders" element={<SalesOrdersPage />} />
         <Route path="/sales/returns" element={<ReturnsPage key="customer" kind="customer" />} />
+        <Route path="/sales/exchanges" element={<ReturnsPage key="exchange" kind="exchange" />} />
         <Route path="/purchase/returns" element={<ReturnsPage key="supplier" kind="supplier" />} />
         <Route path="/cash/vouchers" element={<CashVouchersPage />} />
         <Route path="/cash/book" element={<CashBookPage />} />

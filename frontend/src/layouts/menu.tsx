@@ -29,7 +29,8 @@ export const MENU: MenuNode[] = [
   {
     key: '/sales', label: 'Bán hàng', icon: <ShoppingCartOutlined />, children: [
       { key: '/sales/orders', label: 'Đơn bán hàng', permission: 'sales.order.view' },
-      { key: '/sales/returns', label: 'Trả / đổi hàng', permission: 'sales.return.view' },
+      { key: '/sales/returns', label: 'Khách trả hàng', permission: 'sales.return.view' },
+      { key: '/sales/exchanges', label: 'Khách đổi hàng', permission: 'sales.return.view' },
       { key: '/sales/cod', label: 'Đối soát COD / sàn', permission: 'sales.cod.view' },
       { key: '/sales/price-lists', label: 'Bảng giá', permission: 'sales.price_list.view' },
     ],

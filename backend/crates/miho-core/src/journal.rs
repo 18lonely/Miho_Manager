@@ -448,13 +448,13 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
     post_mapped(tx, head, &postings, &ctx).await.map(|_| ())
 }
 
-/// Bút toán hàng bán bị trả lại khi phiếu khách trả hàng hoàn tất: Nợ 5212 (giá trị chưa VAT), 33311 (VAT) / Có 131
+/// Bút toán hàng bán bị trả lại khi phiếu khách trả hàng / khách đổi hàng (phần hàng nhận về) hoàn tất: Nợ 5212 (giá trị chưa VAT), 33311 (VAT) / Có 131
 /// của khách. Giá vốn nhập lại do phiếu nhập hoàn (Nợ 1561 / Có 632) ghi.
 pub async fn post_customer_return(tx: &mut Tx<'_>, return_id: u64, user: Option<u64>) -> AppResult<()> {
     type Row = (String, u64, u64, u64, Option<DateTime<Utc>>, Decimal, Decimal);
     let (code, partner, warehouse_id, channel_id, completed_at, total, vat): Row = sqlx::query_as(
         "SELECT r.code, r.partner_id, r.warehouse_id, so.channel_id, r.completed_at, r.return_amount,
-                (SELECT COALESCE(SUM(tax_amount), 0) FROM return_order_lines WHERE return_id = r.id)
+                (SELECT COALESCE(SUM(tax_amount), 0) FROM return_order_lines WHERE return_id = r.id AND direction = 'IN')
            FROM return_orders r JOIN sales_orders so ON so.id = r.origin_id WHERE r.id = ?",
     )
     .bind(return_id)
@@ -642,7 +642,7 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .map(|(id, at)| (at, 3, id, Source::CashCancel(id, vn_date(at)))),
     );
     let returns: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, completed_at FROM return_orders WHERE return_type = 'CUSTOMER_RETURN' AND status = 'COMPLETED' AND completed_at IS NOT NULL",
+        "SELECT id, completed_at FROM return_orders WHERE return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND status = 'COMPLETED' AND completed_at IS NOT NULL",
     )
     .fetch_all(&mut **tx)
     .await?;

@@ -3,6 +3,7 @@
 //! Nháp → Xác nhận → Nhập / xuất kho & hoàn tất (Hoàn tất); huỷ được khi chưa hoàn tất.
 //! Giá trị trả của dòng chia theo tỷ lệ SL trên giá trị dòng gốc (đơn giá sau chiết khấu + VAT), làm tròn đến đồng;
 //! lần trả hết phần còn lại lấy đúng phần giá trị còn lại để tổng các lần trả bằng giá trị dòng gốc.
+//! Khách đổi hàng dùng cùng luồng; giá trị hàng nhận về cấn trừ vào đơn giao đổi trước (`exchange_split`).
 
 use rust_decimal::Decimal;
 
@@ -42,6 +43,13 @@ pub fn returnable(line_qty: Decimal, done_qty: Decimal) -> Decimal {
     (line_qty - done_qty).max(Decimal::ZERO)
 }
 
+/// Khách đổi hàng (UC-RET-02): chia giá trị hàng nhận về `returned` so với tổng đơn giao đổi `new_total`.
+/// Trả về (phần cấn trừ vào đơn giao đổi, phần dư hoàn tiền / trừ công nợ khác, phần khách phải trả thêm).
+pub fn exchange_split(returned: Decimal, new_total: Decimal) -> (Decimal, Decimal, Decimal) {
+    let applied = returned.min(new_total).max(Decimal::ZERO);
+    (applied, returned - applied, (new_total - returned).max(Decimal::ZERO))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,6 +71,18 @@ mod tests {
         assert_eq!(prorate(total, d(3), d(0), d(0), d(3)), total);
         assert_eq!(returnable(d(3), d(2)), d(1));
         assert_eq!(returnable(d(3), d(4)), d(0));
+    }
+
+    #[test]
+    fn exchange_split_covers_both_directions() {
+        // Hàng mới đắt hơn: toàn bộ hàng trả cấn trừ vào đơn mới, khách trả thêm chênh lệch.
+        assert_eq!(exchange_split(d(300), d(500)), (d(300), d(0), d(200)));
+        // Hàng mới rẻ hơn: cấn trừ bằng tổng đơn mới, phần dư hoàn lại / giảm nợ.
+        assert_eq!(exchange_split(d(500), d(300)), (d(300), d(200), d(0)));
+        // Ngang giá: không phát sinh tiền.
+        assert_eq!(exchange_split(d(400), d(400)), (d(400), d(0), d(0)));
+        // Đơn giao đổi đã huỷ (tổng coi như 0): toàn bộ là phần dư.
+        assert_eq!(exchange_split(d(400), d(0)), (d(0), d(400), d(0)));
     }
 
     #[test]
