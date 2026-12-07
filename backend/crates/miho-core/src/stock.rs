@@ -12,6 +12,7 @@
 //! - Ghi sổ / huỷ chứng từ sinh bút toán qua `journal::post_stock_document` trong cùng giao dịch.
 //! - Chuyển kho (`post_transfer_out` / `post_transfer_in` / `reverse_transfer_out`) chỉ dời tồn giữa kho và tình trạng
 //!   (Tốt → Đang chuyển ở kho đích → Tốt), không đụng lớp giá / giá vốn; hàng thiếu khi nhận là phiếu xuất riêng.
+//! - Đổi tình trạng Tốt ↔ Lỗi trong cùng kho (`post_status_change`) cũng chỉ dời tồn; xuất huỷ hàng lỗi là phiếu DAMAGE.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -442,6 +443,8 @@ async fn link_serial(tx: &mut Tx<'_>, line_id: u64, serial_id: u64) -> AppResult
 /// Xuất serial: serial phải đang trong kho xuất (và đúng lô). Trả về số lượng lấy theo từng lớp giá.
 async fn issue_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64) -> AppResult<BTreeMap<u64, Decimal>> {
     let mut per_layer: BTreeMap<u64, Decimal> = BTreeMap::new();
+    // Xuất huỷ hàng lỗi lấy serial đang ở tình trạng Lỗi.
+    let expected = if l.stock_status == "DEFECTIVE" { "DEFECTIVE" } else { "IN_STOCK" };
     for sn in l.serials() {
         // (id, trạng thái, kho, lô, lớp giá)
         type SerialRow = (u64, String, Option<u64>, Option<u64>, Option<u64>);
@@ -455,7 +458,7 @@ async fn issue_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64) -> AppResult<BTree
         .await?;
         let (id, layer) = match row {
             Some((id, status, Some(w), lot, Some(layer)))
-                if status == "IN_STOCK" && w == wh && (l.lot_id.is_none() || lot == l.lot_id) =>
+                if status == expected && w == wh && (l.lot_id.is_none() || lot == l.lot_id) =>
             {
                 (id, layer)
             }
@@ -969,6 +972,31 @@ pub async fn post_transfer_in(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
         check_tracking(l)?;
         let unit = avg[&l.variant_id].unit_cost();
         let value = relocate(tx, l, l.id, (wh, "IN_TRANSIT"), (wh, "GOOD"), doc.doc_date, unit).await?;
+        total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
+    }
+    finish_doc(tx, doc_id, period_id, date, total, user_id).await
+}
+
+/// Đổi tình trạng trong cùng kho (hàng lỗi: Tốt → Lỗi, sửa xong Lỗi → Tốt): ghi sổ phiếu STATUS_CHANGE nháp,
+/// lấy phần khả dụng ở `from` sang `to`. Giá vốn / lớp giá không đổi, không sinh bút toán.
+pub async fn post_status_change(tx: &mut Tx<'_>, doc_id: u64, from: &str, to: &str, user_id: Option<u64>) -> AppResult<()> {
+    let doc = load_doc(tx, doc_id).await?;
+    if doc.status != "DRAFT" || doc.doc_type != "STATUS_CHANGE" {
+        return Err(AppError::Conflict(format!("Phiếu {} không phải phiếu đổi tình trạng nháp", doc.code)));
+    }
+    let lines = load_lines(tx, doc_id).await?;
+    if lines.is_empty() {
+        return Err(AppError::business("DOC_EMPTY", "Phiếu chưa có dòng hàng"));
+    }
+    let date = vn_date(doc.doc_date);
+    let (period_id, _) = open_period(tx, date).await?;
+    let avg = lock_avg(tx, &variants_of(&lines)).await?;
+    let mut total = Decimal::ZERO;
+    let wh = doc.warehouse_id;
+    for l in &lines {
+        check_tracking(l)?;
+        let unit = avg[&l.variant_id].unit_cost();
+        let value = relocate(tx, l, l.id, (wh, from), (wh, to), doc.doc_date, unit).await?;
         total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
     }
     finish_doc(tx, doc_id, period_id, date, total, user_id).await

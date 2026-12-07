@@ -139,18 +139,19 @@ export function LotSelect({ variantId, warehouseId, stockStatus, value, onChange
 }
 
 /** Serial đang có trong kho để chọn khi xuất. */
-export function SerialPick({ variantId, warehouseId, lotId, value, onChange }: {
+export function SerialPick({ variantId, warehouseId, lotId, stockStatus, value, onChange }: {
   variantId?: number;
   warehouseId?: number;
   lotId?: number;
+  stockStatus?: string;
   value?: string[];
   onChange?: (v: string[]) => void;
 }) {
   const { data, isFetching } = useQuery({
-    queryKey: ['serials', variantId, warehouseId, lotId],
+    queryKey: ['serials', variantId, warehouseId, lotId, stockStatus],
     enabled: !!variantId && !!warehouseId,
     queryFn: async () => (await api.get<{ items: { id: number; serial_no: string }[] }>('/inventory/serials', {
-      params: { variant_id: variantId, warehouse_id: warehouseId, lot_id: lotId },
+      params: { variant_id: variantId, warehouse_id: warehouseId, lot_id: lotId, stock_status: stockStatus },
     })).data.items,
   });
   return (

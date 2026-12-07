@@ -12,6 +12,7 @@ pub mod auth;
 pub mod cash_accounts;
 pub mod cash_vouchers;
 pub mod catalogs;
+pub mod damage_reports;
 pub mod debts;
 pub mod files;
 pub mod inventory;
@@ -41,6 +42,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/inventory", inventory::router())
         .nest("/stock-documents", stock_documents::router())
         .nest("/stock-transfers", stock_transfers::router())
+        .nest("/damage-reports", damage_reports::router())
         .nest("/purchase-orders", purchase_orders::router())
         .nest("/sales-orders", sales_orders::router())
         .nest("/cash-accounts", cash_accounts::router())

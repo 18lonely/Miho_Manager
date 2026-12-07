@@ -325,7 +325,8 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
 // ---------------------------------------------------------------- lô / serial cho phiếu xuất
 
 fn require_pick(user: &AuthUser) -> ApiResult<()> {
-    if user.can("inventory.stock.view") || user.can("inventory.issue.create") || user.can("inventory.issue.update") {
+    let perms = ["inventory.stock.view", "inventory.issue.create", "inventory.issue.update", "inventory.damage.create", "inventory.damage.update"];
+    if perms.iter().any(|p| user.can(p)) {
         Ok(())
     } else {
         Err(AppError::Forbidden.into())
@@ -379,14 +380,15 @@ async fn lots(State(state): State<AppState>, user: AuthUser, Query(q): Query<Pic
     Ok(Json(json!({ "items": items })))
 }
 
-/// Serial đang trong kho (để chọn khi xuất).
+/// Serial đang trong kho (để chọn khi xuất); `stock_status` = DEFECTIVE lấy serial hàng lỗi.
 async fn serials(State(state): State<AppState>, user: AuthUser, Query(q): Query<PickQuery>) -> ApiResult<Json<Value>> {
     require_pick(&user)?;
     if !warehouse_allowed(&user, q.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let mut qb = QueryBuilder::<MySql>::new("SELECT id, serial_no FROM serials WHERE status = 'IN_STOCK' AND variant_id = ");
-    qb.push_bind(q.variant_id).push(" AND warehouse_id = ").push_bind(q.warehouse_id);
+    let status = if q.stock_status.as_deref() == Some("DEFECTIVE") { "DEFECTIVE" } else { "IN_STOCK" };
+    let mut qb = QueryBuilder::<MySql>::new("SELECT id, serial_no FROM serials WHERE status = ");
+    qb.push_bind(status).push(" AND variant_id = ").push_bind(q.variant_id).push(" AND warehouse_id = ").push_bind(q.warehouse_id);
     if let Some(l) = q.lot_id {
         qb.push(" AND lot_id = ").push_bind(l);
     }
