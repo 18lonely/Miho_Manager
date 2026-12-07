@@ -7,6 +7,10 @@ import ChangePassword from '@/pages/ChangePassword';
 import Login from '@/pages/Login';
 import Placeholder from '@/pages/Placeholder';
 import CatalogPage from '@/pages/admin/CatalogPage';
+import CashAccountsPage from '@/pages/cash/CashAccountsPage';
+import CashBookPage from '@/pages/cash/CashBookPage';
+import CashVouchersPage from '@/pages/cash/CashVouchersPage';
+import DebtsPage from '@/pages/debts/DebtsPage';
 import LookupsPage from '@/pages/admin/LookupsPage';
 import RolesPage from '@/pages/admin/RolesPage';
 import UsersPage from '@/pages/admin/UsersPage';
@@ -58,6 +62,11 @@ export default function App() {
         <Route path="/products/list" element={<ProductsPage />} />
         <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
         <Route path="/sales/orders" element={<SalesOrdersPage />} />
+        <Route path="/cash/vouchers" element={<CashVouchersPage />} />
+        <Route path="/cash/book" element={<CashBookPage />} />
+        <Route path="/cash/accounts" element={<CashAccountsPage />} />
+        <Route path="/debts/receivable" element={<DebtsPage key="AR" side="AR" />} />
+        <Route path="/debts/payable" element={<DebtsPage key="AP" side="AP" />} />
         <Route path="/sales/price-lists" element={<PriceListsPage />} />
         <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
         <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />

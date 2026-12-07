@@ -52,6 +52,8 @@ export function optionsUrl(key: string): string {
       return '/options/price-lists';
     case 'variants':
       return '/options/variants';
+    case 'cash-accounts':
+      return '/cash-accounts/options';
     default:
       return `/catalogs/${key}/options`;
   }

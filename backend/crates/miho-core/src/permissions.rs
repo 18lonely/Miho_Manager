@@ -75,6 +75,7 @@ pub const FEATURES: &[FeatureDef] = &[
     ("debt", "receivable", "Công nợ phải thu", VIEW_EXPORT),
     ("debt", "payable", "Công nợ phải trả", VIEW_EXPORT),
     ("debt", "reconciliation", "Đối chiếu công nợ", DOC),
+    ("debt", "opening", "Công nợ đầu kỳ", &[("view", "Xem"), ("create", "Nhập"), ("delete", "Xoá")]),
     // Kế toán quản trị
     ("accounting", "period", "Kỳ kế toán", &[("view", "Xem"), ("open", "Mở kỳ"), ("close", "Khoá kỳ"), ("reopen", "Mở lại kỳ")]),
     ("accounting", "account", "Hệ thống tài khoản", CRUD),

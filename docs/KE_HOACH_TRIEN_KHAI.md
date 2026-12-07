@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 07/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng) và phần lõi giai đoạn 5 (đơn bán hàng) |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng) phần lõi giai đoạn 5 (đơn bán hàng) và phần P0 giai đoạn 7 (sổ quỹ, công nợ) |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -23,18 +23,18 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
 | 3 | Engine kho & giá vốn | P0/P1 | 5 | 1 | 4 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, giữ hàng, phiếu nhập/xuất khác, tồn kho & thẻ kho xong; còn tính lại giá vốn, chuyển kho, hàng lỗi, kiểm kê |
 | 4 | Mua hàng | P0/P1 | 5 | 0 | 2 | 🟡 Phần P0 xong (PO, duyệt, nhập kho theo PO, công nợ NCC, in PO); còn chi phí mua hàng, trả hàng NCC |
-| 5 | Bán hàng | P0/P1 | 7 | 3 | 1 | 🟡 Đơn bán đủ vòng đời (duyệt, giữ hàng, xuất kho, giao, giao thất bại, huỷ), in A4/A5/K80; còn bút toán (chờ engine hạch toán), thu / hoàn tiền (chờ Sổ quỹ), tab chi phí đơn |
+| 5 | Bán hàng | P0/P1 | 8 | 2 | 1 | 🟡 Đơn bán đủ vòng đời (duyệt, giữ hàng, xuất kho, giao, giao thất bại, thu tiền → tự Hoàn tất, huỷ có hoàn tiền), in A4/A5/K80; còn bút toán (chờ engine hạch toán), tab chi phí đơn |
 | 6 | Đổi trả | P1 | 1 | 0 | 3 | ⬜ Mới có schema |
-| 7 | Sổ quỹ, công nợ, đối soát | P0/P1/P2 | 1 | 0 | 7 | ⬜ Mới có schema |
+| 7 | Sổ quỹ, công nợ, đối soát | P0/P1/P2 | 5 | 1 | 2 | 🟡 Phần P0 xong (tài khoản quỹ, phiếu thu/chi/chuyển quỹ có cấn trừ, sổ quỹ, công nợ & tuổi nợ, công nợ đầu kỳ); còn bút toán của phiếu, đối soát COD/sàn (P1), biên bản đối chiếu (P2) |
 | 8 | Chi phí, lương, phân bổ | P1/P2 | 2 | 0 | 3 | ⬜ Mới có schema |
 | 9 | Kế toán | P0/P1/P2 | 2 | 0 | 9 | ⬜ Mới có schema & dữ liệu mẫu |
 | 10 | Báo cáo | P1/P2 | 0 | 0 | 4 | ⬜ |
 | 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
 | 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
 
-**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Đã có đơn mua hàng: tạo → duyệt → nhập kho theo PO nhiều lần (chặn nhận vượt %), ghi công nợ phải trả NCC khi nhập, in PO. Đã có đơn bán hàng: bảng tính dùng chung với PO, duyệt 1 cấp theo quy tắc, xác nhận giữ hàng theo lô (FEFO), xuất kho theo đơn (chọn lô/serial, chốt giá vốn), bàn giao ĐVVC, đã giao (ghi công nợ phải thu theo bên thu tiền), giao thất bại → giao lại / nhập hoàn kho → xuất lại / huỷ, lịch sử đơn, in đơn A4 / phiếu giao A5 / bill K80. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua hàng, trả hàng NCC, đổi trả, đối soát COD, quỹ, màn hình công nợ, kế toán, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Đã có đơn mua hàng: tạo → duyệt → nhập kho theo PO nhiều lần (chặn nhận vượt %), ghi công nợ phải trả NCC khi nhập, in PO. Đã có sổ quỹ và công nợ: tài khoản quỹ (số dư tự tính), phiếu thu / chi / chuyển quỹ ghi sổ ngay, cấn trừ vào chứng từ còn nợ (đơn bán, phiếu nhập mua, số dư đầu kỳ), tiền đặt cọc đơn, sổ quỹ in được, công nợ phải thu / phải trả theo open item kèm tuổi nợ và sổ chi tiết, nhập công nợ đầu kỳ. Đã có đơn bán hàng: bảng tính dùng chung với PO, duyệt 1 cấp theo quy tắc, xác nhận giữ hàng theo lô (FEFO), xuất kho theo đơn (chọn lô/serial, chốt giá vốn), bàn giao ĐVVC, đã giao (ghi công nợ phải thu theo bên thu tiền), giao thất bại → giao lại / nhập hoàn kho → xuất lại / huỷ, thu tiền đơn (tự Hoàn tất khi thu đủ), huỷ đơn đã thu (hoàn tiền / giữ làm trả trước), lịch sử đơn, in đơn A4 / phiếu giao A5 / bill K80. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua hàng, trả hàng NCC, đổi trả, đối soát COD, đối chiếu công nợ, chi phí, kế toán, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
 
-**Việc ưu tiên tiếp theo:** giai đoạn 7 (tài khoản quỹ, phiếu thu/chi cấn trừ công nợ, thu tiền đơn → đơn tự Hoàn tất, màn hình công nợ & tuổi nợ) và engine hạch toán giai đoạn 9 (để sinh bút toán 157 / doanh thu cho đơn bán), theo lịch T6 11/12.
+**Việc ưu tiên tiếp theo:** engine hạch toán giai đoạn 9 (bút toán tự động cho phiếu kho, đơn bán 157 / doanh thu / giá vốn, nhập mua, phiếu thu / chi; Sổ nhật ký chung; màn hình Hệ thống tài khoản và Ánh xạ), theo lịch T6 11/12.
 
 ---
 
@@ -46,7 +46,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
 | T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | ✅ Xong sớm từ 07/12 (tính lại giá vốn bình quân cuối kỳ khi đóng kỳ làm cùng giai đoạn 9) |
 | T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ✅ Xong sớm từ 07/12 (bút toán của đơn bán làm cùng engine hạch toán, thu tiền làm cùng Sổ quỹ) |
-| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | ⬜ |
+| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | 🟡 Sổ quỹ, công nợ & tuổi nợ xong sớm từ 07/12; còn engine hạch toán + NKC, đổi trả, chuyển kho, hàng lỗi, kiểm kê |
 | T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
 | CN 13/12 | **Go-live**: nhập danh mục, tạo người dùng, kiểm kê đầu kỳ để nhập tồn đầu, số dư quỹ đầu; hướng dẫn nhanh; theo dõi lỗi | Hệ thống vận hành | ⬜ |
 | 14–20/12 | Sửa lỗi phát sinh; hoàn thiện P1 còn thiếu; làm P2 | Hoàn thiện | ⬜ |
@@ -174,8 +174,8 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 - [x] Quy tắc duyệt 1 cấp: chiết khấu vượt %, vượt hạn mức nợ, giá dưới giá vốn, tổng đơn lớn; ngưỡng lấy từ `system_settings.sales_approval` (để trống = chưa áp dụng); người có `sales.order.approve` duyệt / từ chối; lý do hiện trên đơn (`miho_core::sales`, có unit test) (P0)
 - [x] Xác nhận → giữ hàng theo lô (FEFO); thiếu tồn → chặn, báo các SKU thiếu; mở lại về Nháp để sửa thì nhả giữ hàng (P0)
 - [ ] 🟡 Xuất hàng → tự sinh phiếu xuất, chốt giá vốn, bút toán 157 (P0): thủ kho chọn lô (gợi ý theo lô đang giữ) / serial, phiếu xuất bán ghi sổ ngay qua engine kho, giá vốn ghi vào dòng đơn và đơn. Còn thiếu: bút toán Nợ 157 / Có 156 (chờ engine hạch toán giai đoạn 9)
-- [ ] 🟡 Đang vận chuyển, đã giao (ghi doanh thu, công nợ theo bên thu tiền), giao thất bại, giao lại, hoàn tất tự động (P0): bàn giao ĐVVC (bắt buộc mã vận đơn), đã giao ghi công nợ phải thu cho KH / ĐVVC thu hộ / sàn (hạn = ngày giao + số ngày được nợ), giao thất bại → giao lại, hoặc nhập hoàn kho (phiếu đảo, ghi phí ship chiều về vào chi phí đơn) → xuất lại / huỷ. Còn thiếu: bút toán doanh thu / giá vốn (giai đoạn 9); tự Hoàn tất khi thu đủ cần phiếu thu (giai đoạn 7), hiện chỉ hoàn tất ngay lúc giao nếu đơn đã thu đủ
-- [ ] 🟡 Huỷ đơn: nhả giữ hàng; đơn đã thu chọn hoàn tiền hoặc giữ làm tiền trả trước (P0): huỷ từ Nháp / Chờ duyệt / Đã xác nhận / Giao thất bại đã về kho, bắt buộc lý do, nhả giữ hàng. Còn thiếu: chọn hoàn tiền / giữ làm trả trước (cần Sổ quỹ, giai đoạn 7)
+- [ ] 🟡 Đang vận chuyển, đã giao (ghi doanh thu, công nợ theo bên thu tiền), giao thất bại, giao lại, hoàn tất tự động (P0): bàn giao ĐVVC (bắt buộc mã vận đơn), đã giao ghi công nợ phải thu cho KH / ĐVVC thu hộ / sàn (hạn = ngày giao + số ngày được nợ), giao thất bại → giao lại, hoặc nhập hoàn kho (phiếu đảo, ghi phí ship chiều về vào chi phí đơn) → xuất lại / huỷ. Tự Hoàn tất khi đã giao và thu đủ (phiếu thu gắn đơn; huỷ phiếu thu làm số đã thu giảm thì đơn quay về Đã giao). Còn thiếu: bút toán doanh thu / giá vốn (giai đoạn 9)
+- [x] Huỷ đơn: nhả giữ hàng; đơn đã thu chọn hoàn tiền hoặc giữ làm tiền trả trước (P0): huỷ từ Nháp / Chờ duyệt / Đã xác nhận / Giao thất bại đã về kho, bắt buộc lý do; đơn đã thu thì chọn hoàn tiền (tự lập phiếu chi ghi sổ) hoặc giữ làm tiền khách trả trước
 - [x] In đơn A4, phiếu giao A5, bill K80 bằng mẫu mặc định (in từ trình duyệt) (P0)
 - [ ] Tab Chi phí đơn hàng, lãi gộp và lãi ròng đơn (P1). Hiện mới ghi phí ship chiều về khi nhập hoàn kho
 
@@ -195,15 +195,17 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 ### Giai đoạn 7 — Sổ quỹ, công nợ, đối soát (P0, P1, P2)
 
 - [x] Schema: `cash_accounts`, `cash_vouchers`, `cash_voucher_allocations`, `debt_entries`, `debt_settlements`, `debt_reconciliations`, `cod_settlements`, `cod_settlement_lines`
-- [ ] Tài khoản quỹ, số dư đầu (P0)
-- [ ] Phiếu thu, phiếu chi, chuyển quỹ nội bộ: ghi sổ ngay, huỷ sinh bút toán đảo, cấn trừ vào chứng từ còn nợ (P0)
-- [ ] Nhật ký thu chi theo quỹ, số dư luỹ kế, in sổ quỹ (P0)
-- [ ] Công nợ phải thu / phải trả theo open item, tuổi nợ theo nhóm cấu hình được (P0)
-- [ ] Nhập công nợ đầu kỳ (P0)
+- [x] Tài khoản quỹ, số dư đầu (P0): tiền mặt / ngân hàng / ví, gắn TK 111x / 112x / 113x, thủ quỹ, quỹ mặc định; số dư hiện tại tự tính
+- [ ] 🟡 Phiếu thu, phiếu chi, chuyển quỹ nội bộ: ghi sổ ngay, huỷ sinh bút toán đảo, cấn trừ vào chứng từ còn nợ (P0): nháp → ghi sổ (không duyệt) → huỷ bắt buộc lý do; TK Nợ / Có tự điền từ quỹ và TK đối ứng mặc định của loại thu / chi, sửa được; TK đối ứng 131 / 331 thì ghi công nợ và cấn trừ chứng từ chọn tay hoặc tự phân bổ theo hạn cũ trước, phần dư là trả trước; phiếu thu gắn đơn chưa giao là tiền đặt cọc; huỷ phiếu bỏ cấn trừ và ghi dòng công nợ đảo; in mẫu 01-TT / 02-TT (`cash_vouchers.rs`, `miho_core::debt`). Còn thiếu: bút toán của phiếu (giai đoạn 9); cấn trừ tiền trả trước còn dư vào khoản phải thu mà không qua thu tiền mới
+- [x] Nhật ký thu chi theo quỹ, số dư luỹ kế, in sổ quỹ (P0): danh sách phiếu lọc theo quỹ / loại / trạng thái / ngày; Sổ quỹ có số dư đầu kỳ, tổng thu, tổng chi, số dư luỹ kế từng dòng, in theo mẫu S07-DN / S08-DN rút gọn
+- [x] Công nợ phải thu / phải trả theo open item, tuổi nợ theo nhóm cấu hình được (P0): tổng hợp theo đối tác (số dư, quá hạn, các nhóm tuổi nợ theo `system_settings.aging_buckets`, trả trước, hạn mức), sổ chi tiết có số dư luỹ kế; Sales chỉ thấy KH mình phụ trách
+- [x] Nhập công nợ đầu kỳ (P0): từng khoản theo đối tác, có hạn thanh toán để tính tuổi nợ; xoá được khi chưa cấn trừ (quyền `debt.opening.*`)
 - [ ] Đối soát COD / tiền sàn, import bảng kê Excel (P1)
 - [ ] Biên bản đối chiếu công nợ, xuất PDF/Excel (P2)
 
 **Kiểm tra:** thu tiền một phần cho 2 đơn → tự cấn trừ đơn hạn cũ trước; số dư quỹ, công nợ và trạng thái thanh toán đơn cập nhật đúng.
+
+Đã kiểm 07/12 qua API trên CSDL tạm: đặt cọc 3.000 cho đơn 10.000 → Thanh toán một phần; thu vượt số còn phải thu bị chặn; giao hàng tự cấn trừ cọc (còn nợ 7.000); thu nốt → Hoàn tất; huỷ phiếu thu → đơn về Đã giao, công nợ mở lại 7.000; phiếu thu 9.000 cấn trừ 7.000, còn 2.000 trả trước; cấn trừ khi TK đối ứng không phải 131 / 331 bị chặn; huỷ đơn đã cọc → hoàn tiền tự lập phiếu chi (Đã hoàn tiền) / giữ làm trả trước; công nợ đầu kỳ NCC 500.000 quá hạn 40 ngày vào nhóm 31–60, trả 300.000 còn 200.000, không xoá được số dư đầu kỳ đã cấn trừ; số dư cuối sổ chi tiết khớp bảng tổng hợp; chuyển quỹ Nợ 1121 / Có 1111; số dư quỹ và sổ quỹ (đầu kỳ, tổng thu, tổng chi, luỹ kế) khớp tính tay.
 
 ### Giai đoạn 8 — Chi phí, lương, phân bổ (P1, P2)
 
@@ -242,7 +244,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 
 ### Giai đoạn 11 — Tiện ích dùng chung (P0, P1, P2)
 
-- [ ] 🟡 Mẫu in mặc định cho đơn, phiếu giao, bill K80, phiếu nhập/xuất, phiếu thu/chi, PO (P0): đã có PO, đơn bán A4, phiếu giao A5, bill K80 (in qua trình duyệt); còn phiếu nhập/xuất, phiếu thu/chi
+- [ ] 🟡 Mẫu in mặc định cho đơn, phiếu giao, bill K80, phiếu nhập/xuất, phiếu thu/chi, PO (P0): đã có PO, đơn bán A4, phiếu giao A5, bill K80, phiếu thu / chi (01-TT / 02-TT), sổ quỹ (in qua trình duyệt); còn phiếu nhập/xuất
 - [ ] Thiết kế mẫu in kéo thả bằng pdfme (P2)
 - [ ] 🟡 Đính kèm trên chứng từ: bảng `attachments` và component `FileUpload` đã có; chưa gắn vào chứng từ nào
 - [ ] Thông báo trong app realtime qua SSE (P1)
@@ -322,6 +324,11 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Bên thu tiền COD / sàn | Đối tượng công nợ theo bên thu tiền | Đối tác công nợ lấy từ ĐVVC (`shipping_carriers.partner_id`) hoặc kênh bán (`sales_channels.partner_id`), nên cần khai báo trong danh mục trước. Tiền COD nhỏ hơn tổng thì phần còn lại ghi nợ khách hàng |
 | Xuất kho theo đơn bán | Thủ kho xuất theo đơn | Xuất một lần đủ cả đơn (không xuất từng phần); số lượng chọn theo lô / serial tính theo ĐVT cơ sở |
 | Giao thất bại, hàng về kho | Phiếu nhập hoàn (Nợ 156 / Có 157) | Phiếu đảo của phiếu xuất bán (hàng về đúng lớp giá đã xuất); đơn ở lại "Giao thất bại" tới khi xuất lại hoặc huỷ |
+| Số dư tài khoản quỹ | Cột "Số dư hiện tại" lưu trên quỹ | Tính khi đọc = số dư đầu + các phiếu đã ghi sổ; cột `cash_accounts.current_balance` không dùng. Không chặn chi làm số dư quỹ âm |
+| Phiếu thu / chi ghi công nợ | Theo đối tượng của phiếu | Theo TK đối ứng: 131 → phải thu, 331 → phải trả (TK khác không ghi công nợ dù có chọn đối tượng). TK đối ứng mặc định lưu ở `lookup_values.meta.gl_account` của loại thu / chi (Tạm ứng chưa có TK mặc định vì hệ thống TK mẫu chưa có 141) |
+| Ngày chứng từ / ngày hạch toán phiếu thu chi | Hai ngày riêng | Một ngày (ngày hạch toán = ngày chứng từ) |
+| Tiền đặt cọc đơn | Có 131 chi tiết đơn | Phiếu thu gắn đơn chưa giao ghi Có 131 của khách (chưa cấn trừ), tự cấn trừ vào khoản phải thu khi đơn được giao. Huỷ đơn chọn "giữ làm trả trước" thì bỏ gắn phiếu khỏi đơn, tiền thành trả trước chung của khách |
+| Nhóm tuổi nợ | Cấu hình được | Đọc từ `system_settings.aging_buckets` (mặc định [0, 30, 60, 90]); chưa có màn hình sửa |
 | Thủ kho xem đơn bán | Thủ kho xuất hàng theo danh sách "Chờ xuất" | API cho người có `inventory.issue.post` xem đơn (theo kho được gán); menu "Đơn bán hàng" vẫn cần `sales.order.view`. Chưa có màn "Chờ xuất" riêng, lọc trạng thái Đã xác nhận trên danh sách đơn |
 
 Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.

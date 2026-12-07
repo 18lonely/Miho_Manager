@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Row,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -81,6 +81,7 @@ interface SoDetail {
   shipping_phone: string;
   shipping_address: string;
   collection_method: string;
+  receivable_partner_id: number;
   receivable_partner_name: string;
   cod_amount: string;
   tracking_no: string | null;
@@ -105,6 +106,10 @@ interface SoDetail {
   created_by_name: string | null;
   version: number;
   lines: SoLine[];
+  payments: {
+    voucher_id: number; code: string; voucher_type: 'RECEIPT' | 'PAYMENT'; posting_date: string; amount: string; status: string;
+    cash_account_name: string;
+  }[];
   reservations: { line_id: number; lot_id: number | null; lot_no: string | null; exp_date: string | null; qty: string }[];
   documents: {
     id: number; code: string; doc_date: string; status: string; total_value: string | null; reversal_of_code: string | null;
@@ -127,7 +132,7 @@ const DISCOUNT_TYPES = [{ value: 'AMOUNT', label: 'đ' }, { value: 'PERCENT', la
 const EVENT_LABEL: Record<string, string> = {
   CREATE: 'Tạo đơn', UPDATE: 'Sửa đơn', SUBMIT: 'Gửi duyệt', APPROVE: 'Duyệt', REJECT: 'Từ chối duyệt', CONFIRM: 'Xác nhận',
   REOPEN: 'Mở lại để sửa', SHIP: 'Xuất kho', HANDOVER: 'Bàn giao ĐVVC', DELIVER: 'Đã giao', COMPLETE: 'Hoàn tất',
-  FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn',
+  FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn', UNCOMPLETE: 'Bỏ hoàn tất',
 };
 
 const disc = (type: string | null | undefined, value: number | undefined, base: number) =>
@@ -310,7 +315,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
   );
 }
 
-type ActionModal = 'handover' | 'return' | 'cancel' | null;
+type ActionModal = 'handover' | 'return' | 'cancel' | 'collect' | null;
 
 export default function SalesOrdersPage() {
   const { can } = useAuth();
@@ -332,6 +337,7 @@ export default function SalesOrdersPage() {
   const odValue = Form.useWatch('order_discount_value', form) as number | undefined;
   const shippingFee = Form.useWatch('shipping_fee', form) as number | undefined;
   const method = Form.useWatch('collection_method', form) as string | undefined;
+  const paidHandling = Form.useWatch('paid_handling', modalForm) as string | undefined;
   const canOverride = can('sales.order.price_override');
 
   const list = usePaged<SoRow>('/sales-orders', { ...filters, page, page_size: 20 });
@@ -436,8 +442,16 @@ export default function SalesOrdersPage() {
   });
 
   const act = useMutation({
-    mutationFn: async ({ path, body = {}, method: m = 'post' }: { path: string; body?: unknown; method?: 'post' | 'delete' }) =>
-      m === 'delete' ? (await api.delete(path), null) : (await api.post<SoDetail>(path, body)).data,
+    mutationFn: async ({ path, body = {}, method: m = 'post', reloadOrder }: {
+      path: string; body?: unknown; method?: 'post' | 'delete'; reloadOrder?: boolean;
+    }) => {
+      if (m === 'delete') {
+        await api.delete(path);
+        return null;
+      }
+      const d = (await api.post<SoDetail>(path, body)).data;
+      return reloadOrder ? (await api.get<SoDetail>(`/sales-orders/${detail!.id}`)).data : d;
+    },
     onSuccess: async (d) => {
       message.success('Đã cập nhật đơn hàng');
       setModal(null);
@@ -459,15 +473,45 @@ export default function SalesOrdersPage() {
   const shipped = detail?.lines.some((l) => Number(l.shipped_qty) > 0) ?? false;
   const failedReturned = status === 'DELIVERY_FAILED' && !shipped;
   const canShip = can('inventory.issue.create') && can('inventory.issue.post');
+  const paid = Number(detail?.paid_amount ?? 0);
+  const remaining = Number(detail?.total_amount ?? 0) - paid;
+  const delivered = status === 'DELIVERED' || status === 'COMPLETED';
+  const collectFromCollector = delivered && detail?.collection_method !== 'DIRECT';
+  const canCollect = !!id && !['CANCELLED', 'COMPLETED'].includes(status ?? '') && remaining > 0
+    && can('cash.voucher.create') && can('cash.voucher.post');
 
   const openModal = (m: ActionModal) => {
     modalForm.resetFields();
     if (m === 'handover') modalForm.setFieldsValue({ tracking_no: detail?.tracking_no, carrier_id: detail?.carrier_id });
     if (m === 'return') modalForm.setFieldsValue({ return_fee: 0 });
+    if (m === 'collect') {
+      modalForm.setFieldsValue({
+        amount: Math.max(Number(detail?.total_amount ?? 0) - Number(detail?.paid_amount ?? 0), 0),
+        payer: collectFromCollector ? 'COLLECTOR' : 'CUSTOMER', payment_method: 'CASH', doc_date: dayjs(),
+      });
+    }
+    if (m === 'cancel' && paid > 0) modalForm.setFieldsValue({ paid_handling: 'REFUND' });
     setModal(m);
   };
   const submitModal = () => modalForm.validateFields().then((v) => {
-    const path = { handover: 'handover', return: 'return-to-stock', cancel: 'cancel' }[modal!];
+    if (modal === 'collect') {
+      const collector = v.payer === 'COLLECTOR';
+      const sale = lookups?.CASH_IN_TYPE?.find((x) => x.code === 'SALE');
+      act.mutate({
+        path: '/cash-vouchers',
+        body: {
+          voucher_type: 'RECEIPT', cash_account_id: v.cash_account_id, category_id: sale?.id,
+          doc_date: (v.doc_date as Dayjs | null)?.format(DATE), payment_method: v.payment_method, bank_reference: v.bank_reference,
+          object_type: collector ? (detail!.collection_method === 'COD' ? 'CARRIER' : 'MARKETPLACE') : 'CUSTOMER',
+          partner_id: collector ? detail!.receivable_partner_id : detail!.customer_id,
+          reason: `Thu tiền đơn ${detail!.code}`, amount: String(v.amount),
+          allocations: [{ doc_type: 'SALES_ORDER', doc_id: detail!.id, amount: String(v.amount) }], post: true,
+        },
+        reloadOrder: true,
+      });
+      return;
+    }
+    const path = { handover: 'handover', return: 'return-to-stock', cancel: 'cancel' }[modal as 'handover' | 'return' | 'cancel'];
     act.mutate({ path: `/sales-orders/${id}/${path}`, body: { ...v, return_fee: v.return_fee != null ? String(v.return_fee) : undefined } });
   }).catch(() => undefined);
 
@@ -573,6 +617,7 @@ export default function SalesOrdersPage() {
             {id && status === 'DELIVERY_FAILED' && shipped && can('inventory.receipt.create') && (
               <Button onClick={() => openModal('return')}>Nhập hoàn kho</Button>
             )}
+            {canCollect && <Button onClick={() => openModal('collect')}>Thu tiền</Button>}
             {id && (['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(status ?? '') || failedReturned) && can('sales.order.cancel') && (
               <Button danger onClick={() => openModal('cancel')}>Huỷ đơn</Button>
             )}
@@ -608,7 +653,11 @@ export default function SalesOrdersPage() {
                 {detail.collection_method === 'COD' && ` · COD ${fmtNumber(detail.cod_amount)}`}
               </Descriptions.Item>
               <Descriptions.Item label="Vận chuyển">{detail.carrier_name} {detail.tracking_no}</Descriptions.Item>
-              <Descriptions.Item label="Hạn thanh toán">{fmtDate(detail.due_date)}</Descriptions.Item>
+              <Descriptions.Item label="Thanh toán">
+                <LookupTag type="PAYMENT_STATUS" code={detail.payment_status} /> Đã thu {fmtNumber(detail.paid_amount)}
+                {remaining > 0 && detail.status !== 'CANCELLED' && ` · còn ${fmtNumber(remaining)}`}
+                {detail.due_date && ` · hạn ${fmtDate(detail.due_date)}`}
+              </Descriptions.Item>
               <Descriptions.Item label="Ghi chú" span={2}>{detail.note}</Descriptions.Item>
               <Descriptions.Item label="Ghi chú nội bộ">{detail.internal_note}</Descriptions.Item>
               {detail.status === 'CANCELLED' && (
@@ -655,6 +704,23 @@ export default function SalesOrdersPage() {
                       {Number(detail.direct_cost_amount) > 0 && <> · Chi phí đơn {fmtNumber(detail.direct_cost_amount)}</>}
                     </Typography.Paragraph>
                   </>
+                ),
+              },
+              {
+                key: 'payments', label: `Thanh toán (${detail.payments.length})`, children: (
+                  <Table
+                    rowKey={(r) => `${r.voucher_id}`} size="small" pagination={false} dataSource={detail.payments}
+                    locale={{ emptyText: 'Chưa thu tiền' }}
+                    columns={[
+                      { title: 'Số phiếu', dataIndex: 'code', width: 130 },
+                      { title: 'Loại', dataIndex: 'voucher_type', width: 120, render: (v) => (v === 'RECEIPT' ? 'Phiếu thu' : 'Phiếu chi hoàn') },
+                      { title: 'Ngày', dataIndex: 'posting_date', width: 110, render: fmtDate },
+                      { title: 'Quỹ', dataIndex: 'cash_account_name' },
+                      { title: 'Số tiền', dataIndex: 'amount', width: 130, align: 'right', render: fmtNumber },
+                      { title: 'Trạng thái', dataIndex: 'status', width: 120,
+                        render: (v) => ({ DRAFT: <Tag>Nháp</Tag>, POSTED: <Tag color="green">Đã ghi sổ</Tag>, CANCELLED: <Tag color="red">Đã huỷ</Tag> }[v as string]) },
+                    ]}
+                  />
                 ),
               },
               {
@@ -841,7 +907,7 @@ export default function SalesOrdersPage() {
 
       <Modal
         open={modal !== null}
-        title={{ handover: 'Bàn giao ĐVVC', return: 'Nhập hoàn kho (giao thất bại)', cancel: 'Huỷ đơn' }[modal ?? 'cancel']}
+        title={{ handover: 'Bàn giao ĐVVC', return: 'Nhập hoàn kho (giao thất bại)', cancel: 'Huỷ đơn', collect: 'Thu tiền đơn' }[modal ?? 'cancel']}
         onCancel={() => setModal(null)}
         onOk={submitModal}
         confirmLoading={act.isPending}
@@ -874,6 +940,54 @@ export default function SalesOrdersPage() {
                 <LookupSelect type="CANCEL_REASON" />
               </Form.Item>
               <Form.Item name="note" label="Ghi chú"><Input /></Form.Item>
+              {paid > 0 && (
+                <>
+                  <Form.Item name="paid_handling" label={`Đơn đã thu ${fmtNumber(paid)}`}>
+                    <Radio.Group options={[{ value: 'REFUND', label: 'Hoàn tiền cho khách' }, { value: 'KEEP', label: 'Giữ làm tiền khách trả trước' }]} />
+                  </Form.Item>
+                  {paidHandling === 'REFUND' && (
+                    <Form.Item name="refund_cash_account_id" label="Chi hoàn từ quỹ" rules={[{ required: true, message: 'Chọn quỹ' }]}>
+                      <RefSelect catalog="cash-accounts" />
+                    </Form.Item>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {modal === 'collect' && detail && (
+            <>
+              {collectFromCollector && (
+                <Form.Item name="payer" label="Bên nộp tiền">
+                  <Radio.Group options={[
+                    { value: 'COLLECTOR', label: `${detail.receivable_partner_name} (thu hộ)` },
+                    { value: 'CUSTOMER', label: detail.customer_name },
+                  ]} />
+                </Form.Item>
+              )}
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item name="cash_account_id" label="Quỹ" rules={[{ required: true, message: 'Chọn quỹ' }]}>
+                    <RefSelect catalog="cash-accounts" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="amount" label={`Số tiền (còn phải thu ${fmtNumber(remaining)})`} rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                    <InputNumber<number> min={1} max={remaining} style={{ width: '100%' }} {...money} />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item name="doc_date" label="Ngày"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} /></Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item name="payment_method" label="Hình thức">
+                    <Select options={[{ value: 'CASH', label: 'Tiền mặt' }, { value: 'TRANSFER', label: 'Chuyển khoản' }]} />
+                  </Form.Item>
+                </Col>
+                <Col span={8}><Form.Item name="bank_reference" label="Mã giao dịch"><Input /></Form.Item></Col>
+              </Row>
+              {!delivered && (
+                <Typography.Paragraph type="secondary">Đơn chưa giao: số tiền ghi là tiền đặt cọc, tự cấn trừ khi đơn được giao.</Typography.Paragraph>
+              )}
             </>
           )}
         </Form>

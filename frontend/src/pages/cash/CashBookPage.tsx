@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { Button, Card, DatePicker, Descriptions, Select, Space, Table } from 'antd';
+import { PrinterOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import dayjs, { type Dayjs } from 'dayjs';
+import { api } from '@/api/client';
+import { fmtNumber } from '@/components/common';
+import { useCashAccounts, type CashAccount } from './CashAccountsPage';
+
+interface BookRow {
+  id: number;
+  code: string;
+  voucher_type: string;
+  posting_date: string;
+  reason: string;
+  object_name: string | null;
+  receipt: string;
+  payment: string;
+  balance: string;
+}
+
+interface Book {
+  account: CashAccount;
+  from: string;
+  to: string;
+  opening: string;
+  total_in: string;
+  total_out: string;
+  closing: string;
+  items: BookRow[];
+}
+
+const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
+
+/** In sổ quỹ (mẫu S07-DN / S08-DN rút gọn) qua hộp thoại in của trình duyệt. */
+function printBook(b: Book) {
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  const n = (v: string | number) => esc(fmtNumber(v));
+  const rows = b.items.map((r) => `<tr><td>${esc(fmtDate(r.posting_date))}</td><td>${r.voucher_type !== 'PAYMENT' && Number(r.receipt) ? esc(r.code) : ''}</td>
+    <td>${Number(r.payment) ? esc(r.code) : ''}</td><td>${esc(r.reason)}${r.object_name ? ` — ${esc(r.object_name)}` : ''}</td>
+    <td class="r">${Number(r.receipt) ? n(r.receipt) : ''}</td><td class="r">${Number(r.payment) ? n(r.payment) : ''}</td><td class="r">${n(r.balance)}</td></tr>`).join('');
+  const title = b.account.account_type === 'CASH' ? 'SỔ QUỸ TIỀN MẶT' : 'SỔ TIỀN GỬI';
+  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${title}</title><style>
+    body{font-family:Arial,sans-serif;font-size:12px;margin:16px}h1{text-align:center;font-size:18px;margin:4px 0}.c{text-align:center}
+    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #999;padding:3px 5px}th{background:#f0f0f0}.r{text-align:right}
+    .sign{display:flex;justify-content:space-around;margin-top:30px;text-align:center}</style></head><body>
+    <h1>${title}</h1><div class="c">Quỹ: <b>${esc(b.account.code)} - ${esc(b.account.name)}</b> (TK ${esc(b.account.gl_account_code)})</div>
+    <div class="c">Từ ngày ${esc(fmtDate(b.from))} đến ngày ${esc(fmtDate(b.to))}</div>
+    <table><thead><tr><th>Ngày</th><th>Số phiếu thu</th><th>Số phiếu chi</th><th>Diễn giải</th><th>Thu</th><th>Chi</th><th>Tồn</th></tr></thead>
+    <tbody><tr><td colspan="6"><b>Số dư đầu kỳ</b></td><td class="r"><b>${n(b.opening)}</b></td></tr>${rows}</tbody>
+    <tfoot><tr><td colspan="4"><b>Cộng phát sinh</b></td><td class="r"><b>${n(b.total_in)}</b></td><td class="r"><b>${n(b.total_out)}</b></td><td></td></tr>
+    <tr><td colspan="6"><b>Số dư cuối kỳ</b></td><td class="r"><b>${n(b.closing)}</b></td></tr></tfoot></table>
+    <div class="sign"><div><b>Thủ quỹ</b><br><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br><i>(Ký, họ tên)</i></div>
+    <div><b>Giám đốc</b><br><i>(Ký, họ tên, đóng dấu)</i></div></div>
+    <script>window.onload=()=>window.print()</script></body></html>`;
+  const w = window.open('', '_blank');
+  if (w) {
+    w.document.write(html);
+    w.document.close();
+  }
+}
+
+export default function CashBookPage() {
+  const { data: accounts } = useCashAccounts();
+  const [account, setAccount] = useState<number>();
+  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
+  const accountId = account ?? accounts?.find((a) => a.is_default)?.id ?? accounts?.[0]?.id;
+  const book = useQuery({
+    queryKey: ['cash-book', accountId, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD')],
+    enabled: !!accountId,
+    queryFn: async () => (await api.get<Book>(`/cash-accounts/${accountId}/book`, {
+      params: { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') },
+    })).data,
+  });
+  const b = book.data;
+  return (
+    <Card title="Sổ quỹ" extra={b && <Button icon={<PrinterOutlined />} onClick={() => printBook(b)}>In sổ quỹ</Button>}>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Select style={{ width: 280 }} value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
+          options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
+          onChange={(r) => r?.[0] && r[1] && setRange([r[0], r[1]])} />
+      </Space>
+      {b && (
+        <Descriptions size="small" bordered column={4} style={{ marginBottom: 12 }}>
+          <Descriptions.Item label="Số dư đầu kỳ">{fmtNumber(b.opening)}</Descriptions.Item>
+          <Descriptions.Item label="Tổng thu">{fmtNumber(b.total_in)}</Descriptions.Item>
+          <Descriptions.Item label="Tổng chi">{fmtNumber(b.total_out)}</Descriptions.Item>
+          <Descriptions.Item label="Số dư cuối kỳ"><b>{fmtNumber(b.closing)}</b></Descriptions.Item>
+        </Descriptions>
+      )}
+      <Table<BookRow>
+        rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={{ pageSize: 100 }}
+        columns={[
+          { title: 'Ngày', dataIndex: 'posting_date', width: 100, render: fmtDate },
+          { title: 'Số phiếu', dataIndex: 'code', width: 120 },
+          { title: 'Diễn giải', dataIndex: 'reason' },
+          { title: 'Đối tượng', dataIndex: 'object_name', width: 220 },
+          { title: 'Thu', dataIndex: 'receipt', width: 130, align: 'right', render: (v) => (Number(v) ? fmtNumber(v) : '') },
+          { title: 'Chi', dataIndex: 'payment', width: 130, align: 'right', render: (v) => (Number(v) ? fmtNumber(v) : '') },
+          { title: 'Tồn', dataIndex: 'balance', width: 140, align: 'right', render: fmtNumber },
+        ]}
+      />
+    </Card>
+  );
+}

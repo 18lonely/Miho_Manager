@@ -1,0 +1,187 @@
+//! Công nợ theo chứng từ (open item, §5.11): mỗi chứng từ tăng / giảm nợ là một dòng `debt_entries` có phần
+//! chưa cấn trừ `open_amount`; cấn trừ ghi `debt_settlements` giữa một dòng bên Nợ và một dòng bên Có.
+//! Phải thu (AR): Nợ = tăng phải thu (đơn đã giao, hoàn tiền KH), Có = giảm (thu tiền).
+//! Phải trả (AP): Có = tăng phải trả (nhập kho mua), Nợ = giảm (trả tiền NCC). Chạy TRONG giao dịch của chứng từ.
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use sqlx::{MySql, Transaction};
+
+use crate::{AppError, AppResult};
+
+type Tx<'a> = Transaction<'a, MySql>;
+
+pub struct NewEntry<'a> {
+    pub partner_id: u64,
+    /// AR | AP
+    pub side: &'a str,
+    pub doc_type: &'a str,
+    pub doc_id: u64,
+    pub doc_code: &'a str,
+    pub doc_date: NaiveDate,
+    pub due_date: Option<NaiveDate>,
+    pub debit: Decimal,
+    pub credit: Decimal,
+    pub description: String,
+    pub period_id: Option<u64>,
+}
+
+/// Ghi một dòng công nợ, phần chưa cấn trừ = toàn bộ số tiền.
+pub async fn add_entry(tx: &mut Tx<'_>, e: NewEntry<'_>) -> AppResult<u64> {
+    Ok(sqlx::query(
+        "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
+                                   description, period_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(e.partner_id)
+    .bind(e.side)
+    .bind(e.doc_type)
+    .bind(e.doc_id)
+    .bind(e.doc_code)
+    .bind(e.doc_date)
+    .bind(e.due_date)
+    .bind(e.debit)
+    .bind(e.credit)
+    .bind(e.debit + e.credit)
+    .bind(e.description)
+    .bind(e.period_id)
+    .execute(&mut **tx)
+    .await?
+    .last_insert_id())
+}
+
+/// Cấn trừ `amount` giữa hai dòng công nợ ngược chiều của cùng đối tác, cùng phía. Khoá cả hai dòng.
+pub async fn settle(tx: &mut Tx<'_>, a: u64, b: u64, amount: Decimal, date: NaiveDate) -> AppResult<()> {
+    if amount <= Decimal::ZERO {
+        return Ok(());
+    }
+    // (id, đối tác, phía, là dòng bên Nợ, còn mở)
+    let mut rows: Vec<(u64, u64, String, bool, Decimal)> = Vec::new();
+    for id in [a.min(b), a.max(b)] {
+        let r: (u64, u64, String, bool, Decimal) =
+            sqlx::query_as("SELECT id, partner_id, side, debit > 0, open_amount FROM debt_entries WHERE id = ? FOR UPDATE")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await?;
+        rows.push(r);
+    }
+    let (x, y) = (&rows[0], &rows[1]);
+    if x.1 != y.1 || x.2 != y.2 || x.3 == y.3 {
+        return Err(AppError::Internal(anyhow::anyhow!("cấn trừ công nợ giữa hai dòng không tương ứng {a} / {b}")));
+    }
+    if x.4 < amount || y.4 < amount {
+        return Err(AppError::business("DEBT_OVER_SETTLE", "Số tiền cấn trừ lớn hơn phần còn nợ của chứng từ"));
+    }
+    let (debit, credit) = if x.3 { (x.0, y.0) } else { (y.0, x.0) };
+    sqlx::query("UPDATE debt_entries SET open_amount = open_amount - ? WHERE id IN (?, ?)")
+        .bind(amount)
+        .bind(debit)
+        .bind(credit)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO debt_settlements (debit_entry_id, credit_entry_id, amount, settled_date) VALUES (?, ?, ?, ?)")
+        .bind(debit)
+        .bind(credit)
+        .bind(amount)
+        .bind(date)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Bỏ mọi cấn trừ của một dòng công nợ (huỷ chứng từ): trả lại phần còn mở cho cả hai phía.
+pub async fn unsettle_all(tx: &mut Tx<'_>, entry: u64) -> AppResult<()> {
+    let rows: Vec<(u64, u64, u64, Decimal)> = sqlx::query_as(
+        "SELECT id, debit_entry_id, credit_entry_id, amount FROM debt_settlements
+          WHERE debit_entry_id = ? OR credit_entry_id = ? FOR UPDATE",
+    )
+    .bind(entry)
+    .bind(entry)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, debit, credit, amount) in rows {
+        sqlx::query("UPDATE debt_entries SET open_amount = open_amount + ? WHERE id IN (?, ?)")
+            .bind(amount)
+            .bind(debit)
+            .bind(credit)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM debt_settlements WHERE id = ?").bind(id).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+/// Phân bổ `amount` lần lượt vào các khoản còn mở (đã sắp theo hạn cũ trước); trả về (id, số cấn trừ).
+/// Phần thừa (nếu có) không phân bổ.
+pub fn allocate_oldest_first(open: &[(u64, Decimal)], amount: Decimal) -> Vec<(u64, Decimal)> {
+    let mut left = amount;
+    let mut out = Vec::new();
+    for &(id, open_amount) in open {
+        if left <= Decimal::ZERO {
+            break;
+        }
+        let take = open_amount.min(left);
+        if take > Decimal::ZERO {
+            out.push((id, take));
+            left -= take;
+        }
+    }
+    out
+}
+
+/// Nhóm tuổi nợ theo số ngày quá hạn và các mốc cấu hình (vd [0, 30, 60, 90]):
+/// 0 = chưa đến hạn, 1 = quá hạn 1–30, 2 = 31–60, 3 = 61–90, 4 = trên 90 ngày.
+pub fn aging_bucket(days_overdue: i64, bounds: &[i64]) -> usize {
+    if days_overdue <= bounds.first().copied().unwrap_or(0) {
+        return 0;
+    }
+    bounds.iter().skip(1).position(|b| days_overdue <= *b).map(|i| i + 1).unwrap_or(bounds.len())
+}
+
+/// Trạng thái thanh toán đơn theo số đã thu (sau hoàn) và tổng tiền.
+pub fn payment_status(total: Decimal, paid: Decimal) -> &'static str {
+    if paid <= Decimal::ZERO {
+        "UNPAID"
+    } else if paid < total {
+        "PARTIAL"
+    } else {
+        "PAID"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(v: i64) -> Decimal {
+        Decimal::from(v)
+    }
+
+    #[test]
+    fn allocate_oldest_first_partial() {
+        let open = [(1, d(100)), (2, d(50)), (3, d(70))];
+        assert_eq!(allocate_oldest_first(&open, d(120)), vec![(1, d(100)), (2, d(20))]);
+        assert_eq!(allocate_oldest_first(&open, d(500)), vec![(1, d(100)), (2, d(50)), (3, d(70))]);
+        assert!(allocate_oldest_first(&open, d(0)).is_empty());
+    }
+
+    #[test]
+    fn aging_buckets() {
+        let b = [0, 30, 60, 90];
+        assert_eq!(aging_bucket(-5, &b), 0);
+        assert_eq!(aging_bucket(0, &b), 0);
+        assert_eq!(aging_bucket(1, &b), 1);
+        assert_eq!(aging_bucket(30, &b), 1);
+        assert_eq!(aging_bucket(31, &b), 2);
+        assert_eq!(aging_bucket(90, &b), 3);
+        assert_eq!(aging_bucket(91, &b), 4);
+    }
+
+    #[test]
+    fn payment_status_by_paid() {
+        assert_eq!(payment_status(d(100), d(0)), "UNPAID");
+        assert_eq!(payment_status(d(100), d(40)), "PARTIAL");
+        assert_eq!(payment_status(d(100), d(100)), "PAID");
+        assert_eq!(payment_status(d(0), d(0)), "UNPAID");
+    }
+}

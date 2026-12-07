@@ -10,6 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use miho_core::debt::{add_entry, payment_status, settle, NewEntry};
 use miho_core::inventory::Direction;
 use miho_core::pricing::{calculate, round_dong, CalcError, LineCalc, LineInput, Totals};
 use miho_core::sales::{approval_reasons, discount_amount, discount_percent, ApprovalConfig, ApprovalFacts};
@@ -26,6 +27,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -294,11 +296,24 @@ struct EventOut {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct PaymentOut {
+    voucher_id: u64,
+    code: String,
+    voucher_type: String,
+    posting_date: NaiveDate,
+    amount: Decimal,
+    status: String,
+    cash_account_name: String,
+}
+
 #[derive(Serialize)]
 struct Detail {
     #[serde(flatten)]
     header: HeaderRow,
     lines: Vec<LineOut>,
+    /// Phiếu thu / chi gắn đơn (tiền đặt cọc, thu tiền, hoàn tiền).
+    payments: Vec<PaymentOut>,
     reservations: Vec<ReservationOut>,
     documents: Vec<DocOut>,
     events: Vec<EventOut>,
@@ -385,6 +400,15 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    let payments: Vec<PaymentOut> = sqlx::query_as(
+        "SELECT v.id AS voucher_id, v.code, v.voucher_type, v.posting_date, a.amount, v.status, ca.name AS cash_account_name
+           FROM cash_voucher_allocations a JOIN cash_vouchers v ON v.id = a.voucher_id
+           JOIN cash_accounts ca ON ca.id = v.cash_account_id
+          WHERE a.doc_type = 'SALES_ORDER' AND a.doc_id = ? ORDER BY v.id",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
     let events: Vec<EventOut> = sqlx::query_as(
         "SELECT e.id, e.event_type, e.from_status, e.to_status, e.changes, u.full_name AS user_name, e.created_at
            FROM sales_order_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.order_id = ? ORDER BY e.id",
@@ -405,7 +429,7 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !can_see_cost(user) && !user.can("inventory.stock.view_value") {
         documents.iter_mut().for_each(|d| d.total_value = None);
     }
-    Ok(Detail { header, lines, reservations, documents, events, approval_reasons: approval.map(|(r,)| r) })
+    Ok(Detail { header, lines, payments, reservations, documents, events, approval_reasons: approval.map(|(r,)| r) })
 }
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
@@ -1241,7 +1265,7 @@ async fn handover(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
-/// Ghi một dòng công nợ phải thu của đơn.
+/// Ghi một dòng công nợ phải thu của đơn; trả về id dòng (không ghi khi số tiền bằng 0).
 #[allow(clippy::too_many_arguments)]
 async fn add_receivable(
     tx: &mut Tx<'_>,
@@ -1252,26 +1276,60 @@ async fn add_receivable(
     due: NaiveDate,
     amount: Decimal,
     period_id: u64,
-) -> ApiResult<()> {
+) -> ApiResult<Option<u64>> {
     if amount <= Decimal::ZERO {
-        return Ok(());
+        return Ok(None);
     }
-    sqlx::query(
-        "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
-                                   description, period_id)
-         VALUES (?, 'AR', 'SALES_ORDER', ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+    Ok(Some(add_entry(tx, NewEntry {
+        partner_id: partner,
+        side: "AR",
+        doc_type: "SALES_ORDER",
+        doc_id: id,
+        doc_code: code,
+        doc_date: date,
+        due_date: Some(due),
+        debit: amount,
+        credit: Decimal::ZERO,
+        description: format!("Bán hàng theo đơn {code}"),
+        period_id: Some(period_id),
+    })
+    .await?))
+}
+
+/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn; cập nhật trạng thái thanh toán.
+/// Đơn Đã giao thu đủ → Hoàn tất; đơn Hoàn tất mà số đã thu giảm (huỷ phiếu thu) → quay về Đã giao.
+pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<()> {
+    let (received, refunded): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(CASE WHEN v.voucher_type = 'RECEIPT' THEN a.amount ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v.voucher_type = 'PAYMENT' THEN a.amount ELSE 0 END), 0)
+           FROM cash_voucher_allocations a JOIN cash_vouchers v ON v.id = a.voucher_id
+          WHERE v.status = 'POSTED' AND a.doc_type = 'SALES_ORDER' AND a.doc_id = ?",
     )
-    .bind(partner)
     .bind(id)
-    .bind(code)
-    .bind(date)
-    .bind(due)
-    .bind(amount)
-    .bind(amount)
-    .bind(format!("Bán hàng theo đơn {code}"))
-    .bind(period_id)
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?;
+    let paid = received - refunded;
+    let o: Locked = sqlx::query_as(
+        "SELECT code, status, customer_id, warehouse_id, salesperson_id, collection_method, receivable_partner_id, subtotal,
+                order_discount_amount, total_amount, cod_amount, paid_amount
+           FROM sales_orders WHERE id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let status = if refunded > Decimal::ZERO && paid <= Decimal::ZERO { "REFUNDED" } else { payment_status(o.total_amount, paid) };
+    sqlx::query("UPDATE sales_orders SET paid_amount = ?, payment_status = ? WHERE id = ?")
+        .bind(paid)
+        .bind(status)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    if o.status == "DELIVERED" && paid >= o.total_amount {
+        set_status(tx, user, id, &o, "COMPLETED", ", completed_at = NOW(3)", "COMPLETE", None).await?;
+    } else if o.status == "COMPLETED" && paid < o.total_amount {
+        set_status(tx, user, id, &o, "DELIVERED", ", completed_at = NULL", "UNCOMPLETE",
+            Some(json!({ "note": "Số đã thu giảm do huỷ phiếu" }))).await?;
+    }
     Ok(())
 }
 
@@ -1282,7 +1340,8 @@ async fn due_date(tx: &mut Tx<'_>, partner: u64, delivered: NaiveDate) -> ApiRes
 }
 
 /// Giao thành công → Đã giao: ghi công nợ phải thu theo bên thu tiền (khách / ĐVVC thu hộ COD / sàn),
-/// hạn thanh toán = ngày giao + số ngày được nợ của bên phải trả. Đã thu đủ thì Hoàn tất ngay.
+/// hạn thanh toán = ngày giao + số ngày được nợ của bên phải trả. Tiền đặt cọc của đơn được cấn trừ ngay;
+/// đã thu đủ thì Hoàn tất.
 async fn deliver(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     user.require("sales.order.deliver")?;
     let mut tx = state.db.begin().await?;
@@ -1290,21 +1349,42 @@ async fn deliver(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     let today = vn_date(Utc::now());
     let (period_id, _) = open_period(&mut tx, today).await?;
     let due = due_date(&mut tx, o.receivable_partner_id, today).await?;
-    match o.collection_method.as_str() {
+    let customer_entry = match o.collection_method.as_str() {
         "COD" => {
             add_receivable(&mut tx, o.receivable_partner_id, id, &o.code, today, due, o.cod_amount, period_id).await?;
             // Phần khách không trả qua COD (vd đã đặt cọc / trả trực tiếp) ghi nợ khách.
             let customer_due = due_date(&mut tx, o.customer_id, today).await?;
-            add_receivable(&mut tx, o.customer_id, id, &o.code, today, customer_due, o.total_amount - o.cod_amount, period_id).await?;
+            add_receivable(&mut tx, o.customer_id, id, &o.code, today, customer_due, o.total_amount - o.cod_amount, period_id).await?
         }
-        _ => add_receivable(&mut tx, o.receivable_partner_id, id, &o.code, today, due, o.total_amount, period_id).await?,
+        "MARKETPLACE" => {
+            add_receivable(&mut tx, o.receivable_partner_id, id, &o.code, today, due, o.total_amount, period_id).await?;
+            None
+        }
+        _ => add_receivable(&mut tx, o.customer_id, id, &o.code, today, due, o.total_amount, period_id).await?,
+    };
+    if let Some(entry) = customer_entry {
+        // Tiền đặt cọc (phiếu thu gắn đơn khi chưa giao) cấn trừ vào khoản phải thu của khách.
+        let deposits: Vec<(u64, Decimal, Decimal)> = sqlx::query_as(
+            "SELECT e.id, e.open_amount, a.amount FROM cash_voucher_allocations a
+               JOIN cash_vouchers v ON v.id = a.voucher_id AND v.status = 'POSTED' AND v.voucher_type = 'RECEIPT'
+               JOIN debt_entries e ON e.doc_type = 'CASH_VOUCHER' AND e.doc_id = v.id
+              WHERE a.doc_type = 'SALES_ORDER' AND a.doc_id = ? AND e.partner_id = ? AND e.open_amount > 0
+              ORDER BY e.id FOR UPDATE",
+        )
+        .bind(id)
+        .bind(o.customer_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let (mut left,): (Decimal,) = sqlx::query_as("SELECT open_amount FROM debt_entries WHERE id = ?").bind(entry).fetch_one(&mut *tx).await?;
+        for (deposit, open, allocated) in deposits {
+            let take = open.min(allocated).min(left);
+            settle(&mut tx, entry, deposit, take, today).await?;
+            left -= take;
+        }
     }
     sqlx::query("UPDATE sales_orders SET due_date = ? WHERE id = ?").bind(due).bind(id).execute(&mut *tx).await?;
     set_status(&mut tx, &user, id, &o, "DELIVERED", ", delivered_at = NOW(3)", "DELIVER", None).await?;
-    if o.paid_amount >= o.total_amount {
-        let delivered = Locked { status: "DELIVERED".into(), ..o };
-        set_status(&mut tx, &user, id, &delivered, "COMPLETED", ", completed_at = NOW(3)", "COMPLETE", None).await?;
-    }
+    refresh_payment(&mut tx, &user, id).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -1389,9 +1469,13 @@ async fn return_to_stock(State(state): State<AppState>, user: AuthUser, Path(id)
 struct CancelReq {
     reason_id: Option<u64>,
     note: Option<String>,
+    /// Đơn đã thu tiền: KEEP (giữ làm tiền khách trả trước) | REFUND (lập phiếu chi hoàn tiền).
+    paid_handling: Option<String>,
+    refund_cash_account_id: Option<u64>,
 }
 
 /// Huỷ đơn ở Nháp / Chờ duyệt / Đã xác nhận, hoặc Giao thất bại khi hàng đã về kho; nhả giữ hàng, bắt buộc lý do.
+/// Đơn đã thu tiền: hoàn tiền (phiếu chi ghi sổ ngay) hoặc giữ làm tiền trả trước (bỏ gắn phiếu thu khỏi đơn).
 async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Detail>> {
     user.require("sales.order.cancel")?;
     let reason = req.reason_id.ok_or_else(|| AppError::field("reason_id", "Chọn lý do huỷ"))?;
@@ -1408,6 +1492,46 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     .await?;
     if ok.is_none() {
         return Err(AppError::field("reason_id", "Lý do huỷ không hợp lệ").into());
+    }
+    if o.paid_amount > Decimal::ZERO {
+        match req.paid_handling.as_deref() {
+            Some("KEEP") => {
+                sqlx::query("DELETE FROM cash_voucher_allocations WHERE doc_type = 'SALES_ORDER' AND doc_id = ?")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            Some("REFUND") => {
+                let account = req.refund_cash_account_id
+                    .ok_or_else(|| AppError::field("refund_cash_account_id", "Chọn quỹ chi hoàn tiền"))?;
+                let (category,): (u64,) = sqlx::query_as(
+                    "SELECT v.id FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
+                      WHERE t.code = 'CASH_OUT_TYPE' AND v.code = 'CUSTOMER_REFUND'",
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                create_in_tx(&mut tx, &user, VoucherReq {
+                    voucher_type: "PAYMENT".into(),
+                    cash_account_id: account,
+                    category_id: Some(category),
+                    object_type: Some("CUSTOMER".into()),
+                    partner_id: Some(o.customer_id),
+                    reason: format!("Hoàn tiền đơn huỷ {}", o.code),
+                    amount: o.paid_amount,
+                    allocations: vec![AllocReq { doc_type: "SALES_ORDER".into(), doc_id: id, amount: o.paid_amount }],
+                    post: true,
+                    ..Default::default()
+                })
+                .await?;
+            }
+            _ => {
+                return Err(AppError::field("paid_handling", format!(
+                    "Đơn đã thu {}: chọn hoàn tiền hoặc giữ làm tiền khách trả trước", o.paid_amount.normalize()
+                ))
+                .into())
+            }
+        }
+        refresh_payment(&mut tx, &user, id).await?;
     }
     release(&mut tx, "SO", id, "RELEASED").await?;
     sqlx::query("UPDATE approval_requests SET status = 'CANCELLED' WHERE doc_type = 'SO' AND doc_id = ? AND status = 'PENDING'")

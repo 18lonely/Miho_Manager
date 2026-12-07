@@ -8,7 +8,10 @@ use crate::state::AppState;
 
 pub mod activity;
 pub mod auth;
+pub mod cash_accounts;
+pub mod cash_vouchers;
 pub mod catalogs;
+pub mod debts;
 pub mod files;
 pub mod inventory;
 pub mod lookups;
@@ -37,6 +40,9 @@ pub fn api_router() -> Router<AppState> {
         .nest("/stock-documents", stock_documents::router())
         .nest("/purchase-orders", purchase_orders::router())
         .nest("/sales-orders", sales_orders::router())
+        .nest("/cash-accounts", cash_accounts::router())
+        .nest("/cash-vouchers", cash_vouchers::router())
+        .nest("/debts", debts::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())
