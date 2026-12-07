@@ -30,7 +30,7 @@ interface PartnerRow {
   payment_term_days: number;
   supplier_payment_term_days: number;
   status: 'ACTIVE' | 'INACTIVE';
-  tag_ids: number[] | null;
+  tag_ids: number[];
   version: number;
 }
 
@@ -69,7 +69,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
       });
     } else {
       const d = (await api.get<PartnerRow>(`/partners/${id}`, { params: { kind } })).data;
-      form.setFieldsValue({ ...d, credit_limit: d.credit_limit == null ? null : Number(d.credit_limit), tag_ids: d.tag_ids ?? [] });
+      form.setFieldsValue({ ...d, credit_limit: d.credit_limit == null ? null : Number(d.credit_limit) });
     }
     setEditing(id);
   };
@@ -165,7 +165,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
               ) },
           ] : []),
           { title: 'Nhãn', dataIndex: 'tag_ids', width: 160,
-            render: (ids: number[] | null) => (ids ?? []).map((id) => <LookupTag key={id} type="PARTNER_TAG" id={id} />) },
+            render: (ids: number[]) => ids.map((id) => <LookupTag key={id} type="PARTNER_TAG" id={id} />) },
           { title: 'Trạng thái', dataIndex: 'status', width: 110,
             render: (s: string) => s === 'ACTIVE' ? <Tag color="green">Hoạt động</Tag> : <Tag>Ngưng</Tag> },
           {

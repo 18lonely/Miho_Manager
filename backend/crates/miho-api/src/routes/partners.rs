@@ -102,7 +102,7 @@ struct PartnerRow {
     bank_name: Option<String>,
     note: Option<String>,
     status: String,
-    tag_ids: Option<Value>,
+    tag_ids: Value,
     created_at: DateTime<Utc>,
     version: u32,
 }
@@ -111,7 +111,8 @@ const SELECT: &str = "SELECT p.id, p.code, p.name, p.is_customer, p.is_supplier,
         p.customer_type_id, p.supplier_group_id, p.phone, p.email, p.tax_code, p.address,
         p.owner_user_id, u.full_name AS owner_name, p.price_list_id, pl.name AS price_list_name,
         p.credit_limit, p.payment_term_days, p.supplier_payment_term_days, p.bank_account_no, p.bank_name,
-        p.note, p.status, (SELECT JSON_ARRAYAGG(t.tag_id) FROM partner_tags t WHERE t.partner_id = p.id) AS tag_ids,
+        p.note, p.status,
+        COALESCE((SELECT JSON_ARRAYAGG(t.tag_id) FROM partner_tags t WHERE t.partner_id = p.id), JSON_ARRAY()) AS tag_ids,
         p.created_at, p.version
    FROM partners p
    LEFT JOIN users u ON u.id = p.owner_user_id
