@@ -23,6 +23,20 @@ pub fn normalize_phone(input: &str) -> Option<String> {
     (local.len() == 10 && local.starts_with('0')).then_some(local)
 }
 
+/// Mã số thuế Việt Nam: 10 số, hoặc 13 số (chi nhánh) viết liền hay dạng `0123456789-001`.
+pub fn is_valid_tax_code(input: &str) -> bool {
+    let (main, branch) = match input.split_once('-') {
+        Some((m, b)) => (m, Some(b)),
+        None if input.len() == 13 && input.is_char_boundary(10) => {
+            let (m, b) = input.split_at(10);
+            (m, Some(b))
+        }
+        None => (input, None),
+    };
+    let digits = |s: &str, n: usize| s.len() == n && s.chars().all(|c| c.is_ascii_digit());
+    digits(main, 10) && branch.is_none_or(|b| digits(b, 3))
+}
+
 /// Đọc số tiền bằng chữ (VND), dùng cho phiếu thu/chi.
 pub fn amount_in_words(amount: i64) -> String {
     if amount == 0 {
@@ -97,6 +111,16 @@ mod tests {
         assert_eq!(normalize_phone("+84 901 234 567").as_deref(), Some("0901234567"));
         assert_eq!(normalize_phone("0901.234.567").as_deref(), Some("0901234567"));
         assert_eq!(normalize_phone("12345"), None);
+    }
+
+    #[test]
+    fn tax_code() {
+        assert!(is_valid_tax_code("0123456789"));
+        assert!(is_valid_tax_code("0123456789-001"));
+        assert!(is_valid_tax_code("0123456789001"));
+        assert!(!is_valid_tax_code("012345678"));
+        assert!(!is_valid_tax_code("0123456789-01"));
+        assert!(!is_valid_tax_code("01234567ab"));
     }
 
     #[test]

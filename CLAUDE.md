@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Miho Manager: web app nội bộ quản lý bán hàng, kho, mua hàng, thu chi, công nợ và kế toán quản trị (TT99/2025). Đặc tả nghiệp vụ và nguyên tắc nghiệp vụ cốt lõi (§2) nằm trong [docs/KE_HOACH_DU_AN.md](docs/KE_HOACH_DU_AN.md); tiến độ, việc còn lại và thông tin còn chờ chủ dự án nằm trong [docs/KE_HOACH_TRIEN_KHAI.md](docs/KE_HOACH_TRIEN_KHAI.md). Đọc phần liên quan trước khi làm một module mới. Toàn bộ chuỗi giao diện, thông báo lỗi và comment đều bằng tiếng Việt; giữ nguyên quy ước đó.
 
-Hiện mới xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động). Phần lớn menu frontend còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
+Hiện đã xong phần nền (đăng nhập, người dùng, vai trò, phân quyền, danh mục, lookup, upload file, nhật ký hoạt động) và giai đoạn 2 (sản phẩm, đối tác, bảng giá). Các menu chứng từ (kho, mua, bán, quỹ, kế toán, báo cáo) còn trỏ tới `Placeholder`. Schema của các module sau (kho, mua/bán, tài chính) đã có sẵn trong migrations.
 
 ## Lệnh thường dùng
 
@@ -25,7 +25,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 ```
 
 - Chạy một test: thay `cargo test` bằng `cargo test -p miho-core sequence` (lọc theo tên/đường dẫn test). Đổi `cargo test` thành `cargo clippy --all-targets` hoặc `cargo fmt --check` để lint.
-- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `permissions.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`), không cần CSDL.
+- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `permissions.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`), không cần CSDL.
 - Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
 - Health check: `GET /api/v1/health`.
 

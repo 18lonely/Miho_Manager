@@ -48,7 +48,7 @@ struct FileRes {
     url: String,
 }
 
-fn signed_url(state: &AppState, id: u64) -> String {
+pub(crate) fn signed_url(state: &AppState, id: u64) -> String {
     let exp = Utc::now().timestamp() + LINK_TTL_SECONDS;
     format!("/api/v1/files/{id}/content?exp={exp}&sig={}", state.storage.sign(id, exp))
 }

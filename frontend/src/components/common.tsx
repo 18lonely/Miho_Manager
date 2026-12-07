@@ -77,6 +77,37 @@ export function RefSelect({
   );
 }
 
+/** Ô chọn giá trị danh mục dùng chung theo mã loại (nhóm KH, thương hiệu, nhãn…). */
+export function LookupSelect({
+  type, value, onChange, mode, placeholder, style, allowClear = true,
+}: {
+  type: string;
+  value?: number | number[] | null;
+  onChange?: (v: number | number[] | null) => void;
+  mode?: 'multiple';
+  placeholder?: string;
+  style?: React.CSSProperties;
+  allowClear?: boolean;
+}) {
+  const { data, isLoading } = useLookups();
+  return (
+    <Select
+      value={value ?? undefined}
+      onChange={(v) => onChange?.(v ?? null)}
+      loading={isLoading}
+      mode={mode}
+      allowClear={allowClear}
+      showSearch
+      optionFilterProp="label"
+      placeholder={placeholder ?? 'Chọn…'}
+      style={style}
+      options={(data?.[type] ?? [])
+        .filter((v) => v.is_active || (Array.isArray(value) ? value.includes(v.id) : v.id === value))
+        .map((v) => ({ value: v.id, label: v.name }))}
+    />
+  );
+}
+
 /** Thanh lọc chung: ô tìm kiếm + bộ lọc thêm + nút làm mới. */
 export function FilterBar({
   search, onSearch, placeholder, children, onReload, extra,
@@ -107,6 +138,11 @@ export function FilterBar({
       <Space style={{ marginLeft: 'auto' }}>{extra}</Space>
     </div>
   );
+}
+
+/** Số tiền / số lượng kiểu Việt Nam (1.250.000). API trả Decimal dạng chuỗi. */
+export function fmtNumber(v?: string | number | null) {
+  return v == null || v === '' ? '' : Number(v).toLocaleString('vi-VN');
 }
 
 export function fmtDateTime(v?: string | null) {

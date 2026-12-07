@@ -38,6 +38,7 @@ export const MENU: MenuNode[] = [
     key: '/partners', label: 'Đối tác', icon: <TeamOutlined />, children: [
       { key: '/partners/customers', label: 'Khách hàng', permission: 'partner.customer.view' },
       { key: '/partners/suppliers', label: 'Nhà cung cấp', permission: 'partner.supplier.view' },
+      { key: '/partners/collectors', label: 'ĐVVC & sàn thu hộ', permission: 'partner.collector.view' },
     ],
   },
   {

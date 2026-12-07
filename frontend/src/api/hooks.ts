@@ -48,6 +48,10 @@ export function optionsUrl(key: string): string {
       return '/options/partners';
     case 'gl-accounts':
       return '/options/gl-accounts';
+    case 'price-lists':
+      return '/options/price-lists';
+    case 'variants':
+      return '/options/variants';
     default:
       return `/catalogs/${key}/options`;
   }

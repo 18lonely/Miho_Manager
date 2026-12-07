@@ -12,6 +12,9 @@ pub mod catalogs;
 pub mod files;
 pub mod lookups;
 pub mod options;
+pub mod partners;
+pub mod price_lists;
+pub mod products;
 pub mod roles;
 pub mod users;
 
@@ -23,6 +26,9 @@ pub fn api_router() -> Router<AppState> {
         .nest("/lookups", lookups::router())
         .nest("/options", options::router())
         .nest("/files", files::router())
+        .nest("/partners", partners::router())
+        .nest("/products", products::router())
+        .nest("/price-lists", price_lists::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

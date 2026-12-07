@@ -1,0 +1,451 @@
+import { useEffect, useState } from 'react';
+import {
+  App, Button, Card, Checkbox, Col, Divider, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select,
+  Space, Switch, Table, Tag, Tooltip, Typography,
+} from 'antd';
+import { DeleteOutlined, HomeOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, problemOf } from '@/api/client';
+import { useOptions, usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import FileUpload from '@/components/FileUpload';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+
+interface ProductListItem {
+  id: number;
+  code: string;
+  name: string;
+  category_name: string | null;
+  brand_id: number | null;
+  base_unit_name: string;
+  tracking_type: Tracking;
+  is_active: boolean;
+  variant_count: number;
+  min_price: string | null;
+  max_price: string | null;
+  image_url: string | null;
+}
+
+type Tracking = 'NONE' | 'LOT' | 'SERIAL';
+
+interface VariantForm {
+  id?: number;
+  values: string[];
+  sku?: string | null;
+  barcode?: string | null;
+  list_price: number;
+  is_active: boolean;
+}
+
+interface ImageItem {
+  file_id: number;
+  url: string;
+  is_primary: boolean;
+}
+
+const TRACKING: { value: Tracking; label: string }[] = [
+  { value: 'NONE', label: 'Không theo dõi' },
+  { value: 'LOT', label: 'Lô + hạn dùng' },
+  { value: 'SERIAL', label: 'Serial / IMEI' },
+];
+
+const keyOf = (values: string[]) => values.map((v) => v.trim().toLowerCase()).join('\u001f');
+
+/** Mọi tổ hợp giá trị thuộc tính (máy chủ cũng sinh đúng như vậy khi lưu). */
+function combinations(attrs: { name?: string; values?: string[] }[]): string[][] {
+  return attrs.reduce<string[][]>(
+    (acc, a) => acc.flatMap((prefix) => (a.values ?? []).map((v) => [...prefix, v])),
+    [[]],
+  );
+}
+
+const money = {
+  formatter: (v?: number | string) => fmtNumber(v as number),
+  parser: (v?: string) => Number((v ?? '').replace(/\D/g, '')),
+};
+
+export default function ProductsPage() {
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const [form] = Form.useForm();
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [stockFor, setStockFor] = useState<{ id: number; sku: string } | null>(null);
+  const tracking = Form.useWatch('tracking_type', form);
+  const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
+
+  const list = usePaged<ProductListItem>('/products', { ...filters, page, page_size: pageSize });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/products'] });
+  const editable = editing === 'new' ? can('product.product.create') : can('product.product.update');
+
+  // Danh sách biến thể luôn là đủ tổ hợp thuộc tính; giữ dữ liệu đã nhập của tổ hợp cũ.
+  useEffect(() => {
+    if (editing === null || !attributes) return;
+    const current: VariantForm[] = form.getFieldValue('variants') ?? [];
+    const byKey = new Map(current.map((v) => [keyOf(v.values ?? []), v]));
+    const fallback = { list_price: current[0]?.list_price ?? 0, is_active: true };
+    const next = combinations(attributes.filter((a) => a?.name?.trim() && a.values?.length))
+      .map((values) => ({ ...(byKey.get(keyOf(values)) ?? fallback), values }));
+    if (next.length !== current.length || next.some((v, i) => keyOf(v.values) !== keyOf(current[i].values ?? []))) {
+      form.setFieldValue('variants', next);
+    }
+  }, [attributes, editing, form]);
+
+  const openEdit = async (id: number | 'new') => {
+    form.resetFields();
+    if (id === 'new') {
+      form.setFieldsValue({
+        tracking_type: 'NONE', is_active: true, units: [], attributes: [], images: [],
+        variants: [{ values: [], list_price: 0, is_active: true }],
+      });
+    } else {
+      const d = (await api.get(`/products/${id}`)).data;
+      form.setFieldsValue({
+        ...d,
+        units: d.units.filter((u: { is_base: boolean }) => !u.is_base).map((u: Record<string, unknown>) => ({
+          ...u, factor: Number(u.factor), list_price: u.list_price == null ? null : Number(u.list_price),
+        })),
+        variants: d.variants.map((v: Record<string, unknown>) => ({ ...v, list_price: Number(v.list_price) })),
+      });
+    }
+    setEditing(id);
+  };
+
+  const save = useMutation({
+    mutationFn: (v: Record<string, unknown>) => (editing === 'new' ? api.post('/products', v) : api.put(`/products/${editing}`, v)),
+    onSuccess: (r) => {
+      message.success('Đã lưu sản phẩm');
+      reload();
+      if (editing === 'new') {
+        setEditing(null);
+      } else {
+        // Nhận lại id biến thể mới, thứ tự thuộc tính và version từ máy chủ để lưu tiếp được.
+        form.setFieldsValue({
+          version: r.data.version,
+          attributes: r.data.attributes,
+          variants: r.data.variants.map((v: Record<string, unknown>) => ({ ...v, list_price: Number(v.list_price) })),
+        });
+      }
+    },
+    onError: (e) => {
+      const msg = applyFormErrors(form, e);
+      message.error(msg ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ');
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.delete(`/products/${id}`),
+    onSuccess: () => {
+      message.success('Đã xoá sản phẩm');
+      reload();
+    },
+    onError: (e) => message.error(problemOf(e).title),
+  });
+
+  const setFilter = (k: string, v: unknown) => {
+    setFilters((f) => ({ ...f, [k]: v }));
+    setPage(1);
+  };
+
+  const priceRange = (r: ProductListItem) => {
+    if (r.min_price == null) return '';
+    return r.min_price === r.max_price ? fmtNumber(r.min_price) : `${fmtNumber(r.min_price)} – ${fmtNumber(r.max_price)}`;
+  };
+
+  return (
+    <Card title="Sản phẩm">
+      <FilterBar
+        placeholder="Tìm mã, tên, SKU, barcode (không cần dấu)"
+        onSearch={(q) => setFilter('q', q)}
+        onReload={() => list.refetch()}
+        extra={can('product.product.create') && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+        )}
+      >
+        <RefSelect catalog="product-categories" placeholder="Danh mục" style={{ width: 180 }}
+          onChange={(v) => setFilter('category_id', v)} />
+        <LookupSelect type="BRAND" placeholder="Thương hiệu" style={{ width: 160 }} onChange={(v) => setFilter('brand_id', v)} />
+        <Select allowClear placeholder="Kiểu theo dõi" style={{ width: 150 }} options={TRACKING}
+          onChange={(v) => setFilter('tracking_type', v)} />
+        <Select allowClear placeholder="Trạng thái" style={{ width: 130 }} onChange={(v) => setFilter('is_active', v)}
+          options={[{ value: true, label: 'Đang bán' }, { value: false, label: 'Ngưng bán' }]} />
+        <Select allowClear placeholder="Ảnh" style={{ width: 130 }} onChange={(v) => setFilter('has_image', v)}
+          options={[{ value: true, label: 'Có ảnh' }, { value: false, label: 'Chưa có ảnh' }]} />
+      </FilterBar>
+      <Table<ProductListItem>
+        rowKey="id"
+        size="middle"
+        loading={list.isFetching}
+        dataSource={list.data?.items}
+        pagination={{ current: page, pageSize, total: list.data?.total, showSizeChanger: true, showTotal: (t) => `${t} sản phẩm`,
+          onChange: (p, s) => { setPage(p); setPageSize(s); } }}
+        onRow={(r) => ({ onDoubleClick: () => openEdit(r.id) })}
+        columns={[
+          { key: 'img', width: 56, render: (_, r) => r.image_url && <Image src={r.image_url} width={40} height={40} style={{ objectFit: 'cover' }} /> },
+          { title: 'Mã', dataIndex: 'code', width: 110, render: (c, r) => <a onClick={() => openEdit(r.id)}>{c}</a> },
+          { title: 'Tên sản phẩm', dataIndex: 'name' },
+          { title: 'Danh mục', dataIndex: 'category_name', width: 150 },
+          { title: 'Thương hiệu', dataIndex: 'brand_id', width: 130, render: (id) => <LookupTag type="BRAND" id={id} /> },
+          { title: 'ĐVT', dataIndex: 'base_unit_name', width: 80 },
+          { title: 'Theo dõi', dataIndex: 'tracking_type', width: 120,
+            render: (t: Tracking) => t === 'NONE' ? '' : <Tag>{TRACKING.find((x) => x.value === t)?.label}</Tag> },
+          { title: 'SKU', dataIndex: 'variant_count', width: 60, align: 'right' },
+          { title: 'Giá niêm yết', key: 'price', width: 170, align: 'right', render: (_, r) => priceRange(r) },
+          { title: 'Trạng thái', dataIndex: 'is_active', width: 110,
+            render: (a: boolean) => a ? <Tag color="green">Đang bán</Tag> : <Tag>Ngưng bán</Tag> },
+          {
+            key: 'a', width: 50,
+            render: (_, r) => can('product.product.delete') && (
+              <Popconfirm title={`Xoá ${r.code}?`} description="Chỉ xoá được SP chưa phát sinh chứng từ / bảng giá."
+                okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }} onConfirm={() => remove.mutateAsync(r.id)}>
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            ),
+          },
+        ]}
+      />
+
+      <Drawer
+        open={editing !== null}
+        width={1000}
+        title={editing === 'new' ? 'Thêm sản phẩm' : 'Sản phẩm'}
+        onClose={() => setEditing(null)}
+        destroyOnClose
+        extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
+      >
+        <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => save.mutate(v)}>
+          <Form.Item name="version" hidden><Input /></Form.Item>
+          <Row gutter={12}>
+            <Col span={6}><Form.Item name="code" label="Mã SP"><Input placeholder="Để trống để tự sinh" /></Form.Item></Col>
+            <Col span={12}>
+              <Form.Item name="name" label="Tên sản phẩm" rules={[{ required: true, message: 'Nhập tên sản phẩm' }]}><Input /></Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="is_active" label="Đang bán" valuePropName="checked"><Switch /></Form.Item>
+            </Col>
+            <Col span={8}><Form.Item name="category_id" label="Danh mục"><RefSelect catalog="product-categories" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="brand_id" label="Thương hiệu"><LookupSelect type="BRAND" /></Form.Item></Col>
+            <Col span={8}>
+              <Form.Item name="base_unit_id" label="ĐVT cơ sở (đơn vị lưu tồn)" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                <RefSelect catalog="units" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="tracking_type" label="Kiểu theo dõi"><Select options={TRACKING} /></Form.Item>
+            </Col>
+            <Col span={8}>
+              {tracking === 'LOT' && (
+                <Form.Item name="expiry_warning_days" label="Cảnh báo trước hạn dùng (ngày)">
+                  <InputNumber min={0} style={{ width: '100%' }} />
+                </Form.Item>
+              )}
+            </Col>
+            <Col span={8} />
+            <Col span={8}><Form.Item name="sale_tax_rate_id" label="Thuế suất bán"><RefSelect catalog="tax-rates" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="purchase_tax_rate_id" label="Thuế suất mua"><RefSelect catalog="tax-rates" /></Form.Item></Col>
+            <Col span={24}><Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item></Col>
+          </Row>
+
+          <Divider orientation="left">Đơn vị quy đổi</Divider>
+          <Form.List name="units">
+            {(fields, { add, remove: del }) => (
+              <>
+                {fields.map((f) => (
+                  <Space key={f.key} align="baseline" wrap>
+                    <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                      <RefSelect catalog="units" placeholder="ĐVT" style={{ width: 140 }} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'factor']} rules={[{ required: true, message: 'Nhập hệ số' }]}>
+                      <InputNumber min={0} placeholder="= ? ĐVT cơ sở" style={{ width: 140 }} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'barcode']}><Input placeholder="Barcode" style={{ width: 150 }} /></Form.Item>
+                    <Form.Item name={[f.name, 'list_price']}>
+                      <InputNumber min={0} placeholder="Giá bán riêng" style={{ width: 140 }} {...money} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'is_default_sale']} valuePropName="checked"><Checkbox>Mặc định bán</Checkbox></Form.Item>
+                    <Form.Item name={[f.name, 'is_default_purchase']} valuePropName="checked"><Checkbox>Mặc định mua</Checkbox></Form.Item>
+                    <MinusCircleOutlined onClick={() => del(f.name)} />
+                  </Space>
+                ))}
+                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ factor: 1 })}>Thêm ĐVT quy đổi</Button>
+                <Typography.Paragraph type="secondary" style={{ marginTop: 4 }}>
+                  Vd: Thùng = 24 Lon thì chọn "Thùng", hệ số 24. Không nhập giá riêng thì giá = giá SKU × hệ số.
+                </Typography.Paragraph>
+              </>
+            )}
+          </Form.List>
+
+          <Divider orientation="left">Thuộc tính biến thể</Divider>
+          <Form.List name="attributes">
+            {(fields, { add, remove: del }) => (
+              <>
+                {fields.map((f) => (
+                  <Space key={f.key} align="baseline" style={{ display: 'flex' }}>
+                    <Form.Item name={[f.name, 'name']} rules={[{ required: true, message: 'Nhập tên thuộc tính' }]}>
+                      <Input placeholder="Vd: Màu" style={{ width: 160 }} />
+                    </Form.Item>
+                    <Form.Item name={[f.name, 'values']} rules={[{ required: true, message: 'Nhập giá trị' }]}>
+                      <Select mode="tags" placeholder="Gõ giá trị rồi Enter, vd: Đỏ, Xanh" style={{ width: 560 }} open={false}
+                        tokenSeparators={[',']} />
+                    </Form.Item>
+                    <MinusCircleOutlined onClick={() => del(f.name)} />
+                  </Space>
+                ))}
+                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ values: [] })}>Thêm thuộc tính</Button>
+              </>
+            )}
+          </Form.List>
+
+          <Divider orientation="left">Biến thể (SKU)</Divider>
+          <Form.List name="variants">
+            {(fields) => (
+              <Table
+                size="small"
+                rowKey="key"
+                pagination={false}
+                dataSource={fields}
+                columns={[
+                  { title: 'Biến thể', key: 'v', render: (_, f) => {
+                    const vals: string[] = form.getFieldValue(['variants', f.name, 'values']) ?? [];
+                    return vals.length ? vals.join(' / ') : <Typography.Text type="secondary">(không có thuộc tính)</Typography.Text>;
+                  } },
+                  { title: 'SKU', key: 'sku', width: 200, render: (_, f) => (
+                    <Form.Item name={[f.name, 'sku']} noStyle><Input placeholder="Tự sinh" /></Form.Item>
+                  ) },
+                  { title: 'Barcode', key: 'bc', width: 170, render: (_, f) => (
+                    <Form.Item name={[f.name, 'barcode']} noStyle><Input /></Form.Item>
+                  ) },
+                  { title: 'Giá niêm yết (chưa VAT)', key: 'p', width: 170, render: (_, f) => (
+                    <Form.Item name={[f.name, 'list_price']} noStyle><InputNumber min={0} style={{ width: '100%' }} {...money} /></Form.Item>
+                  ) },
+                  { title: 'Đang bán', key: 'a', width: 80, render: (_, f) => (
+                    <Form.Item name={[f.name, 'is_active']} valuePropName="checked" noStyle><Switch size="small" /></Form.Item>
+                  ) },
+                  { key: 'stock', width: 50, render: (_, f) => {
+                    const v: VariantForm = form.getFieldValue(['variants', f.name]);
+                    return v?.id ? (
+                      <Tooltip title="Vị trí & tồn tối thiểu theo kho">
+                        <Button size="small" icon={<HomeOutlined />} disabled={false}
+                          onClick={() => setStockFor({ id: v.id!, sku: v.sku ?? '' })} />
+                      </Tooltip>
+                    ) : null;
+                  } },
+                ]}
+              />
+            )}
+          </Form.List>
+          <Typography.Paragraph type="secondary" style={{ marginTop: 4 }}>
+            Mỗi tổ hợp thuộc tính là một SKU. Tổ hợp không bán thì tắt "Đang bán". Vị trí & tồn tối thiểu theo kho đặt được sau khi lưu.
+          </Typography.Paragraph>
+
+          <Divider orientation="left">Ảnh sản phẩm</Divider>
+          <Form.Item name="images" noStyle><ImagesField disabled={!editable} /></Form.Item>
+        </Form>
+      </Drawer>
+
+      {stockFor && <StockSettingsModal variant={stockFor} readOnly={!editable} onClose={() => setStockFor(null)} />}
+    </Card>
+  );
+}
+
+/** Danh sách ảnh: tải lên (máy chủ quét virus), chọn ảnh chính, xoá. */
+function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; onChange?: (v: ImageItem[]) => void; disabled?: boolean }) {
+  const primary = value.findIndex((i) => i.is_primary);
+  return (
+    <div>
+      <Radio.Group
+        value={primary < 0 ? 0 : primary}
+        disabled={disabled}
+        onChange={(e) => onChange?.(value.map((img, i) => ({ ...img, is_primary: i === e.target.value })))}
+      >
+        <Space wrap align="start">
+          {value.map((img, i) => (
+            <div key={img.file_id} style={{ textAlign: 'center' }}>
+              <Image src={img.url} width={96} height={96} style={{ objectFit: 'cover' }} />
+              <div>
+                <Radio value={i}>Ảnh chính</Radio>
+                {!disabled && (
+                  <Button type="text" size="small" danger icon={<DeleteOutlined />}
+                    onClick={() => onChange?.(value.filter((_, j) => j !== i))} />
+                )}
+              </div>
+            </div>
+          ))}
+        </Space>
+      </Radio.Group>
+      {!disabled && (
+        <div style={{ marginTop: 8 }}>
+          <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Thêm ảnh"
+            onUploaded={(f) => onChange?.([...value, { file_id: f.id, url: f.url, is_primary: value.length === 0 }])} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface StockSetting {
+  warehouse_id: number;
+  location_id: number | null;
+  min_qty: string | number | null;
+}
+
+/** Vị trí lưu (1 vị trí / kho) và tồn tối thiểu theo từng kho của một SKU. */
+function StockSettingsModal({ variant, readOnly, onClose }: { variant: { id: number; sku: string }; readOnly: boolean; onClose: () => void }) {
+  const { message } = App.useApp();
+  const warehouses = useOptions('warehouses');
+  const current = useQuery({
+    queryKey: ['stock-settings', variant.id],
+    queryFn: async () => (await api.get<{ items: StockSetting[] }>(`/products/variants/${variant.id}/stock-settings`)).data.items,
+  });
+  const [rows, setRows] = useState<Record<number, StockSetting>>({});
+  useEffect(() => {
+    if (current.data) setRows(Object.fromEntries(current.data.map((s) => [s.warehouse_id, s])));
+  }, [current.data]);
+
+  const save = useMutation({
+    mutationFn: () => api.put(`/products/variants/${variant.id}/stock-settings`, {
+      items: Object.values(rows)
+        .filter((r) => r.location_id != null || (r.min_qty != null && r.min_qty !== ''))
+        .map((r) => ({ ...r, min_qty: r.min_qty == null || r.min_qty === '' ? null : String(r.min_qty) })),
+    }),
+    onSuccess: () => {
+      message.success('Đã lưu');
+      onClose();
+    },
+    onError: (e) => message.error(problemOf(e).title),
+  });
+
+  const patch = (wh: number, p: Partial<StockSetting>) =>
+    setRows((r) => ({ ...r, [wh]: { ...(r[wh] ?? { warehouse_id: wh, location_id: null, min_qty: null }), ...p } }));
+
+  return (
+    <Modal open title={`Kho của SKU ${variant.sku}`} onCancel={onClose} onOk={() => save.mutate()} okText="Lưu" cancelText="Đóng"
+      okButtonProps={{ disabled: readOnly }} confirmLoading={save.isPending} width={640}>
+      <Table
+        size="small"
+        rowKey="id"
+        pagination={false}
+        loading={warehouses.isLoading || current.isLoading}
+        dataSource={warehouses.data}
+        columns={[
+          { title: 'Kho', key: 'w', render: (_, w) => `${w.code} - ${w.name}` },
+          { title: 'Vị trí', key: 'l', width: 200, render: (_, w) => (
+            <RefSelect catalog="warehouse-locations" params={{ warehouse_id: w.id }} disabled={readOnly} style={{ width: '100%' }}
+              value={rows[w.id]?.location_id} onChange={(v) => patch(w.id, { location_id: v as number | null })} />
+          ) },
+          { title: 'Tồn tối thiểu', key: 'm', width: 140, render: (_, w) => (
+            <InputNumber min={0} disabled={readOnly} style={{ width: '100%' }}
+              value={rows[w.id]?.min_qty == null ? null : Number(rows[w.id]?.min_qty)}
+              onChange={(v) => patch(w.id, { min_qty: v })} />
+          ) },
+        ]}
+      />
+      <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+        Tồn tối thiểu tính theo ĐVT cơ sở.
+      </Typography.Paragraph>
+    </Modal>
+  );
+}

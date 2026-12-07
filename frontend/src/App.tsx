@@ -12,6 +12,9 @@ import RolesPage from '@/pages/admin/RolesPage';
 import UsersPage from '@/pages/admin/UsersPage';
 import WarehousesPage from '@/pages/inventory/WarehousesPage';
 import ActivityPage from '@/pages/monitor/ActivityPage';
+import PartnersPage from '@/pages/partners/PartnersPage';
+import ProductsPage from '@/pages/products/ProductsPage';
+import PriceListsPage from '@/pages/sales/PriceListsPage';
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
 const CATALOG_ROUTES: Record<string, string> = {
@@ -45,6 +48,11 @@ export default function App() {
         <Route path="/admin/roles" element={<RolesPage />} />
         <Route path="/admin/lookups" element={<LookupsPage />} />
         <Route path="/inventory/warehouses" element={<WarehousesPage />} />
+        <Route path="/products/list" element={<ProductsPage />} />
+        <Route path="/sales/price-lists" element={<PriceListsPage />} />
+        <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
+        <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />
+        <Route path="/partners/collectors" element={<PartnersPage key="collector" kind="collector" />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
         {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
           <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />

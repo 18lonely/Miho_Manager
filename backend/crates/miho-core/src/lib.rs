@@ -5,6 +5,7 @@ pub mod audit;
 pub mod config;
 pub mod error;
 pub mod permissions;
+pub mod product;
 pub mod security;
 pub mod sequence;
 pub mod text;

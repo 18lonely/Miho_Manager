@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 07/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, commit `4059ca3` |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm giai đoạn 2 (sản phẩm & đối tác) |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -20,7 +20,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 |---|---|---|---|---|---|---|
 | 0 | Môi trường & hạ tầng | P0 | 6 | 1 | 4 | 🟡 Chạy được trên máy, còn phần vận hành VPS |
 | 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
-| 2 | Sản phẩm & đối tác | P0 | 1 | 1 | 5 | ⬜ Mới có schema |
+| 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
 | 3 | Engine kho & giá vốn | P0/P1 | 1 | 0 | 9 | ⬜ Mới có schema |
 | 4 | Mua hàng | P0/P1 | 2 | 0 | 5 | ⬜ Mới có schema |
 | 5 | Bán hàng | P0/P1 | 2 | 0 | 9 | ⬜ Mới có schema |
@@ -32,9 +32,9 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
 | 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
 
-**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Schema CSDL cho toàn bộ các module đã có trong migration. Chưa có module nghiệp vụ nào (sản phẩm, kho, mua, bán, quỹ, công nợ, kế toán, báo cáo); phần lớn menu frontend còn trỏ tới trang `Placeholder`.
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Schema CSDL cho toàn bộ các module đã có trong migration. Chưa có module chứng từ nào (kho, mua, bán, quỹ, công nợ, kế toán, báo cáo); các menu đó còn trỏ tới trang `Placeholder`.
 
-**Việc ưu tiên tiếp theo:** giai đoạn 2 (sản phẩm & đối tác) và giai đoạn 3 (engine kho & giá vốn kèm unit test), vì đây là phần không sửa được sau khi có dữ liệu thật.
+**Việc ưu tiên tiếp theo:** giai đoạn 3 (engine kho & giá vốn kèm unit test), vì đây là phần không sửa được sau khi có dữ liệu thật.
 
 ---
 
@@ -44,7 +44,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 |---|---|---|---|
 | T2 07/12 | Tài liệu; khởi tạo repo; docker-compose (mysql, redis, minio, clamav, cloudflared); tunnel `app.onlyforme.site`; migration CSDL | Môi trường chạy được, schema lõi | 🟡 Xong, trừ việc chạy thử tunnel trên tên miền thật |
 | T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
-| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | 🟡 Kho & vị trí xong; phần còn lại chưa làm |
+| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | 🟡 Kho & vị trí, sản phẩm, đối tác, bảng giá xong; engine tồn kho + giá vốn chưa làm |
 | T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ⬜ |
 | T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | ⬜ |
 | T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
@@ -123,11 +123,13 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 ### Giai đoạn 2 — Sản phẩm & đối tác (P0)
 
 - [x] Schema: `products`, `product_variants`, `product_units`, `product_attributes`, `product_attribute_values`, `variant_attribute_values`, `product_images`, `variant_locations`, `variant_min_stocks`, `price_lists`, `price_list_items`, `partners`, `partner_tags`
-- [ ] Sản phẩm: SP cha, thuộc tính biến thể sinh tổ hợp SKU, SKU/barcode, ĐVT quy đổi, ảnh, kiểu theo dõi (không / lô + hạn dùng / serial), ngưỡng cảnh báo cận date, tồn tối thiểu theo kho, vị trí theo kho, trạng thái
-- [ ] Bảng giá theo loại khách hàng, thứ tự ưu tiên bảng giá KH → loại KH → giá niêm yết
-- [ ] Khách hàng: SĐT duy nhất sau chuẩn hoá, hạn mức nợ, số ngày nợ, NV phụ trách, phạm vi `Own` cho Sales; màn hình chi tiết các tab
-- [ ] Nhà cung cấp; ĐVVC và sàn là đối tác để theo dõi công nợ COD/tiền sàn
-- [ ] 🟡 Tìm kiếm không dấu: hàm chuẩn hoá văn bản đã có trong `miho-core/src/text.rs`; chưa có cột `search_text` được cập nhật và FULLTEXT ngram
+- [x] Sản phẩm: SP cha, thuộc tính biến thể sinh đủ tổ hợp SKU (tổ hợp không bán thì chuyển Ngừng bán), SKU tự sinh/nhập, barcode theo SKU và theo ĐVT, ĐVT quy đổi (hệ số, giá riêng, ĐVT mặc định mua/bán), ảnh (nhiều ảnh, ảnh chính), kiểu theo dõi (không / lô + hạn dùng / serial), ngưỡng cảnh báo cận date, tồn tối thiểu theo kho, vị trí theo kho, trạng thái. Chặn đổi ĐVT cơ sở / kiểu theo dõi khi SP đã có chứng từ kho
+- [ ] Ảnh riêng theo biến thể (cột `product_images.variant_id` đã có)
+- [x] Bảng giá theo loại khách hàng hoặc gán riêng cho KH, hiệu lực từ–đến, dòng giá theo SKU × ĐVT; API `GET /price-lists/resolve` chọn giá theo thứ tự bảng giá KH → loại KH → giá niêm yết (`miho-core/src/product.rs`, có unit test)
+- [x] Khách hàng: SĐT duy nhất sau chuẩn hoá (báo trùng kèm tên đối tác đang giữ số), kiểm MST 10/13 số, loại KH, hạn mức nợ, số ngày nợ, NV phụ trách, bảng giá riêng, nhãn; phạm vi `Own`: Sales chỉ thấy KH mình phụ trách, KH tạo mới tự gán cho mình
+- [ ] Màn hình chi tiết KH / NCC theo tab (Công nợ, Tuổi nợ, Lịch sử đơn / PO, Đổi trả, Thanh toán, Đối chiếu, Nhật ký): làm cùng các giai đoạn 4, 5, 7
+- [x] Nhà cung cấp (nhóm NCC, số ngày được nợ NCC, tài khoản ngân hàng); ĐVVC và sàn là đối tác (màn "ĐVVC & sàn thu hộ", quyền `partner.collector.*`) để theo dõi công nợ COD/tiền sàn. Một đối tác có thể vừa là KH vừa là NCC; thêm/bỏ vai trò cần quyền của vai trò đó
+- [x] Tìm kiếm không dấu: cột `search_text` của `partners` và `product_variants` được cập nhật khi lưu; tìm bằng `LIKE` trên cột đã chuẩn hoá (xem mục 6)
 - [ ] Import Excel sản phẩm, khách hàng, NCC (có thể chuyển P2)
 
 **Kiểm tra:** tạo SP có 2 thuộc tính (Màu × Size) → sinh đủ tổ hợp SKU; tạo KH với SĐT `+84 901 234 567` khi đã có `0901234567` → bị chặn; tài khoản Sales chỉ thấy KH mình phụ trách.
@@ -300,5 +302,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Phạm vi dữ liệu của vai trò | ERD liệt kê `ALL WAREHOUSE DEPARTMENT OWN` | `ALL WAREHOUSE OWN` |
 | Số replica `api` | 2 | 1 |
 | Service `worker`, `mcp`, `backup` | Có trong sơ đồ triển khai | Chưa có trong `docker-compose.yml` |
+| Tìm kiếm không dấu | FULLTEXT ngram trên `search_text` | `LIKE '%…%'` trên `search_text`. Với bộ stopword mặc định của InnoDB, parser ngram bỏ mọi token có chứa stopword (gồm cả `a`, `i`, `an`, `en`, `la`), nên FULLTEXT sẽ bỏ sót phần lớn tên tiếng Việt không dấu. Với vài nghìn KH và vài trăm SKU thì `LIKE` đủ nhanh. Muốn dùng FULLTEXT phải tắt stopword (`innodb_ft_enable_stopword=0`) rồi dựng lại index |
+| Quyền ĐVVC & sàn | Không có nhóm quyền riêng | Thêm `partner.collector.*` cho màn "ĐVVC & sàn thu hộ" |
 
 Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.

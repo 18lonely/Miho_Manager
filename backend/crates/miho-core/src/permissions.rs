@@ -32,6 +32,7 @@ pub const FEATURES: &[FeatureDef] = &[
     // Đối tác
     ("partner", "customer", "Khách hàng", CRUD_IMPORT),
     ("partner", "supplier", "Nhà cung cấp", CRUD_IMPORT),
+    ("partner", "collector", "ĐVVC & sàn thu hộ (công nợ COD / tiền sàn)", CRUD),
     // Mua hàng
     ("purchase", "order", "Đơn mua hàng", &[
         ("view", "Xem"), ("create", "Thêm"), ("update", "Sửa"), ("delete", "Xoá nháp"), ("approve", "Duyệt"),
