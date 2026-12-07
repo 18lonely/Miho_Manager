@@ -10,6 +10,8 @@ import CatalogPage from '@/pages/admin/CatalogPage';
 import LookupsPage from '@/pages/admin/LookupsPage';
 import RolesPage from '@/pages/admin/RolesPage';
 import UsersPage from '@/pages/admin/UsersPage';
+import StockDocumentsPage from '@/pages/inventory/StockDocumentsPage';
+import StockPage from '@/pages/inventory/StockPage';
 import WarehousesPage from '@/pages/inventory/WarehousesPage';
 import ActivityPage from '@/pages/monitor/ActivityPage';
 import PartnersPage from '@/pages/partners/PartnersPage';
@@ -48,6 +50,9 @@ export default function App() {
         <Route path="/admin/roles" element={<RolesPage />} />
         <Route path="/admin/lookups" element={<LookupsPage />} />
         <Route path="/inventory/warehouses" element={<WarehousesPage />} />
+        <Route path="/inventory/stock" element={<StockPage />} />
+        <Route path="/inventory/receipts" element={<StockDocumentsPage key="receipt" kind="receipt" />} />
+        <Route path="/inventory/issues" element={<StockDocumentsPage key="issue" kind="issue" />} />
         <Route path="/products/list" element={<ProductsPage />} />
         <Route path="/sales/price-lists" element={<PriceListsPage />} />
         <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />

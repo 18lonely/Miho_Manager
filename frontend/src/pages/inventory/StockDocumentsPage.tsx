@@ -1,0 +1,509 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
+  Table, Tag, Typography,
+} from 'antd';
+import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs, { type Dayjs } from 'dayjs';
+import { api, problemOf } from '@/api/client';
+import { usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+
+type Kind = 'receipt' | 'issue';
+
+interface DocRow {
+  id: number;
+  code: string;
+  doc_type: string;
+  source_type: string | null;
+  reason_id: number | null;
+  warehouse_name: string;
+  partner_name: string | null;
+  doc_date: string;
+  status: 'DRAFT' | 'POSTED' | 'CANCELLED';
+  total_value: string | null;
+  line_count: number;
+  reversal_of_code: string | null;
+  note: string | null;
+  created_by_name: string | null;
+}
+
+interface DocLine {
+  id: number;
+  variant_id: number;
+  sku: string;
+  variant_name: string;
+  tracking_type: string;
+  unit_id: number;
+  unit_name: string;
+  qty: string;
+  base_qty: string;
+  lot_id: number | null;
+  lot_no: string | null;
+  mfg_date: string | null;
+  exp_date: string | null;
+  serial_nos: string[] | null;
+  stock_status: string;
+  unit_price: string | null;
+  unit_cost: string | null;
+  total_cost: string | null;
+  note: string | null;
+}
+
+interface DocDetail extends Omit<DocRow, 'warehouse_name' | 'line_count'> {
+  kind: Kind;
+  warehouse_id: number;
+  warehouse_name: string;
+  partner_id: number | null;
+  supplier_invoice_no: string | null;
+  supplier_invoice_date: string | null;
+  reversal_of_id: number | null;
+  reversed_by_id: number | null;
+  reversed_by_code: string | null;
+  posted_at: string | null;
+  posted_by_name: string | null;
+  version: number;
+  lines: DocLine[];
+}
+
+interface LotOption {
+  id: number;
+  lot_no: string;
+  exp_date: string | null;
+  qty_available: string;
+  expired: boolean;
+}
+
+const DATE = 'YYYY-MM-DD';
+const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
+
+const STATUS: Record<DocRow['status'], JSX.Element> = {
+  DRAFT: <Tag>Nháp</Tag>,
+  POSTED: <Tag color="green">Đã ghi sổ</Tag>,
+  CANCELLED: <Tag color="red">Đã huỷ</Tag>,
+};
+
+const TEXT: Record<Kind, { title: string; noun: string; reasonType: string; perm: string }> = {
+  receipt: { title: 'Phiếu nhập kho', noun: 'phiếu nhập', reasonType: 'STOCK_IN_REASON', perm: 'inventory.receipt' },
+  issue: { title: 'Phiếu xuất kho', noun: 'phiếu xuất', reasonType: 'STOCK_OUT_REASON', perm: 'inventory.issue' },
+};
+
+/** Tên loại chứng từ kho; phiếu nhập tay là "Nhập khác" / "Xuất khác", phiếu đảo ghi "Huỷ …". */
+export function DocTypeLabel({ doc_type, source_type, reversal_of_code }: {
+  doc_type: string; source_type: string | null; reversal_of_code?: string | null;
+}) {
+  const manual = source_type === 'MANUAL' && (doc_type === 'RECEIPT' || doc_type === 'ISSUE');
+  return (
+    <>
+      {reversal_of_code && <Tag color="red">Huỷ {reversal_of_code}</Tag>}
+      {manual ? <Tag>{doc_type === 'RECEIPT' ? 'Nhập khác' : 'Xuất khác'}</Tag> : <LookupTag type="STOCK_DOC_TYPE" code={doc_type} />}
+    </>
+  );
+}
+
+/** Lô còn hàng trong kho, sắp theo hạn dùng gần nhất (FEFO); tự chọn lô chưa hết hạn đầu tiên. */
+function LotSelect({ variantId, warehouseId, stockStatus, value, onChange, fallback }: {
+  variantId?: number;
+  warehouseId?: number;
+  stockStatus?: string;
+  value?: number;
+  onChange?: (v: number | undefined) => void;
+  fallback?: string | null;
+}) {
+  const { data, isFetching } = useQuery({
+    queryKey: ['lots', variantId, warehouseId, stockStatus],
+    enabled: !!variantId && !!warehouseId,
+    queryFn: async () => (await api.get<{ items: LotOption[] }>('/inventory/lots', {
+      params: { variant_id: variantId, warehouse_id: warehouseId, stock_status: stockStatus },
+    })).data.items,
+  });
+  useEffect(() => {
+    if (!value && data) {
+      const first = data.find((l) => !l.expired);
+      if (first) onChange?.(first.id);
+    }
+  }, [data]);
+  const options = (data ?? []).map((l) => ({
+    value: l.id,
+    disabled: l.expired,
+    label: `${l.lot_no}${l.exp_date ? ` · HSD ${fmtDate(l.exp_date)}` : ''} · còn ${fmtNumber(l.qty_available)}${l.expired ? ' (hết hạn)' : ''}`,
+  }));
+  if (value && !options.some((o) => o.value === value)) options.push({ value, disabled: false, label: fallback ?? `#${value}` });
+  return (
+    <Select value={value} onChange={onChange} loading={isFetching} placeholder={warehouseId ? 'Chọn lô' : 'Chọn kho trước'}
+      style={{ width: 300 }} options={options} />
+  );
+}
+
+/** Serial đang có trong kho để chọn khi xuất. */
+function SerialPick({ variantId, warehouseId, lotId, value, onChange }: {
+  variantId?: number;
+  warehouseId?: number;
+  lotId?: number;
+  value?: string[];
+  onChange?: (v: string[]) => void;
+}) {
+  const { data, isFetching } = useQuery({
+    queryKey: ['serials', variantId, warehouseId, lotId],
+    enabled: !!variantId && !!warehouseId,
+    queryFn: async () => (await api.get<{ items: { id: number; serial_no: string }[] }>('/inventory/serials', {
+      params: { variant_id: variantId, warehouse_id: warehouseId, lot_id: lotId },
+    })).data.items,
+  });
+  return (
+    <Select mode="multiple" value={value} onChange={onChange} loading={isFetching} placeholder="Chọn serial"
+      style={{ width: 420 }} options={(data ?? []).map((s) => ({ value: s.serial_no, label: s.serial_no }))} />
+  );
+}
+
+export default function StockDocumentsPage({ kind }: { kind: Kind }) {
+  const t = TEXT[kind];
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const [form] = Form.useForm();
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [detail, setDetail] = useState<DocDetail | null>(null);
+  // Thông tin SKU trên các dòng (ĐVT, kiểu theo dõi lô/serial).
+  const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const warehouseId = Form.useWatch('warehouse_id', form);
+  const lines = Form.useWatch('lines', form) as Record<string, unknown>[] | undefined;
+
+  const list = usePaged<DocRow>('/stock-documents', { kind, ...filters, page, page_size: 20 });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-documents'] });
+  const isDraft = editing === 'new' || detail?.status === 'DRAFT';
+  const editable = isDraft && (editing === 'new' ? can(`${t.perm}.create`) : can(`${t.perm}.update`));
+
+  const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
+
+  const open = async (id: number | 'new') => {
+    form.resetFields();
+    if (id === 'new') {
+      setDetail(null);
+      form.setFieldsValue({ doc_date: dayjs(), lines: [{ stock_status: 'GOOD', serial_nos: [] }] });
+    } else {
+      const d = (await api.get<DocDetail>(`/stock-documents/${id}`)).data;
+      setDetail(d);
+      remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
+      form.setFieldsValue({
+        ...d,
+        doc_date: dayjs(d.doc_date),
+        supplier_invoice_date: d.supplier_invoice_date ? dayjs(d.supplier_invoice_date) : null,
+        lines: d.lines.map((l) => ({
+          ...l,
+          qty: Number(l.qty),
+          unit_price: l.unit_price == null ? undefined : Number(l.unit_price),
+          mfg_date: l.mfg_date ? dayjs(l.mfg_date) : null,
+          exp_date: l.exp_date ? dayjs(l.exp_date) : null,
+          serial_nos: l.serial_nos ?? [],
+        })),
+      });
+    }
+    setEditing(id);
+  };
+
+  const close = () => { setEditing(null); setDetail(null); };
+
+  const toBody = (v: Record<string, unknown>) => ({
+    ...v,
+    kind,
+    version: detail?.version,
+    doc_date: (v.doc_date as Dayjs | null)?.format(DATE) ?? null,
+    supplier_invoice_date: (v.supplier_invoice_date as Dayjs | null)?.format(DATE) ?? null,
+    lines: ((v.lines as Record<string, unknown>[]) ?? []).map((l) => ({
+      ...l,
+      qty: String(l.qty ?? 0),
+      unit_price: l.unit_price == null ? null : String(l.unit_price),
+      mfg_date: (l.mfg_date as Dayjs | null)?.format(DATE) ?? null,
+      exp_date: (l.exp_date as Dayjs | null)?.format(DATE) ?? null,
+    })),
+  });
+
+  const save = useMutation({
+    mutationFn: async ({ values, post }: { values: Record<string, unknown>; post: boolean }) => {
+      const body = toBody(values);
+      const saved = (editing === 'new'
+        ? await api.post<DocDetail>('/stock-documents', body)
+        : await api.put<DocDetail>(`/stock-documents/${editing}`, body)).data;
+      setEditing(saved.id);
+      setDetail(saved);
+      if (post) await api.post(`/stock-documents/${saved.id}/post`);
+      return post;
+    },
+    onSuccess: (posted) => {
+      message.success(posted ? `Đã ghi sổ ${t.noun}` : `Đã lưu nháp ${t.noun}`);
+      close();
+      reload();
+    },
+    onError: (e) => {
+      reload();
+      const msg = applyFormErrors(form, e);
+      message.error(msg ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ');
+    },
+  });
+
+  const action = useMutation({
+    mutationFn: ({ id, what }: { id: number; what: 'post' | 'cancel' | 'delete' }) =>
+      what === 'delete' ? api.delete(`/stock-documents/${id}`) : api.post(`/stock-documents/${id}/${what}`),
+    onSuccess: (_, { what }) => {
+      message.success(what === 'post' ? 'Đã ghi sổ' : what === 'cancel' ? 'Đã huỷ phiếu bằng phiếu đảo' : 'Đã xoá phiếu nháp');
+      close();
+      reload();
+    },
+    onError: (e) => message.error(problemOf(e).title),
+  });
+
+  const submit = (post: boolean) => form.validateFields().then((values) => save.mutate({ values, post })).catch(() => undefined);
+
+  const receiptTotal = kind === 'receipt'
+    ? (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0) * Number(l?.unit_price ?? 0), 0)
+    : 0;
+
+  return (
+    <Card title={t.title}>
+      <FilterBar
+        placeholder="Tìm số phiếu, ghi chú"
+        onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
+        onReload={() => list.refetch()}
+        extra={can(`${t.perm}.create`) && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
+            {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
+          </Button>
+        )}
+      >
+        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 180 }}
+          onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
+        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }}
+          onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }}
+          options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
+        <DatePicker.RangePicker format="DD/MM/YYYY"
+          onChange={(v) => {
+            setFilters((f) => ({ ...f, from: v?.[0]?.format(DATE), to: v?.[1]?.format(DATE) }));
+            setPage(1);
+          }} />
+      </FilterBar>
+      <Table<DocRow>
+        rowKey="id"
+        size="middle"
+        loading={list.isFetching}
+        dataSource={list.data?.items}
+        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
+        onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
+        columns={[
+          { title: 'Số phiếu', dataIndex: 'code', width: 120, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
+          { title: 'Ngày', dataIndex: 'doc_date', width: 130, render: fmtDateTime },
+          { title: 'Loại', key: 'type', width: 170, render: (_, r) => <DocTypeLabel {...r} /> },
+          { title: 'Lý do', dataIndex: 'reason_id', width: 130, render: (id) => <LookupTag type={t.reasonType} id={id} /> },
+          { title: 'Kho', dataIndex: 'warehouse_name', width: 140 },
+          { title: 'Đối tác', dataIndex: 'partner_name' },
+          { title: 'Số dòng', dataIndex: 'line_count', width: 80, align: 'right' },
+          { title: 'Giá trị', dataIndex: 'total_value', width: 130, align: 'right', render: fmtNumber },
+          { title: 'Trạng thái', dataIndex: 'status', width: 110, render: (s: DocRow['status']) => STATUS[s] },
+          { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
+        ]}
+      />
+
+      <Drawer
+        open={editing !== null}
+        width={1200}
+        title={editing === 'new' ? `Thêm ${t.noun}` : `${t.title} ${detail?.code ?? ''}`}
+        onClose={close}
+        destroyOnClose
+        extra={(
+          <Space>
+            {detail?.status === 'DRAFT' && can(`${t.perm}.delete`) && (
+              <Popconfirm title={`Xoá ${t.noun} nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => action.mutateAsync({ id: detail.id, what: 'delete' })}>
+                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+              </Popconfirm>
+            )}
+            {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
+            {editable && can(`${t.perm}.post`) && (
+              <Popconfirm title="Ghi sổ phiếu? Sau khi ghi sổ không sửa được, chỉ huỷ bằng phiếu đảo." okText="Ghi sổ" cancelText="Không"
+                onConfirm={() => submit(true)}>
+                <Button type="primary" loading={save.isPending}>Lưu & ghi sổ</Button>
+              </Popconfirm>
+            )}
+            {detail?.status === 'POSTED' && !detail.reversal_of_id && can(`${t.perm}.cancel`) && (
+              <Popconfirm title={`Huỷ ${t.noun} ${detail.code}? Hệ thống tạo phiếu đảo ghi ngày hôm nay.`} okText="Huỷ phiếu"
+                cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => action.mutateAsync({ id: detail.id, what: 'cancel' })}>
+                <Button danger>Huỷ phiếu</Button>
+              </Popconfirm>
+            )}
+          </Space>
+        )}
+      >
+        {detail && detail.status !== 'DRAFT' ? (
+          <>
+            {detail.reversal_of_code && <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+              message={`Phiếu đảo, dùng để huỷ phiếu ${detail.reversal_of_code}`} />}
+            {detail.reversed_by_code && <Alert type="error" showIcon style={{ marginBottom: 12 }}
+              message={`Phiếu đã bị huỷ bằng phiếu đảo ${detail.reversed_by_code}`} />}
+            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+              <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
+              <Descriptions.Item label="Ngày">{fmtDateTime(detail.doc_date)}</Descriptions.Item>
+              <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
+              <Descriptions.Item label="Kho">{detail.warehouse_name}</Descriptions.Item>
+              <Descriptions.Item label="Lý do"><LookupTag type={t.reasonType} id={detail.reason_id} /></Descriptions.Item>
+              <Descriptions.Item label="Đối tác">{detail.partner_name}</Descriptions.Item>
+              {kind === 'receipt' && (
+                <Descriptions.Item label="Hoá đơn NCC">
+                  {detail.supplier_invoice_no} {fmtDate(detail.supplier_invoice_date)}
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label="Ghi sổ">{detail.posted_by_name} {fmtDateTime(detail.posted_at)}</Descriptions.Item>
+              <Descriptions.Item label="Giá trị">{fmtNumber(detail.total_value)}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú" span={3}>{detail.note}</Descriptions.Item>
+            </Descriptions>
+            <Table<DocLine>
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={detail.lines}
+              columns={[
+                { title: 'SKU', dataIndex: 'sku', width: 140 },
+                { title: 'Tên', dataIndex: 'variant_name' },
+                { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                { title: 'Lô', dataIndex: 'lot_no', width: 100 },
+                { title: 'HSD', dataIndex: 'exp_date', width: 100, render: fmtDate },
+                { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
+                { title: 'Tình trạng', dataIndex: 'stock_status', width: 90, render: (s) => (s === 'GOOD' ? 'Tốt' : 'Lỗi') },
+                ...(kind === 'receipt'
+                  ? [{ title: 'Đơn giá nhập', dataIndex: 'unit_price', width: 120, align: 'right' as const, render: fmtNumber }]
+                  : [{ title: 'Giá vốn / ĐVT cơ sở', dataIndex: 'unit_cost', width: 140, align: 'right' as const, render: fmtNumber }]),
+                { title: 'Thành tiền', dataIndex: 'total_cost', width: 130, align: 'right', render: fmtNumber },
+              ]}
+            />
+          </>
+        ) : (
+          <Form form={form} layout="vertical" disabled={!editable}>
+            <Row gutter={12}>
+              <Col span={6}>
+                <Form.Item name="warehouse_id" label="Kho" rules={[{ required: true, message: 'Chọn kho' }]}>
+                  <RefSelect catalog="warehouses" />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="reason_id" label="Lý do" rules={[{ required: true, message: 'Chọn lý do' }]}>
+                  <LookupSelect type={t.reasonType} />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="doc_date" label="Ngày chứng từ" extra="Ngày trước hôm nay chỉ ghi sổ được khi SKU chưa có phát sinh sau ngày đó">
+                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false}
+                    disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="partner_id" label="Đối tác"><RefSelect catalog="partners" /></Form.Item>
+              </Col>
+              {kind === 'receipt' && (
+                <>
+                  <Col span={6}><Form.Item name="supplier_invoice_no" label="Số hoá đơn NCC"><Input /></Form.Item></Col>
+                  <Col span={6}>
+                    <Form.Item name="supplier_invoice_date" label="Ngày hoá đơn">
+                      <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
+                </>
+              )}
+              <Col span={kind === 'receipt' ? 12 : 24}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
+            </Row>
+            <Typography.Title level={5}>Dòng hàng</Typography.Title>
+            <Form.List name="lines">
+              {(fields, { add, remove: del }) => (
+                <>
+                  {fields.map((f) => {
+                    const line = lines?.[f.name] ?? {};
+                    const v = variants[line.variant_id as number];
+                    const tracking = v?.tracking_type ?? 'NONE';
+                    return (
+                      <Card key={f.key} size="small" style={{ marginBottom: 8 }}>
+                        <Space wrap align="start">
+                          <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
+                            <VariantSelect width={340} onPicked={(p) => {
+                              remember([p]);
+                              const unit = p.units?.find((u) => u.is_base);
+                              form.setFieldValue(['lines', f.name, 'unit_id'], unit?.unit_id);
+                              form.setFieldValue(['lines', f.name, 'lot_id'], undefined);
+                              form.setFieldValue(['lines', f.name, 'serial_nos'], []);
+                            }} />
+                          </Form.Item>
+                          <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                            <Select style={{ width: 110 }} options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                          </Form.Item>
+                          <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
+                            <InputNumber<number> min={0} style={{ width: 110 }} />
+                          </Form.Item>
+                          {kind === 'receipt' && (
+                            <Form.Item name={[f.name, 'unit_price']} label="Đơn giá nhập (chưa VAT)">
+                              <InputNumber<number> min={0} style={{ width: 160 }}
+                                formatter={(x) => fmtNumber(x as number)} parser={(x) => Number((x ?? '').replace(/\D/g, ''))} />
+                            </Form.Item>
+                          )}
+                          <Form.Item name={[f.name, 'stock_status']} label="Tình trạng">
+                            <Select style={{ width: 100 }} options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
+                          </Form.Item>
+                          {tracking === 'LOT' && kind === 'receipt' && (
+                            <>
+                              <Form.Item name={[f.name, 'lot_no']} label="Số lô" rules={[{ required: true, message: 'Nhập số lô' }]}>
+                                <Input style={{ width: 130 }} />
+                              </Form.Item>
+                              <Form.Item name={[f.name, 'mfg_date']} label="NSX">
+                                <DatePicker format="DD/MM/YYYY" style={{ width: 130 }} />
+                              </Form.Item>
+                              <Form.Item name={[f.name, 'exp_date']} label="Hạn dùng">
+                                <DatePicker format="DD/MM/YYYY" style={{ width: 130 }} />
+                              </Form.Item>
+                            </>
+                          )}
+                          {tracking === 'LOT' && kind === 'issue' && (
+                            <Form.Item name={[f.name, 'lot_id']} label="Lô (gợi ý hạn gần nhất)" rules={[{ required: true, message: 'Chọn lô' }]}>
+                              <LotSelect variantId={line.variant_id as number} warehouseId={warehouseId}
+                                stockStatus={line.stock_status as string} fallback={line.lot_no as string | null} />
+                            </Form.Item>
+                          )}
+                          {tracking === 'SERIAL' && (
+                            <Form.Item name={[f.name, 'serial_nos']} label="Serial (mỗi cái một số)"
+                              rules={[{ required: true, message: 'Nhập serial' }]}>
+                              {kind === 'receipt'
+                                ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} style={{ width: 420 }}
+                                    placeholder="Gõ hoặc quét serial, Enter để thêm" />
+                                : <SerialPick variantId={line.variant_id as number} warehouseId={warehouseId}
+                                    lotId={line.lot_id as number | undefined} />}
+                            </Form.Item>
+                          )}
+                          <Form.Item name={[f.name, 'note']} label="Ghi chú dòng"><Input style={{ width: 200 }} /></Form.Item>
+                          {editable && fields.length > 1 && (
+                            <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(f.name)} />
+                          )}
+                        </Space>
+                      </Card>
+                    );
+                  })}
+                  {editable && (
+                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ stock_status: 'GOOD', serial_nos: [] })}>
+                      Thêm dòng
+                    </Button>
+                  )}
+                  {kind === 'receipt' && (
+                    <Typography.Paragraph style={{ marginTop: 12 }}>
+                      Tổng giá trị nhập: <b>{fmtNumber(Math.round(receiptTotal))}</b>
+                    </Typography.Paragraph>
+                  )}
+                </>
+              )}
+            </Form.List>
+          </Form>
+        )}
+      </Drawer>
+    </Card>
+  );
+}

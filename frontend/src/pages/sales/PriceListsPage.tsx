@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Table, Tag, Typography } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { optionsUrl, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, applyFormErrors, fmtNumber } from '@/components/common';
+import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
 
 interface PriceListRow {
   id: number;
@@ -19,52 +20,7 @@ interface PriceListRow {
   item_count: number;
 }
 
-interface VariantOption {
-  id: number;
-  code: string;
-  name: string;
-  units: { unit_id: number; name: string; factor: string; is_base: number }[] | null;
-}
-
 const DATE = 'YYYY-MM-DD';
-
-/** Tìm SKU theo mã / tên / barcode (gõ để tìm trên máy chủ). */
-function useVariantOptions(q: string, ids: number[]) {
-  return useQuery({
-    queryKey: ['variant-options', q, ids.join(',')],
-    queryFn: async () => (await api.get<{ items: VariantOption[] }>(optionsUrl('variants'), {
-      params: { q: q || undefined, ids: ids.join(',') || undefined },
-    })).data.items,
-    staleTime: 60_000,
-    placeholderData: (prev) => prev,
-  });
-}
-
-function VariantSelect({ value, onChange, onPicked }: {
-  value?: number;
-  onChange?: (v: number) => void;
-  onPicked: (v: VariantOption) => void;
-}) {
-  const [q, setQ] = useState('');
-  const { data, isFetching } = useVariantOptions(q, value ? [value] : []);
-  return (
-    <Select
-      showSearch
-      value={value}
-      filterOption={false}
-      onSearch={setQ}
-      loading={isFetching}
-      placeholder="Gõ SKU / tên / barcode"
-      style={{ width: 380 }}
-      onChange={(v) => {
-        onChange?.(v);
-        const picked = data?.find((x) => x.id === v);
-        if (picked) onPicked(picked);
-      }}
-      options={(data ?? []).map((v) => ({ value: v.id, label: `${v.code} - ${v.name}` }))}
-    />
-  );
-}
 
 export default function PriceListsPage() {
   const { can } = useAuth();

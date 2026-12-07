@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 07/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm giai đoạn 2 (sản phẩm & đối tác) |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn) |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -21,7 +21,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 0 | Môi trường & hạ tầng | P0 | 6 | 1 | 4 | 🟡 Chạy được trên máy, còn phần vận hành VPS |
 | 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
 | 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
-| 3 | Engine kho & giá vốn | P0/P1 | 1 | 0 | 9 | ⬜ Mới có schema |
+| 3 | Engine kho & giá vốn | P0/P1 | 4 | 2 | 4 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, phiếu nhập/xuất khác, tồn kho & thẻ kho xong; còn giữ hàng, tính lại giá vốn, chuyển kho, hàng lỗi, kiểm kê |
 | 4 | Mua hàng | P0/P1 | 2 | 0 | 5 | ⬜ Mới có schema |
 | 5 | Bán hàng | P0/P1 | 2 | 0 | 9 | ⬜ Mới có schema |
 | 6 | Đổi trả | P1 | 1 | 0 | 3 | ⬜ Mới có schema |
@@ -32,9 +32,9 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
 | 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
 
-**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Schema CSDL cho toàn bộ các module đã có trong migration. Chưa có module chứng từ nào (kho, mua, bán, quỹ, công nợ, kế toán, báo cáo); các menu đó còn trỏ tới trang `Placeholder`.
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, mua, bán, quỹ, công nợ, kế toán, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
 
-**Việc ưu tiên tiếp theo:** giai đoạn 3 (engine kho & giá vốn kèm unit test), vì đây là phần không sửa được sau khi có dữ liệu thật.
+**Việc ưu tiên tiếp theo:** giai đoạn 4 (PO + nhập kho theo PO, dùng engine kho đã có) và giai đoạn 5 (đơn bán: giữ hàng, xuất kho theo đơn), theo lịch T5 10/12.
 
 ---
 
@@ -44,7 +44,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 |---|---|---|---|
 | T2 07/12 | Tài liệu; khởi tạo repo; docker-compose (mysql, redis, minio, clamav, cloudflared); tunnel `app.onlyforme.site`; migration CSDL | Môi trường chạy được, schema lõi | 🟡 Xong, trừ việc chạy thử tunnel trên tên miền thật |
 | T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
-| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | 🟡 Kho & vị trí, sản phẩm, đối tác, bảng giá xong; engine tồn kho + giá vốn chưa làm |
+| T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | ✅ Xong sớm từ 07/12 (tính lại giá vốn bình quân cuối kỳ khi đóng kỳ làm cùng giai đoạn 9) |
 | T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ⬜ |
 | T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | ⬜ |
 | T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
@@ -87,7 +87,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 - [x] Danh mục quyền `module.feature.action` khai báo trong `permissions.rs`, đồng bộ vào bảng `permissions` mỗi lần khởi động; vai trò `ADMIN` nhận mọi quyền
 - [x] Extractor `AuthUser`: kiểm JWT, `users.version`, cache `Authz` trong Redis theo `authz:{user}:{ver}`
 - [x] Phạm vi dữ liệu `Own` < `Warehouse` < `All`, lấy phạm vi rộng nhất khi có nhiều vai trò
-- [ ] 🟡 Áp phạm vi dữ liệu vào danh sách, chi tiết, báo cáo, xuất file: cơ chế đã có, chưa có module nghiệp vụ nào dùng
+- [ ] 🟡 Áp phạm vi dữ liệu vào danh sách, chi tiết, báo cáo, xuất file: đã áp phạm vi kho cho tồn kho, thẻ kho, phiếu nhập/xuất; các module sau áp tiếp khi làm
 - [x] Người dùng: danh sách có lọc, tạo, sửa, khoá/mở khoá, đặt lại mật khẩu, gán vai trò và kho
 - [ ] Xem phiên đang hoạt động, buộc đăng xuất mọi phiên, ảnh đại diện người dùng
 - [x] Vai trò: thêm/sửa/xoá, ma trận quyền dạng cây, phạm vi dữ liệu theo vai trò
@@ -137,17 +137,19 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 ### Giai đoạn 3 — Engine kho & giá vốn (P0, P1)
 
 - [x] Schema: `stock_documents`, `stock_document_lines`, `stock_moves`, `stock_balances`, `lots`, `serials`, `stock_line_serials`, `cost_layers`, `cost_consumptions`, `avg_costs`, `period_avg_costs`, `stock_reservations`, `stock_transfers`, `stock_counts`, `damage_reports`
-- [ ] Engine ghi sổ kho trong `miho-core`: chứng từ → `stock_moves` bất biến, cập nhật `stock_balances`, khoá dòng `FOR UPDATE`, cấm tồn âm (P0)
-- [ ] Giá vốn FIFO (theo lô/serial), bình quân di động, bình quân cuối kỳ + unit test (P0)
-- [ ] Giữ hàng, tồn khả dụng, chặn lô hết hạn, gợi ý FEFO (P0)
-- [ ] Nhập kho, xuất kho khác/huỷ, huỷ chứng từ bằng bút đảo (P0)
-- [ ] Màn hình Tồn kho & vị trí, thẻ kho, cảnh báo dưới min / cận date (P0)
-- [ ] Tính lại giá vốn khi có chứng từ lùi ngày trong kỳ mở (P0)
+- [x] Engine ghi sổ kho trong `miho-core` (`stock.rs`): chứng từ → `stock_moves` bất biến, cập nhật `stock_balances`, khoá dòng `FOR UPDATE` (khoá theo SKU trên `avg_costs` rồi số dư kho), cấm tồn âm (P0)
+- [ ] 🟡 Giá vốn FIFO (theo lô/serial), bình quân di động, bình quân cuối kỳ + unit test (P0): hàm tính và unit test cho cả 3 phương pháp (`inventory.rs`); FIFO lấy đúng lớp giá của lô/serial được xuất; bình quân cuối kỳ hiện xuất theo giá tạm tính (đơn giá kỳ trước, chưa có thì đơn giá sổ sách). Còn thiếu: cập nhật lại giá vốn các dòng xuất khi đóng kỳ (làm cùng đóng kỳ ở giai đoạn 9)
+- [ ] 🟡 Giữ hàng, tồn khả dụng, chặn lô hết hạn, gợi ý FEFO (P0): đã có tồn khả dụng (tồn thực − đang giữ, xuất chỉ lấy phần khả dụng), chặn xuất lô hết hạn (trừ xuất huỷ / trả NCC), ô chọn lô sắp theo hạn dùng và tự chọn lô chưa hết hạn gần nhất. Còn thiếu: API giữ hàng / nhả giữ (làm cùng đơn bán ở giai đoạn 5)
+- [x] Nhập kho khác, xuất kho khác (có lý do, lô/hạn dùng, serial), huỷ chứng từ đã ghi sổ bằng phiếu đảo; phiếu nhập chỉ huỷ được khi hàng chưa bị xuất sau đó (P0). Xuất huỷ hàng lỗi cần duyệt nên làm cùng mục Hàng lỗi/hỏng
+- [x] Màn hình Tồn kho & vị trí (tồn thực, đang giữ, khả dụng, tối thiểu, giá trị tồn theo quyền `inventory.stock.view_value`), thẻ kho theo khoảng ngày, cảnh báo dưới min / cận date / hết hạn (P0)
+- [ ] Tính lại giá vốn khi có chứng từ lùi ngày trong kỳ mở (P0). Hiện engine chặn ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (`STOCK_BACKDATED`)
 - [ ] Chuyển kho 2 bước (P1)
 - [ ] Hàng lỗi/hỏng + duyệt trước khi huỷ/thanh lý (P1)
 - [ ] Kiểm kê không khoá kho, chênh lệch tính cả biến động sau snapshot (P1)
 
 **Kiểm tra:** unit test cho 3 phương pháp giá vốn với cùng bộ chứng từ mẫu cho kết quả khớp tính tay; test nhiều phiên xuất đồng thời cùng một SKU không tạo tồn âm.
+
+Đã kiểm 07/12: `cargo test` (bộ mẫu nhập 10×100, 10×130, xuất 15, nhập 5×160, xuất 8: FIFO 1.650 / 1.130, bình quân di động 1.725 / 1.100, bình quân cuối kỳ đơn giá 124). Chạy thử qua API trên CSDL tạm: cùng bộ mẫu cho đúng số trên; 6 phiếu xuất 1 cái ghi sổ đồng thời khi tồn 2 → 2 thành công, 4 bị chặn `STOCK_NOT_ENOUGH`, tồn về 0; huỷ phiếu xuất trả hàng về đúng lớp giá; chặn xuất lô hết hạn; xuất serial lấy giá của chính serial.
 
 ### Giai đoạn 4 — Mua hàng (P0, P1)
 
@@ -304,5 +306,8 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Service `worker`, `mcp`, `backup` | Có trong sơ đồ triển khai | Chưa có trong `docker-compose.yml` |
 | Tìm kiếm không dấu | FULLTEXT ngram trên `search_text` | `LIKE '%…%'` trên `search_text`. Với bộ stopword mặc định của InnoDB, parser ngram bỏ mọi token có chứa stopword (gồm cả `a`, `i`, `an`, `en`, `la`), nên FULLTEXT sẽ bỏ sót phần lớn tên tiếng Việt không dấu. Với vài nghìn KH và vài trăm SKU thì `LIKE` đủ nhanh. Muốn dùng FULLTEXT phải tắt stopword (`innodb_ft_enable_stopword=0`) rồi dựng lại index |
 | Quyền ĐVVC & sàn | Không có nhóm quyền riêng | Thêm `partner.collector.*` cho màn "ĐVVC & sàn thu hộ" |
+| Chứng từ kho lùi ngày | Kích hoạt job tính lại giá vốn từ ngày đó | Chưa có job; engine chặn ghi sổ nếu SKU đã có phát sinh sau ngày chứng từ (`STOCK_BACKDATED`) |
+| Mở kỳ kế toán | Mở kỳ trên màn hình Kỳ kế toán | Chứng từ kho đầu tiên của tháng tự tạo kỳ đang mở, chụp phương pháp giá vốn từ cấu hình `costing.method` |
+| Trạng thái serial | `IN_STOCK RESERVED SOLD RETURNED DEFECTIVE IN_TRANSIT` | Thêm `ISSUED` (đã xuất khỏi kho qua phiếu xuất) và `CANCELLED` (phiếu nhập tạo ra serial đã bị huỷ) |
 
 Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.

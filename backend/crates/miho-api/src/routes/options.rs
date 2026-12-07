@@ -92,10 +92,11 @@ struct VariantQ {
     ids: Option<String>,
 }
 
-/// SKU đang bán, kèm các ĐVT của sản phẩm (để chọn ĐVT trên dòng chứng từ / bảng giá).
+/// SKU đang bán, kèm kiểu theo dõi (lô/serial) và các ĐVT của sản phẩm (để chọn ĐVT trên dòng chứng từ / bảng giá).
 async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Query<VariantQ>) -> ApiResult<Json<Value>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT JSON_OBJECT('id', v.id, 'code', v.sku, 'name', v.name, 'list_price', v.list_price,
+                'tracking_type', p.tracking_type,
                 'units', (SELECT JSON_ARRAYAGG(JSON_OBJECT('unit_id', pu.unit_id, 'name', u.name, 'factor', pu.factor,
                                                             'is_base', pu.is_base = 1))
                             FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = v.product_id))
