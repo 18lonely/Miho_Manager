@@ -509,7 +509,8 @@ async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<
                 CASE e.source_type
                   WHEN 'STOCK_DOC' THEN IF(sd.doc_type IN ('RECEIPT', 'RETURN_IN', 'TRANSFER_IN'), '/inventory/receipts', '/inventory/issues')
                   WHEN 'SALES_ORDER' THEN '/sales/orders'
-                  WHEN 'CASH_VOUCHER' THEN '/cash/vouchers' END AS link
+                  WHEN 'CASH_VOUCHER' THEN '/cash/vouchers'
+                  WHEN 'RETURN_ORDER' THEN '/sales/returns' END AS link
            FROM journal_entries e
            LEFT JOIN journal_entries r ON r.id = e.reversal_of_id
            LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id",

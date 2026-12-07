@@ -12,6 +12,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
+import { useNavigate } from 'react-router-dom';
 
 interface SoRow {
   id: number;
@@ -96,6 +97,7 @@ interface SoDetail {
   vat_amount: string;
   total_amount: string;
   paid_amount: string;
+  returned_amount: string;
   cogs_amount: string | null;
   direct_cost_amount: string;
   due_date: string | null;
@@ -317,6 +319,7 @@ type ActionModal = 'handover' | 'return' | 'cancel' | 'collect' | null;
 
 export default function SalesOrdersPage() {
   const { can } = useAuth();
+  const navigate = useNavigate();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
@@ -473,7 +476,8 @@ export default function SalesOrdersPage() {
   const failedReturned = status === 'DELIVERY_FAILED' && !shipped;
   const canShip = can('inventory.issue.create') && can('inventory.issue.post');
   const paid = Number(detail?.paid_amount ?? 0);
-  const remaining = Number(detail?.total_amount ?? 0) - paid;
+  const returned = Number(detail?.returned_amount ?? 0);
+  const remaining = Number(detail?.total_amount ?? 0) - returned - paid;
   const delivered = status === 'DELIVERED' || status === 'COMPLETED';
   const collectFromCollector = delivered && detail?.collection_method !== 'DIRECT';
   const canCollect = !!id && !['CANCELLED', 'COMPLETED'].includes(status ?? '') && remaining > 0
@@ -485,7 +489,7 @@ export default function SalesOrdersPage() {
     if (m === 'return') modalForm.setFieldsValue({ return_fee: 0 });
     if (m === 'collect') {
       modalForm.setFieldsValue({
-        amount: Math.max(Number(detail?.total_amount ?? 0) - Number(detail?.paid_amount ?? 0), 0),
+        amount: Math.max(remaining, 0),
         payer: collectFromCollector ? 'COLLECTOR' : 'CUSTOMER', payment_method: 'CASH', doc_date: dayjs(),
       });
     }
@@ -617,6 +621,9 @@ export default function SalesOrdersPage() {
               <Button onClick={() => openModal('return')}>Nhập hoàn kho</Button>
             )}
             {canCollect && <Button onClick={() => openModal('collect')}>Thu tiền</Button>}
+            {id && delivered && can('sales.return.create') && (
+              <Button onClick={() => navigate(`/sales/returns?origin=${id}`)}>Trả hàng</Button>
+            )}
             {id && (['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(status ?? '') || failedReturned) && can('sales.order.cancel') && (
               <Button danger onClick={() => openModal('cancel')}>Huỷ đơn</Button>
             )}
@@ -654,6 +661,7 @@ export default function SalesOrdersPage() {
               <Descriptions.Item label="Vận chuyển">{detail.carrier_name} {detail.tracking_no}</Descriptions.Item>
               <Descriptions.Item label="Thanh toán">
                 <LookupTag type="PAYMENT_STATUS" code={detail.payment_status} /> Đã thu {fmtNumber(detail.paid_amount)}
+                {returned > 0 && ` · hàng trả lại ${fmtNumber(returned)}`}
                 {remaining > 0 && detail.status !== 'CANCELLED' && ` · còn ${fmtNumber(remaining)}`}
                 {detail.due_date && ` · hạn ${fmtDate(detail.due_date)}`}
               </Descriptions.Item>

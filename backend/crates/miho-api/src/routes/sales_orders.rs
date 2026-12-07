@@ -217,6 +217,7 @@ struct HeaderRow {
     vat_amount: Decimal,
     total_amount: Decimal,
     paid_amount: Decimal,
+    returned_amount: Decimal,
     cogs_amount: Option<Decimal>,
     direct_cost_amount: Decimal,
     due_date: Option<NaiveDate>,
@@ -332,7 +333,7 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
                 so.receivable_partner_id, rp.name AS receivable_partner_name, so.cod_amount, so.tracking_no, so.note,
                 so.internal_note, so.status, so.payment_status, so.approval_status, so.subtotal, so.order_discount_type,
                 so.order_discount_value, so.order_discount_amount, so.shipping_fee, so.vat_amount, so.total_amount,
-                so.paid_amount, so.cogs_amount, so.direct_cost_amount, so.due_date, so.confirmed_at, so.shipped_at,
+                so.paid_amount, so.returned_amount, so.cogs_amount, so.direct_cost_amount, so.due_date, so.confirmed_at, so.shipped_at,
                 so.delivered_at, so.completed_at, so.cancelled_at, so.cancel_reason_id, so.cancel_note,
                 cu.full_name AS created_by_name, so.created_at, so.version
            FROM sales_orders so
@@ -1297,7 +1298,8 @@ async fn add_receivable(
     .await?))
 }
 
-/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn; cập nhật trạng thái thanh toán.
+/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn; cập nhật trạng thái thanh toán
+/// (so với tổng đơn trừ phần hàng khách đã trả lại).
 /// Đơn Đã giao thu đủ → Hoàn tất; đơn Hoàn tất mà số đã thu giảm (huỷ phiếu thu) → quay về Đã giao.
 pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<()> {
     let (received, refunded): (Decimal, Decimal) = sqlx::query_as(
@@ -1318,16 +1320,19 @@ pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiRe
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
-    let status = if refunded > Decimal::ZERO && paid <= Decimal::ZERO { "REFUNDED" } else { payment_status(o.total_amount, paid) };
+    // Phần phải thu sau khi trừ hàng khách đã trả lại.
+    let (returned,): (Decimal,) = sqlx::query_as("SELECT returned_amount FROM sales_orders WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let due = o.total_amount - returned;
+    let status = if refunded > Decimal::ZERO && paid <= Decimal::ZERO { "REFUNDED" } else { payment_status(due, paid) };
     sqlx::query("UPDATE sales_orders SET paid_amount = ?, payment_status = ? WHERE id = ?")
         .bind(paid)
         .bind(status)
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    if o.status == "DELIVERED" && paid >= o.total_amount {
+    if o.status == "DELIVERED" && paid >= due {
         set_status(tx, user, id, &o, "COMPLETED", ", completed_at = NOW(3)", "COMPLETE", None).await?;
-    } else if o.status == "COMPLETED" && paid < o.total_amount {
+    } else if o.status == "COMPLETED" && paid < due {
         set_status(tx, user, id, &o, "DELIVERED", ", completed_at = NULL", "UNCOMPLETE",
             Some(json!({ "note": "Số đã thu giảm do huỷ phiếu" }))).await?;
     }

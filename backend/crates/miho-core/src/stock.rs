@@ -13,6 +13,8 @@
 //! - Chuyển kho (`post_transfer_out` / `post_transfer_in` / `reverse_transfer_out`) chỉ dời tồn giữa kho và tình trạng
 //!   (Tốt → Đang chuyển ở kho đích → Tốt), không đụng lớp giá / giá vốn; hàng thiếu khi nhận là phiếu xuất riêng.
 //! - Đổi tình trạng Tốt ↔ Lỗi trong cùng kho (`post_status_change`) cũng chỉ dời tồn; xuất huỷ hàng lỗi là phiếu DAMAGE.
+//! - Khách trả hàng (`post_return_in`) trả hàng về đúng lớp giá đã xuất; trả hàng NCC (RETURN_OUT gốc RETURN) lấy đúng lớp
+//!   giá của dòng nhập gốc.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -115,6 +117,7 @@ struct LineRow {
     unit_purchase_cost: Decimal,
     unit_landed_cost: Decimal,
     total_cost: Decimal,
+    source_line_id: Option<u64>,
     sku: String,
     tracking_type: String,
     exp_date: Option<NaiveDate>,
@@ -140,7 +143,8 @@ async fn load_doc(tx: &mut Tx<'_>, id: u64) -> AppResult<DocRow> {
 async fn load_lines(tx: &mut Tx<'_>, doc_id: u64) -> AppResult<Vec<LineRow>> {
     Ok(sqlx::query_as(
         "SELECT l.id, l.variant_id, l.qty, l.base_qty, l.lot_id, l.serial_nos, l.stock_status, l.unit_price,
-                l.unit_cost, l.unit_purchase_cost, l.unit_landed_cost, l.total_cost, v.sku, p.tracking_type, lo.exp_date
+                l.unit_cost, l.unit_purchase_cost, l.unit_landed_cost, l.total_cost, l.source_line_id, v.sku, p.tracking_type,
+                lo.exp_date
            FROM stock_document_lines l
            JOIN product_variants v ON v.id = l.variant_id
            JOIN products p ON p.id = v.product_id
@@ -389,7 +393,9 @@ fn check_tracking(l: &LineRow) -> AppResult<()> {
 }
 
 /// Nhập serial: serial mới thì tạo, serial cũ đã ra khỏi kho thì nhập lại; đang trong kho thì báo trùng.
+/// Dòng nhập tình trạng Lỗi thì serial mang trạng thái DEFECTIVE.
 async fn receive_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64, layer_id: u64) -> AppResult<()> {
+    let status = if l.stock_status == "DEFECTIVE" { "DEFECTIVE" } else { "IN_STOCK" };
     for sn in l.serials() {
         let row: Option<(u64, String)> =
             sqlx::query_as("SELECT id, status FROM serials WHERE variant_id = ? AND serial_no = ? FOR UPDATE")
@@ -402,9 +408,8 @@ async fn receive_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64, layer_id: u64) -
                 return Err(AppError::business("SERIAL_DUPLICATE", format!("Serial {sn} của SKU {} đang có trong kho", l.sku)));
             }
             Some((id, _)) => {
-                sqlx::query(
-                    "UPDATE serials SET status = 'IN_STOCK', warehouse_id = ?, lot_id = ?, cost_layer_id = ? WHERE id = ?",
-                )
+                sqlx::query("UPDATE serials SET status = ?, warehouse_id = ?, lot_id = ?, cost_layer_id = ? WHERE id = ?")
+                .bind(status)
                 .bind(wh)
                 .bind(l.lot_id)
                 .bind(layer_id)
@@ -415,11 +420,12 @@ async fn receive_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64, layer_id: u64) -
             }
             None => sqlx::query(
                 "INSERT INTO serials (variant_id, serial_no, lot_id, status, warehouse_id, cost_layer_id)
-                 VALUES (?, ?, ?, 'IN_STOCK', ?, ?)",
+                 VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(l.variant_id)
             .bind(sn)
             .bind(l.lot_id)
+            .bind(status)
             .bind(wh)
             .bind(layer_id)
             .execute(&mut **tx)
@@ -477,9 +483,37 @@ async fn issue_serials(tx: &mut Tx<'_>, l: &LineRow, wh: u64) -> AppResult<BTree
 }
 
 /// Trừ lớp FIFO cho dòng xuất, ghi chi tiết tiêu thụ. Trả về giá trị FIFO (giá mua, chi phí mua).
-async fn consume_layers(tx: &mut Tx<'_>, l: &LineRow, wh: u64) -> AppResult<(Decimal, Decimal)> {
+/// `origin` = dòng phiếu nhập gốc (trả hàng NCC): chỉ lấy lớp giá của chính dòng nhập đó.
+async fn consume_layers(tx: &mut Tx<'_>, l: &LineRow, wh: u64, origin: Option<u64>) -> AppResult<(Decimal, Decimal)> {
+    let origin_layer: Option<(u64, Decimal)> = match origin {
+        Some(o) => Some(
+            sqlx::query_as("SELECT id, qty_remaining FROM cost_layers WHERE receipt_line_id = ? FOR UPDATE")
+                .bind(o)
+                .fetch_optional(&mut **tx)
+                .await?
+                .ok_or_else(|| AppError::business("RETURN_LAYER_MISSING", format!("Không tìm thấy lớp giá của dòng nhập gốc SKU {}", l.sku)))?,
+        ),
+        None => None,
+    };
     let alloc: Vec<(u64, Decimal)> = if l.tracking_type == "SERIAL" {
-        issue_serials(tx, l, wh).await?.into_iter().collect()
+        let per_layer: Vec<(u64, Decimal)> = issue_serials(tx, l, wh).await?.into_iter().collect();
+        if let Some((layer, _)) = origin_layer {
+            if per_layer.iter().any(|(id, _)| *id != layer) {
+                return Err(AppError::business("RETURN_LAYER_MISMATCH", format!("Serial của SKU {} không thuộc phiếu nhập gốc", l.sku)));
+            }
+        }
+        per_layer
+    } else if let Some((layer, remaining)) = origin_layer {
+        if remaining < l.base_qty {
+            return Err(AppError::business(
+                "RETURN_LAYER_SHORT",
+                format!(
+                    "Lớp giá của phiếu nhập gốc SKU {} chỉ còn {} (phần còn lại đã xuất theo giá vốn), không đủ để trả {}",
+                    l.sku, remaining.normalize(), l.base_qty.normalize()
+                ),
+            ));
+        }
+        vec![(layer, l.base_qty)]
     } else {
         // Hàng theo lô lấy lớp của chính lô đó; hàng thường lấy lớp cũ nhất toàn công ty.
         let mut qb = QueryBuilder::<MySql>::new("SELECT id, qty_remaining FROM cost_layers WHERE qty_remaining > 0 AND variant_id = ");
@@ -639,8 +673,13 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
                     return Err(AppError::business("LOT_EXPIRED", format!("Lô của SKU {} đã hết hạn, không được xuất", l.sku)));
                 }
                 take_balance(tx, l, doc.warehouse_id).await?;
-                let fifo = consume_layers(tx, l, doc.warehouse_id).await?;
+                // Trả hàng NCC: lấy đúng lớp giá của dòng nhập gốc, giá trị theo giá nhập gốc ở mọi phương pháp.
+                let origin = (doc.doc_type == "RETURN_OUT" && doc.source_type.as_deref() == Some("RETURN"))
+                    .then_some(l.source_line_id)
+                    .flatten();
+                let fifo = consume_layers(tx, l, doc.warehouse_id, origin).await?;
                 let (purchase, landed) = match method {
+                    _ if origin.is_some() => fifo,
                     CostMethod::Fifo => fifo,
                     CostMethod::AvgMoving => state.avg_value(l.base_qty),
                     CostMethod::AvgPeriod => {
@@ -792,7 +831,7 @@ pub async fn reverse_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
                 for (sid,) in &serial_ids {
                     let n = sqlx::query(
                         "UPDATE serials SET status = 'CANCELLED', warehouse_id = NULL
-                          WHERE id = ? AND status = 'IN_STOCK' AND warehouse_id = ?",
+                          WHERE id = ? AND status IN ('IN_STOCK', 'DEFECTIVE') AND warehouse_id = ?",
                     )
                     .bind(sid)
                     .bind(wh)
@@ -821,8 +860,10 @@ pub async fn reverse_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
                         .execute(&mut **tx)
                         .await?;
                 }
+                let back = if l.stock_status == "DEFECTIVE" { "DEFECTIVE" } else { "IN_STOCK" };
                 for (sid,) in &serial_ids {
-                    sqlx::query("UPDATE serials SET status = 'IN_STOCK', warehouse_id = ? WHERE id = ?")
+                    sqlx::query("UPDATE serials SET status = ?, warehouse_id = ? WHERE id = ?")
+                        .bind(back)
                         .bind(wh)
                         .bind(sid)
                         .execute(&mut **tx)
@@ -1001,6 +1042,98 @@ pub async fn post_status_change(tx: &mut Tx<'_>, doc_id: u64, from: &str, to: &s
         total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
     }
     finish_doc(tx, doc_id, period_id, date, total, user_id).await
+}
+
+/// Khách trả hàng — ghi sổ phiếu nhập hoàn nháp (RETURN_IN, mỗi dòng có `source_line_id` = dòng phiếu xuất bán gốc):
+/// trả hàng về đúng các lớp giá đã tiêu thụ khi xuất (serial về đúng lớp của serial), giá trị = giá vốn đơn vị lúc xuất.
+/// Phần đã hoàn ghi thành dòng tiêu thụ âm của dòng xuất, nên trả nhiều lần không vượt số đã xuất.
+pub async fn post_return_in(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -> AppResult<()> {
+    let doc = load_doc(tx, doc_id).await?;
+    if doc.status != "DRAFT" || doc.doc_type != "RETURN_IN" {
+        return Err(AppError::Conflict(format!("Phiếu {} không phải phiếu nhập hoàn nháp", doc.code)));
+    }
+    let lines = load_lines(tx, doc_id).await?;
+    if lines.is_empty() {
+        return Err(AppError::business("DOC_EMPTY", "Phiếu chưa có dòng hàng"));
+    }
+    let date = vn_date(doc.doc_date);
+    let (period_id, _) = open_period(tx, date).await?;
+    let mut avg = lock_avg(tx, &variants_of(&lines)).await?;
+    let wh = doc.warehouse_id;
+    let mut total = Decimal::ZERO;
+    for l in &lines {
+        check_tracking(l)?;
+        let issue_line = l.source_line_id.ok_or_else(|| AppError::Internal(anyhow::anyhow!("dòng nhập hoàn thiếu dòng xuất gốc")))?;
+        let (up, ul): (Decimal, Decimal) =
+            sqlx::query_as("SELECT unit_purchase_cost, unit_landed_cost FROM stock_document_lines WHERE id = ?")
+                .bind(issue_line)
+                .fetch_one(&mut **tx)
+                .await?;
+        // Lớp giá cần hoàn: serial → lớp của từng serial; hàng khác → phần tiêu thụ còn lại của dòng xuất.
+        let restore: Vec<(u64, Decimal)> = if l.tracking_type == "SERIAL" {
+            let mut per_layer: BTreeMap<u64, Decimal> = BTreeMap::new();
+            for sn in l.serials() {
+                let row: Option<(u64, String, Option<u64>)> =
+                    sqlx::query_as("SELECT id, status, cost_layer_id FROM serials WHERE variant_id = ? AND serial_no = ? FOR UPDATE")
+                        .bind(l.variant_id)
+                        .bind(sn)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                match row {
+                    Some((_, status, Some(layer))) if status == "ISSUED" => *per_layer.entry(layer).or_default() += Decimal::ONE,
+                    _ => return Err(AppError::business("SERIAL_NOT_AVAILABLE", format!("Serial {sn} của SKU {} không ở trạng thái đã xuất", l.sku))),
+                }
+            }
+            per_layer.into_iter().collect()
+        } else {
+            let open: Vec<(u64, Decimal)> = sqlx::query_as(
+                "SELECT layer_id, SUM(qty) FROM cost_consumptions WHERE issue_line_id = ? GROUP BY layer_id HAVING SUM(qty) > 0
+                  ORDER BY layer_id DESC",
+            )
+            .bind(issue_line)
+            .fetch_all(&mut **tx)
+            .await?;
+            fifo_allocate(&open, l.base_qty).ok_or_else(|| {
+                AppError::business("RETURN_OVER_ISSUED", format!("SKU {}: số lượng nhập hoàn vượt số đã xuất của dòng gốc", l.sku))
+            })?
+        };
+        for (layer, q) in &restore {
+            sqlx::query("UPDATE cost_layers SET qty_remaining = qty_remaining + ? WHERE id = ?").bind(q).bind(layer).execute(&mut **tx).await?;
+            sqlx::query(
+                "INSERT INTO cost_consumptions (layer_id, issue_line_id, qty, unit_purchase_cost, unit_landed_cost) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(layer)
+            .bind(issue_line)
+            .bind(-*q)
+            .bind(up)
+            .bind(ul)
+            .execute(&mut **tx)
+            .await?;
+        }
+        let serial_status = if l.stock_status == "DEFECTIVE" { "DEFECTIVE" } else { "IN_STOCK" };
+        for sn in l.serials() {
+            let (sid,): (u64,) = sqlx::query_as("SELECT id FROM serials WHERE variant_id = ? AND serial_no = ?")
+                .bind(l.variant_id)
+                .bind(sn)
+                .fetch_one(&mut **tx)
+                .await?;
+            sqlx::query("UPDATE serials SET status = ?, warehouse_id = ? WHERE id = ?")
+                .bind(serial_status)
+                .bind(wh)
+                .bind(sid)
+                .execute(&mut **tx)
+                .await?;
+            link_serial(tx, l.id, sid).await?;
+        }
+        let (purchase, landed) = (money(up * l.base_qty), money(ul * l.base_qty));
+        avg.get_mut(&l.variant_id).expect("đã khoá").receive(l.base_qty, purchase, landed);
+        add_balance(tx, l, wh).await?;
+        insert_move(tx, l, l.id, wh, doc.doc_date, Direction::In, unit_cost(purchase + landed, l.base_qty), purchase + landed).await?;
+        total += set_line_cost(tx, l.id, l.base_qty, purchase, landed).await?;
+    }
+    save_avg(tx, &avg).await?;
+    finish_doc(tx, doc_id, period_id, date, total, user_id).await?;
+    journal::post_stock_document(tx, doc_id, user_id).await
 }
 
 /// Huỷ chuyển kho khi hàng còn đang chuyển: phiếu đảo của phiếu xuất chuyển, hàng "Đang chuyển" ở kho đích về lại

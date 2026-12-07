@@ -39,6 +39,13 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("STOCK_COUNT_SURPLUS", "Kiểm kê thừa"),
     ("STOCK_COUNT_SHORTAGE", "Kiểm kê thiếu (giá mua)"),
     ("STOCK_COUNT_SHORTAGE_LANDED", "Kiểm kê thiếu (chi phí mua)"),
+    ("CUSTOMER_RETURN", "Khách trả hàng — hàng bán bị trả lại"),
+    ("CUSTOMER_RETURN_VAT", "Khách trả hàng — giảm thuế GTGT đầu ra"),
+    ("CUSTOMER_RETURN_STOCK", "Khách trả hàng — nhập lại kho (giá mua)"),
+    ("CUSTOMER_RETURN_STOCK_LANDED", "Khách trả hàng — nhập lại kho (chi phí mua)"),
+    ("SUPPLIER_RETURN", "Trả hàng NCC (giá mua)"),
+    ("SUPPLIER_RETURN_VAT", "Trả hàng NCC — giảm thuế GTGT đầu vào"),
+    ("SUPPLIER_RETURN_LANDED", "Trả hàng NCC (chi phí mua)"),
     ("SALE_GOODS_OUT", "Xuất kho đơn bán — hàng gửi đi bán (giá mua)"),
     ("SALE_GOODS_OUT_LANDED", "Xuất kho đơn bán — hàng gửi đi bán (chi phí mua)"),
     ("SALE_REVENUE", "Đơn đã giao — doanh thu hàng hoá"),
@@ -54,6 +61,7 @@ pub const CONDITION_KEYS: &[&str] = &["warehouse_id", "channel_id", "reason"];
 pub const SRC_STOCK: &str = "STOCK_DOC";
 pub const SRC_SALES_ORDER: &str = "SALES_ORDER";
 pub const SRC_CASH: &str = "CASH_VOUCHER";
+pub const SRC_RETURN: &str = "RETURN_ORDER";
 
 /// Một quy tắc ánh xạ (đang dùng).
 #[derive(Debug, Clone)]
@@ -395,6 +403,26 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
             let postings = vec![Posting::new("STOCK_COUNT_SHORTAGE", purchase), Posting::new("STOCK_COUNT_SHORTAGE_LANDED", landed)];
             ("STOCK_COUNT_SHORTAGE", postings, "Kiểm kê thiếu")
         }
+        ("RETURN_IN", Some("RETURN")) => {
+            let postings = vec![Posting::new("CUSTOMER_RETURN_STOCK", purchase), Posting::new("CUSTOMER_RETURN_STOCK_LANDED", landed)];
+            ("CUSTOMER_RETURN_STOCK", postings, "Nhập lại kho hàng khách trả")
+        }
+        ("RETURN_OUT", Some("RETURN")) => {
+            // Đúng bằng công nợ phải trả được giảm: giá trị (làm tròn đến đồng) và thuế lấy trên phiếu trả.
+            let (value, vat): (Decimal, Decimal) = sqlx::query_as(
+                "SELECT COALESCE(SUM(line_total - tax_amount), 0), COALESCE(SUM(tax_amount), 0) FROM return_order_lines WHERE return_id = ?",
+            )
+            .bind(d.source_id)
+            .fetch_one(&mut **tx)
+            .await?;
+            let supplier = |event, amount| Posting { debit_partner: d.partner_id, ..Posting::new(event, amount) };
+            let postings = vec![
+                supplier("SUPPLIER_RETURN", value),
+                supplier("SUPPLIER_RETURN_VAT", vat),
+                Posting::new("SUPPLIER_RETURN_LANDED", landed),
+            ];
+            ("SUPPLIER_RETURN", postings, "Xuất trả hàng NCC")
+        }
         ("DAMAGE", Some("DAMAGE")) => {
             let postings = vec![Posting::new("STOCK_DAMAGE_DESTROY", purchase), Posting::new("STOCK_DAMAGE_DESTROY_LANDED", landed)];
             ("STOCK_DAMAGE_DESTROY", postings, "Xuất huỷ hàng lỗi")
@@ -414,6 +442,38 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
         event_code: event,
         description: description.unwrap_or_else(|| format!("{label} {}", d.code)),
         channel_id,
+        reversal_of: None,
+        user,
+    };
+    post_mapped(tx, head, &postings, &ctx).await.map(|_| ())
+}
+
+/// Bút toán hàng bán bị trả lại khi phiếu khách trả hàng hoàn tất: Nợ 5212 (giá trị chưa VAT), 33311 (VAT) / Có 131
+/// của khách. Giá vốn nhập lại do phiếu nhập hoàn (Nợ 1561 / Có 632) ghi.
+pub async fn post_customer_return(tx: &mut Tx<'_>, return_id: u64, user: Option<u64>) -> AppResult<()> {
+    type Row = (String, u64, u64, u64, Option<DateTime<Utc>>, Decimal, Decimal);
+    let (code, partner, warehouse_id, channel_id, completed_at, total, vat): Row = sqlx::query_as(
+        "SELECT r.code, r.partner_id, r.warehouse_id, so.channel_id, r.completed_at, r.return_amount,
+                (SELECT COALESCE(SUM(tax_amount), 0) FROM return_order_lines WHERE return_id = r.id)
+           FROM return_orders r JOIN sales_orders so ON so.id = r.origin_id WHERE r.id = ?",
+    )
+    .bind(return_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let customer = |event, amount| Posting { credit_partner: Some(partner), ..Posting::new(event, amount) };
+    let postings = vec![customer("CUSTOMER_RETURN", total - vat), customer("CUSTOMER_RETURN_VAT", vat)];
+    let ctx = BTreeMap::from([
+        ("warehouse_id".to_string(), warehouse_id.to_string()),
+        ("channel_id".to_string(), channel_id.to_string()),
+    ]);
+    let head = Head {
+        date: vn_date(completed_at.unwrap_or_else(Utc::now)),
+        source_type: SRC_RETURN,
+        source_id: return_id,
+        source_code: &code,
+        event_code: "CUSTOMER_RETURN",
+        description: format!("Hàng bán bị trả lại {code}"),
+        channel_id: Some(channel_id),
         reversal_of: None,
         user,
     };
@@ -520,6 +580,7 @@ enum Source {
     Delivery(u64),
     CashPost(u64),
     CashCancel(u64, NaiveDate),
+    CustomerReturn(u64),
 }
 
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
@@ -580,6 +641,12 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .filter(|(_, at)| in_open(vn_date(*at)))
             .map(|(id, at)| (at, 3, id, Source::CashCancel(id, vn_date(at)))),
     );
+    let returns: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, completed_at FROM return_orders WHERE return_type = 'CUSTOMER_RETURN' AND status = 'COMPLETED' AND completed_at IS NOT NULL",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    sources.extend(returns.into_iter().filter(|(_, at)| in_open(vn_date(*at))).map(|(id, at)| (at, 4, id, Source::CustomerReturn(id))));
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -588,6 +655,7 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::Delivery(id) => post_sales_delivery(tx, id, user).await?,
             Source::CashPost(id) => post_cash_voucher(tx, id, user).await?,
             Source::CashCancel(id, date) => cancel_cash_voucher(tx, id, date, user).await?,
+            Source::CustomerReturn(id) => post_customer_return(tx, id, user).await?,
         }
     }
     let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))

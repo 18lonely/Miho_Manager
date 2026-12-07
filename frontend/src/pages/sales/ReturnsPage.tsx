@@ -1,0 +1,419 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, Table, Tag,
+  Typography,
+} from 'antd';
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api, problemOf } from '@/api/client';
+import { usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import { FilterBar, LookupSelect, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+
+type Kind = 'customer' | 'supplier';
+type Status = 'DRAFT' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+interface ReturnRow {
+  id: number;
+  code: string;
+  partner_name: string;
+  origin_id: number;
+  origin_code: string | null;
+  warehouse_name: string;
+  return_date: string;
+  status: Status;
+  settlement: 'REFUND' | 'DEBT_OFFSET' | null;
+  return_amount: string;
+  note: string | null;
+  created_by_name: string | null;
+}
+
+interface ReturnLine {
+  id: number;
+  origin_line_id: number;
+  sku: string;
+  variant_name: string;
+  unit_name: string;
+  qty: string;
+  lot_id: number | null;
+  lot_no: string | null;
+  serial_nos: string[] | null;
+  item_condition: 'GOOD' | 'DEFECTIVE';
+  unit_price: string;
+  discount_alloc: string;
+  tax_amount: string;
+  line_total: string;
+}
+
+interface ReturnDetail extends ReturnRow {
+  return_type: string;
+  partner_id: number;
+  reason_id: number | null;
+  refund_cash_account_id: number | null;
+  refund_voucher_id: number | null;
+  refund_voucher_code: string | null;
+  stock_document_id: number | null;
+  stock_document_code: string | null;
+  completed_at: string | null;
+  created_at: string;
+  version: number;
+  lines: ReturnLine[];
+}
+
+interface OriginLine {
+  id: number;
+  sku: string;
+  variant_name: string;
+  tracking_type: 'NONE' | 'LOT' | 'SERIAL';
+  unit_name: string;
+  factor: string;
+  qty: string;
+  lot_no: string | null;
+  unit_price: string;
+  line_total: string;
+  returned_qty: string;
+  returnable: string;
+  lots: [number, string, string][];
+  serials: string[];
+}
+
+interface Origin {
+  partner_id: number;
+  partner_name: string;
+  code: string;
+  lines: OriginLine[];
+}
+
+/** Dòng đang nhập trên form: id dòng gốc → SL, tình trạng, lô, serial. */
+type Picks = Record<number, { qty: number | null; item_condition: 'GOOD' | 'DEFECTIVE'; lot_id?: number; serial_nos: string[] }>;
+
+const STATUS: Record<Status, JSX.Element> = {
+  DRAFT: <Tag>Nháp</Tag>,
+  CONFIRMED: <Tag color="blue">Đã xác nhận</Tag>,
+  COMPLETED: <Tag color="green">Hoàn tất</Tag>,
+  CANCELLED: <Tag color="red">Đã huỷ</Tag>,
+};
+
+const TEXT = {
+  customer: {
+    type: 'CUSTOMER_RETURN', perm: 'sales.return', title: 'Khách trả hàng', partner: 'Khách hàng', origin: 'Đơn bán gốc',
+    complete: 'Nhập hàng & hoàn tất', completeHint: 'Nhập hàng trả về kho (giá vốn = giá vốn lúc xuất), ghi giảm công nợ / hoàn tiền và bút toán hàng bán bị trả lại.',
+    settlement: { DEBT_OFFSET: 'Trừ công nợ', REFUND: 'Hoàn tiền (lập phiếu chi)' }, condition: 'Tình trạng nhập lại',
+    docPath: '/inventory/receipts',
+  },
+  supplier: {
+    type: 'SUPPLIER_RETURN', perm: 'purchase.return', title: 'Trả hàng nhà cung cấp', partner: 'Nhà cung cấp', origin: 'Phiếu nhập gốc',
+    complete: 'Xuất trả & hoàn tất', completeHint: 'Xuất hàng trả NCC theo giá nhập của lô / lớp nhập gốc, ghi giảm công nợ phải trả.',
+    settlement: { DEBT_OFFSET: 'Trừ công nợ phải trả', REFUND: 'NCC hoàn tiền (lập phiếu thu sau)' }, condition: 'Lấy từ hàng',
+    docPath: '/inventory/issues',
+  },
+} as const;
+
+/** Ô chọn chứng từ gốc: đơn bán đã giao / phiếu nhập kho (tìm trên máy chủ). */
+function OriginSelect({ kind, value, onChange }: { kind: Kind; value?: number; onChange?: (v: number) => void }) {
+  const [q, setQ] = useState('');
+  const { data, isFetching } = useQuery({
+    queryKey: ['return-origins', kind, q],
+    queryFn: async () => {
+      if (kind === 'customer') {
+        const r = await api.get<{ items: { id: number; code: string; customer_name: string; status: string }[] }>('/sales-orders', {
+          params: { q: q || undefined, page_size: 30 },
+        });
+        return r.data.items.filter((o) => o.status === 'DELIVERED' || o.status === 'COMPLETED')
+          .map((o) => ({ value: o.id, label: `${o.code} · ${o.customer_name}` }));
+      }
+      const r = await api.get<{ items: { id: number; code: string; partner_name: string | null; source_type: string; status: string; reversal_of_code: string | null }[] }>(
+        '/stock-documents', { params: { kind: 'receipt', q: q || undefined, status: 'POSTED', page_size: 30 } });
+      return r.data.items.filter((d) => d.source_type === 'PO' && !d.reversal_of_code)
+        .map((d) => ({ value: d.id, label: `${d.code} · ${d.partner_name ?? ''}` }));
+    },
+  });
+  return (
+    <Select showSearch filterOption={false} onSearch={setQ} value={value} onChange={onChange} loading={isFetching}
+      placeholder={kind === 'customer' ? 'Tìm đơn đã giao' : 'Tìm phiếu nhập theo PO'} options={data ?? []} style={{ width: '100%' }} />
+  );
+}
+
+export default function ReturnsPage({ kind }: { kind: Kind }) {
+  const t = TEXT[kind];
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [form] = Form.useForm();
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [detail, setDetail] = useState<ReturnDetail | null>(null);
+  const [origin, setOrigin] = useState<Origin | null>(null);
+  const [picks, setPicks] = useState<Picks>({});
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState('');
+  const originId = Form.useWatch('origin_id', form) as number | undefined;
+  const settlement = Form.useWatch('settlement', form) as string | undefined;
+
+  const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, page, page_size: 20 });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
+  const status = detail?.status;
+  const editable = editing === 'new' ? can(`${t.perm}.create`) : status === 'DRAFT' && can(`${t.perm}.update`);
+
+  const loadOrigin = async (id: number, d?: ReturnDetail | null) => {
+    const o = (await api.get<Origin>('/returns/origin', { params: { return_type: t.type, origin_id: id } })).data;
+    setOrigin(o);
+    setPicks(Object.fromEntries((d?.lines ?? []).map((l) => [l.origin_line_id, {
+      qty: Number(l.qty), item_condition: l.item_condition, lot_id: l.lot_id ?? undefined, serial_nos: l.serial_nos ?? [],
+    }])));
+  };
+
+  const fill = async (d: ReturnDetail) => {
+    setDetail(d);
+    form.setFieldsValue(d);
+    if (d.status === 'DRAFT') await loadOrigin(d.origin_id, d).catch(() => setOrigin(null));
+  };
+  const open = async (id: number | 'new', originFrom?: number) => {
+    form.resetFields();
+    setOrigin(null);
+    setPicks({});
+    if (id === 'new') {
+      setDetail(null);
+      form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom });
+      if (originFrom) await loadOrigin(originFrom).catch((e) => message.error(problemOf(e).title));
+    } else {
+      await fill((await api.get<ReturnDetail>(`/returns/${id}`)).data);
+    }
+    setEditing(id);
+  };
+  const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
+  // Mở phiếu mới từ đơn bán gốc (`?origin=<id>`).
+  useEffect(() => {
+    const o = Number(params.get('origin'));
+    if (o) {
+      setParams({}, { replace: true });
+      open('new', o);
+    }
+  }, [params]);
+
+  const done = (d: ReturnDetail | null, msg: string) => {
+    message.success(msg);
+    reload();
+    if (d) { setEditing(d.id); fill(d); } else close();
+  };
+  const fail = (e: unknown) => message.error(problemOf(e).title);
+
+  const save = useMutation({
+    mutationFn: async ({ v, thenConfirm }: { v: Record<string, unknown>; thenConfirm: boolean }) => {
+      const lines = Object.entries(picks)
+        .filter(([, p]) => p.qty)
+        .map(([origin_line_id, p]) => ({ origin_line_id: Number(origin_line_id), ...p }));
+      const body = { ...v, return_type: t.type, lines, version: detail?.version };
+      const saved = (editing === 'new'
+        ? await api.post<ReturnDetail>('/returns', body)
+        : await api.put<ReturnDetail>(`/returns/${editing}`, body)).data;
+      return thenConfirm ? (await api.post<ReturnDetail>(`/returns/${saved.id}/confirm`)).data : saved;
+    },
+    onSuccess: (d, { thenConfirm }) => done(d, thenConfirm ? `Đã xác nhận ${d.code}` : `Đã lưu ${d.code}`),
+    onError: (e) => {
+      const p = problemOf(e);
+      const first = p.errors ? Object.entries(p.errors)[0] : undefined;
+      message.error(first ? first[1][0] : p.title);
+    },
+  });
+
+  const action = useMutation({
+    mutationFn: async ({ what, why }: { what: 'complete' | 'cancel' | 'delete'; why?: string }) => {
+      const id = detail!.id;
+      if (what === 'delete') return api.delete(`/returns/${id}`).then(() => null);
+      return (await api.post<ReturnDetail>(`/returns/${id}/${what}`, why !== undefined ? { reason: why } : {})).data;
+    },
+    onSuccess: (d, { what }) => {
+      setCancelling(false);
+      done(d, { complete: 'Đã hoàn tất phiếu trả', cancel: 'Đã huỷ phiếu', delete: 'Đã xoá nháp' }[what]);
+    },
+    onError: fail,
+  });
+
+  const submit = (thenConfirm: boolean) => form.validateFields().then((v) => save.mutate({ v, thenConfirm })).catch(() => undefined);
+  const pick = (id: number, patch: Partial<Picks[number]>) =>
+    setPicks({ ...picks, [id]: { ...(picks[id] ?? { qty: null, item_condition: 'GOOD', serial_nos: [] }), ...patch } });
+  /** Giá trị trả ước tính của dòng (máy chủ tính lại khi lưu). */
+  const estimate = (l: OriginLine) => {
+    const q = picks[l.id]?.qty ?? 0;
+    return q ? Math.round((Number(l.line_total) * q) / Number(l.qty)) : 0;
+  };
+  const docLink = (path: string, id: number | null, code: string | null) =>
+    id ? <a onClick={() => navigate(`${path}?open=${id}`)}>{code}</a> : null;
+
+  return (
+    <Card title={t.title}
+      extra={can(`${t.perm}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu trả</Button>}>
+      <FilterBar placeholder={`Tìm số phiếu, chứng từ gốc, ${t.partner.toLowerCase()}`}
+        onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
+          onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
+        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+          options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
+          onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+      </FilterBar>
+      <Table<ReturnRow>
+        rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
+        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
+        onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
+        columns={[
+          { title: 'Số phiếu', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
+          { title: t.origin, dataIndex: 'origin_code', width: 140 },
+          { title: t.partner, dataIndex: 'partner_name' },
+          { title: 'Kho', dataIndex: 'warehouse_name', width: 150 },
+          { title: 'Ngày', dataIndex: 'return_date', width: 110 },
+          { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (s: Status) => STATUS[s] },
+          { title: 'Hình thức', dataIndex: 'settlement', width: 170, render: (s: keyof typeof t.settlement | null) => (s ? t.settlement[s] : '') },
+          { title: 'Giá trị trả', dataIndex: 'return_amount', width: 120, align: 'right', render: fmtNumber },
+          { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
+        ]}
+      />
+
+      <Drawer open={editing !== null} width={1250} destroyOnClose onClose={close}
+        title={editing === 'new' ? `Tạo phiếu — ${t.title.toLowerCase()}` : `Phiếu trả ${detail?.code ?? ''}`}
+        extra={(
+          <Space>
+            {status === 'DRAFT' && can(`${t.perm}.delete`) && (
+              <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => action.mutateAsync({ what: 'delete' })}>
+                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+              </Popconfirm>
+            )}
+            {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
+            {editable && <Button type="primary" loading={save.isPending} onClick={() => submit(true)}>Lưu & xác nhận</Button>}
+            {status === 'CONFIRMED' && can(`${t.perm}.post`) && (
+              <Popconfirm title={`${t.completeHint} Tiếp tục?`} okText="Hoàn tất" cancelText="Không"
+                onConfirm={() => action.mutateAsync({ what: 'complete' })}>
+                <Button type="primary" loading={action.isPending}>{t.complete}</Button>
+              </Popconfirm>
+            )}
+            {(status === 'DRAFT' || status === 'CONFIRMED') && can(`${t.perm}.cancel`) && (
+              <Button danger onClick={() => { setReason(''); setCancelling(true); }}>Huỷ phiếu</Button>
+            )}
+          </Space>
+        )}>
+        {detail && detail.status !== 'DRAFT' ? (
+          <>
+            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+              <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
+              <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
+              <Descriptions.Item label={t.origin}>
+                {kind === 'customer' ? docLink('/sales/orders', detail.origin_id, detail.origin_code)
+                  : docLink('/inventory/receipts', detail.origin_id, detail.origin_code)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t.partner}>{detail.partner_name}</Descriptions.Item>
+              <Descriptions.Item label="Kho">{detail.warehouse_name}</Descriptions.Item>
+              <Descriptions.Item label="Hình thức">{detail.settlement ? t.settlement[detail.settlement] : ''}</Descriptions.Item>
+              <Descriptions.Item label="Giá trị trả"><b>{fmtNumber(detail.return_amount)}</b></Descriptions.Item>
+              <Descriptions.Item label="Phiếu kho">{docLink(t.docPath, detail.stock_document_id, detail.stock_document_code)}</Descriptions.Item>
+              <Descriptions.Item label="Phiếu chi hoàn tiền">{docLink('/cash/vouchers', detail.refund_voucher_id, detail.refund_voucher_code)}</Descriptions.Item>
+              <Descriptions.Item label="Người lập">{detail.created_by_name} · {fmtDateTime(detail.created_at)}</Descriptions.Item>
+              <Descriptions.Item label="Hoàn tất">{fmtDateTime(detail.completed_at)}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú">{detail.note}</Descriptions.Item>
+            </Descriptions>
+            {detail.status === 'COMPLETED' && kind === 'supplier' && detail.settlement === 'REFUND' && (
+              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+                message={`Khi NCC hoàn tiền: lập phiếu thu loại "NCC hoàn tiền" (TK 331), cấn trừ vào chứng từ ${detail.code}.`} />
+            )}
+            <Table<ReturnLine>
+              rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+              columns={[
+                { title: 'SKU', dataIndex: 'sku', width: 130 },
+                { title: 'Tên', dataIndex: 'variant_name' },
+                { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                { title: 'Lô', dataIndex: 'lot_no', width: 100 },
+                { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
+                { title: t.condition, dataIndex: 'item_condition', width: 110, render: (c: string) => (c === 'GOOD' ? 'Tốt' : 'Lỗi') },
+                { title: 'SL trả', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                { title: 'Thuế', dataIndex: 'tax_amount', width: 100, align: 'right', render: fmtNumber },
+                { title: 'Giá trị trả', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+              ]}
+            />
+          </>
+        ) : (
+          <Form form={form} layout="vertical" disabled={!editable}>
+            <Row gutter={12}>
+              <Col span={8}>
+                <Form.Item name="origin_id" label={t.origin} rules={[{ required: true, message: 'Chọn chứng từ gốc' }]}>
+                  {editing === 'new'
+                    ? <OriginSelect kind={kind} onChange={(v) => { setPicks({}); loadOrigin(v).catch((e) => { setOrigin(null); fail(e); }); }} />
+                    : <Input disabled value={detail?.origin_code ?? ''} />}
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item label={t.partner}><Input disabled value={origin?.partner_name ?? detail?.partner_name ?? ''} /></Form.Item>
+              </Col>
+              <Col span={5}>
+                <Form.Item name="reason_id" label="Lý do"><LookupSelect type="RETURN_REASON" /></Form.Item>
+              </Col>
+              <Col span={5}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
+              <Col span={10}>
+                <Form.Item name="settlement" label="Xử lý tiền">
+                  <Radio.Group options={Object.entries(t.settlement).map(([value, label]) => ({ value, label }))} />
+                </Form.Item>
+              </Col>
+              {kind === 'customer' && settlement === 'REFUND' && (
+                <Col span={6}>
+                  <Form.Item name="refund_cash_account_id" label="Quỹ chi hoàn tiền" rules={[{ required: true, message: 'Chọn quỹ' }]}>
+                    <RefSelect catalog="cash-accounts" />
+                  </Form.Item>
+                </Col>
+              )}
+            </Row>
+            {originId && origin ? (
+              <Table<OriginLine>
+                rowKey="id" size="small" pagination={false} dataSource={origin.lines}
+                summary={() => (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell index={0} colSpan={9} align="right">Giá trị trả ước tính</Table.Summary.Cell>
+                    <Table.Summary.Cell index={1} align="right">
+                      <b>{fmtNumber(origin.lines.reduce((s, l) => s + estimate(l), 0))}</b>
+                    </Table.Summary.Cell>
+                  </Table.Summary.Row>
+                )}
+                columns={[
+                  { title: 'SKU', dataIndex: 'sku', width: 120 },
+                  { title: 'Tên', dataIndex: 'variant_name' },
+                  { title: 'ĐVT', dataIndex: 'unit_name', width: 60 },
+                  { title: kind === 'customer' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                  { title: 'Còn trả được', dataIndex: 'returnable', width: 90, align: 'right', render: fmtNumber },
+                  { title: 'SL trả', key: 'qty_pick', width: 100, render: (_, l) => (
+                    <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} style={{ width: 85 }}
+                      disabled={!editable || Number(l.returnable) <= 0} onChange={(v) => pick(l.id, { qty: v })} />
+                  ) },
+                  { title: t.condition, key: 'cond', width: 100, render: (_, l) => (
+                    <Select size="small" style={{ width: 85 }} value={picks[l.id]?.item_condition ?? 'GOOD'} disabled={!editable}
+                      options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]}
+                      onChange={(v) => pick(l.id, { item_condition: v })} />
+                  ) },
+                  { title: 'Lô', key: 'lot', width: 140, render: (_, l) => (l.tracking_type !== 'LOT' ? '' : kind === 'supplier' ? l.lot_no : (
+                    <Select size="small" style={{ width: 130 }} value={picks[l.id]?.lot_id} disabled={!editable} placeholder="Lô đã xuất"
+                      options={l.lots.map(([id, no, q]) => ({ value: id, label: `${no} (${fmtNumber(q)})` }))}
+                      onChange={(v) => pick(l.id, { lot_id: v })} />
+                  )) },
+                  { title: 'Serial', key: 'serial', width: 200, render: (_, l) => (l.tracking_type !== 'SERIAL' ? '' : (
+                    <Select size="small" mode="multiple" style={{ width: 190 }} value={picks[l.id]?.serial_nos ?? []} disabled={!editable}
+                      options={l.serials.map((s) => ({ value: s, label: s }))} onChange={(v) => pick(l.id, { serial_nos: v })} />
+                  )) },
+                  { title: 'Giá trị trả', key: 'value', width: 110, align: 'right', render: (_, l) => fmtNumber(estimate(l) || null) },
+                ]}
+              />
+            ) : (
+              <Typography.Text type="secondary">Chọn {t.origin.toLowerCase()} để hiện các dòng còn trả được.</Typography.Text>
+            )}
+          </Form>
+        )}
+      </Drawer>
+
+      <Modal open={cancelling} title="Huỷ phiếu trả" okText="Huỷ phiếu" cancelText="Đóng" okButtonProps={{ danger: true, disabled: !reason.trim() }}
+        confirmLoading={action.isPending} onCancel={() => setCancelling(false)} onOk={() => action.mutate({ what: 'cancel', why: reason.trim() })}>
+        <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do (bắt buộc)" />
+      </Modal>
+    </Card>
+  );
+}
