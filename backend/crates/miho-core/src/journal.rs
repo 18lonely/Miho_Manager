@@ -32,6 +32,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("STOCK_RECEIPT_OTHER", "Nhập kho khác"),
     ("STOCK_ISSUE_OTHER", "Xuất kho khác (giá mua)"),
     ("STOCK_ISSUE_OTHER_LANDED", "Xuất kho khác (chi phí mua)"),
+    ("TRANSFER_SHORTAGE", "Chuyển kho thiếu khi nhận (giá mua)"),
+    ("TRANSFER_SHORTAGE_LANDED", "Chuyển kho thiếu khi nhận (chi phí mua)"),
     ("SALE_GOODS_OUT", "Xuất kho đơn bán — hàng gửi đi bán (giá mua)"),
     ("SALE_GOODS_OUT_LANDED", "Xuất kho đơn bán — hàng gửi đi bán (chi phí mua)"),
     ("SALE_REVENUE", "Đơn đã giao — doanh thu hàng hoá"),
@@ -322,6 +324,10 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
     .bind(doc_id)
     .fetch_one(&mut **tx)
     .await?;
+    // Xuất chuyển / nhận chuyển chỉ dời hàng giữa các kho, giá trị TK 156 không đổi.
+    if matches!(d.doc_type.as_str(), "TRANSFER_OUT" | "TRANSFER_IN") {
+        return Ok(());
+    }
     let description = d.note.clone().filter(|n| !n.trim().is_empty());
     if let Some(orig) = d.reversal_of_id {
         let desc = description.unwrap_or_else(|| format!("Huỷ phiếu kho {}", d.code));
@@ -374,6 +380,10 @@ pub async fn post_stock_document(tx: &mut Tx<'_>, doc_id: u64, user: Option<u64>
         ("ISSUE", Some("MANUAL")) => {
             let postings = vec![Posting::new("STOCK_ISSUE_OTHER", purchase), Posting::new("STOCK_ISSUE_OTHER_LANDED", landed)];
             ("STOCK_ISSUE_OTHER", postings, "Xuất kho khác")
+        }
+        ("ISSUE", Some("TRANSFER")) => {
+            let postings = vec![Posting::new("TRANSFER_SHORTAGE", purchase), Posting::new("TRANSFER_SHORTAGE_LANDED", landed)];
+            ("TRANSFER_SHORTAGE", postings, "Hàng thiếu khi nhận chuyển kho")
         }
         _ => {
             return Err(AppError::business(

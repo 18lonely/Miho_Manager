@@ -375,7 +375,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                 { title: 'Lô', dataIndex: 'lot_no', width: 100 },
                 { title: 'HSD', dataIndex: 'exp_date', width: 100, render: fmtDate },
                 { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
-                { title: 'Tình trạng', dataIndex: 'stock_status', width: 90, render: (s) => (s === 'GOOD' ? 'Tốt' : 'Lỗi') },
+                { title: 'Tình trạng', dataIndex: 'stock_status', width: 100, render: (s: string) => ({ GOOD: 'Tốt', DEFECTIVE: 'Lỗi', IN_TRANSIT: 'Đang chuyển' }[s] ?? s) },
                 ...(kind === 'receipt'
                   ? [{ title: 'Đơn giá nhập', dataIndex: 'unit_price', width: 120, align: 'right' as const, render: fmtNumber }]
                   : [{ title: 'Giá vốn / ĐVT cơ sở', dataIndex: 'unit_cost', width: 140, align: 'right' as const, render: fmtNumber }]),

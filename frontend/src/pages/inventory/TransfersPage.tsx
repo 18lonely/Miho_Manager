@@ -1,0 +1,326 @@
+import { useState } from 'react';
+import {
+  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Typography,
+} from 'antd';
+import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { api, problemOf } from '@/api/client';
+import { usePaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
+import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { LotSelect, SerialPick } from './StockDocumentsPage';
+
+type Status = 'DRAFT' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+
+interface TransferRow {
+  id: number;
+  code: string;
+  from_warehouse_name: string;
+  to_warehouse_name: string;
+  status: Status;
+  line_count: number;
+  has_shortage: boolean;
+  shipped_at: string | null;
+  received_at: string | null;
+  note: string | null;
+  created_at: string;
+  created_by_name: string | null;
+}
+
+interface TransferLine {
+  id: number;
+  variant_id: number;
+  sku: string;
+  variant_name: string;
+  tracking_type: string;
+  unit_id: number;
+  unit_name: string;
+  lot_id: number | null;
+  lot_no: string | null;
+  exp_date: string | null;
+  qty_sent: string;
+  qty_received: string | null;
+  serial_nos: string[] | null;
+}
+
+interface TransferDetail extends TransferRow {
+  from_warehouse_id: number;
+  to_warehouse_id: number;
+  out_document_id: number | null;
+  out_document_code: string | null;
+  in_document_id: number | null;
+  in_document_code: string | null;
+  shortage_document_id: number | null;
+  shortage_document_code: string | null;
+  return_document_id: number | null;
+  return_document_code: string | null;
+  version: number;
+  lines: TransferLine[];
+}
+
+const STATUS: Record<Status, JSX.Element> = {
+  DRAFT: <Tag>Nháp</Tag>,
+  IN_TRANSIT: <Tag color="blue">Đang chuyển</Tag>,
+  RECEIVED: <Tag color="green">Đã nhận</Tag>,
+  CANCELLED: <Tag color="red">Đã huỷ</Tag>,
+};
+
+export default function TransfersPage() {
+  const { can } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [form] = Form.useForm();
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [detail, setDetail] = useState<TransferDetail | null>(null);
+  const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  /** SL thực nhận theo id dòng khi nhận hàng. */
+  const [received, setReceived] = useState<Record<number, number>>({});
+  const fromWh = Form.useWatch('from_warehouse_id', form) as number | undefined;
+  const lines = Form.useWatch('lines', form) as Record<string, unknown>[] | undefined;
+
+  const list = usePaged<TransferRow>('/stock-transfers', { ...filters, page, page_size: 20 });
+  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-transfers'] });
+  const editable = editing === 'new' ? can('inventory.transfer.create') : detail?.status === 'DRAFT' && can('inventory.transfer.update');
+  const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
+
+  const fill = async (d: TransferDetail) => {
+    setDetail(d);
+    setReceived(Object.fromEntries(d.lines.map((l) => [l.id, Number(l.qty_received ?? l.qty_sent)])));
+    remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
+    form.setFieldsValue({
+      ...d,
+      lines: d.lines.map((l) => ({
+        variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty_sent), lot_id: l.lot_id, lot_no: l.lot_no, serial_nos: l.serial_nos ?? [],
+      })),
+    });
+  };
+
+  const open = async (id: number | 'new') => {
+    form.resetFields();
+    if (id === 'new') {
+      setDetail(null);
+      form.setFieldsValue({ lines: [{ serial_nos: [] }] });
+    } else {
+      await fill((await api.get<TransferDetail>(`/stock-transfers/${id}`)).data);
+    }
+    setEditing(id);
+  };
+  const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
+
+  const save = useMutation({
+    mutationFn: async ({ v, thenShip }: { v: Record<string, unknown>; thenShip: boolean }) => {
+      const body = { ...v, version: detail?.version };
+      const saved = (editing === 'new'
+        ? await api.post<TransferDetail>('/stock-transfers', body)
+        : await api.put<TransferDetail>(`/stock-transfers/${editing}`, body)).data;
+      return thenShip ? (await api.post<TransferDetail>(`/stock-transfers/${saved.id}/ship`)).data : saved;
+    },
+    onSuccess: async (d, { thenShip }) => {
+      message.success(thenShip ? `Đã xuất chuyển ${d.code}` : `Đã lưu ${d.code}`);
+      setEditing(d.id);
+      await fill(d);
+      reload();
+    },
+    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+  });
+
+  const action = useMutation({
+    mutationFn: async ({ what }: { what: 'ship' | 'receive' | 'cancel' | 'delete' }) => {
+      const id = detail!.id;
+      if (what === 'delete') return api.delete(`/stock-transfers/${id}`).then(() => null);
+      const body = what === 'receive' ? { lines: detail!.lines.map((l) => ({ line_id: l.id, qty_received: received[l.id] ?? 0 })) } : {};
+      return (await api.post<TransferDetail>(`/stock-transfers/${id}/${what}`, body)).data;
+    },
+    onSuccess: async (d, { what }) => {
+      message.success({ ship: 'Đã xuất chuyển', receive: 'Đã nhận hàng', cancel: 'Đã huỷ phiếu chuyển', delete: 'Đã xoá nháp' }[what]);
+      reload();
+      if (d) await fill(d);
+      else close();
+    },
+    onError: (e) => message.error(problemOf(e).title),
+  });
+
+  const submit = (thenShip: boolean) => form.validateFields().then((v) => save.mutate({ v, thenShip })).catch(() => undefined);
+  const docLink = (path: string, id: number | null, code: string | null) =>
+    id ? <a onClick={() => navigate(`${path}?open=${id}`)}>{code}</a> : null;
+  const shortage = detail?.lines.some((l) => (received[l.id] ?? 0) < Number(l.qty_sent));
+
+  return (
+    <Card title="Chuyển kho"
+      extra={can('inventory.transfer.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}>
+      <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+        <RefSelect catalog="warehouses" placeholder="Kho nguồn" style={{ width: 170 }}
+          onChange={(v) => { setFilters({ ...filters, from_warehouse_id: v }); setPage(1); }} />
+        <RefSelect catalog="warehouses" placeholder="Kho đích" style={{ width: 170 }}
+          onChange={(v) => { setFilters({ ...filters, to_warehouse_id: v }); setPage(1); }} />
+        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+          options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
+          onChange={(status) => { setFilters({ ...filters, status }); setPage(1); }} />
+      </FilterBar>
+      <Table<TransferRow>
+        rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
+        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
+        onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
+        columns={[
+          { title: 'Số phiếu', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
+          { title: 'Kho nguồn', dataIndex: 'from_warehouse_name', width: 160 },
+          { title: 'Kho đích', dataIndex: 'to_warehouse_name', width: 160 },
+          { title: 'Số dòng', dataIndex: 'line_count', width: 80, align: 'right' },
+          { title: 'Trạng thái', dataIndex: 'status', width: 170,
+            render: (s: Status, r) => <>{STATUS[s]}{r.has_shortage && <Tag color="orange">Thiếu hàng</Tag>}</> },
+          { title: 'Xuất đi', dataIndex: 'shipped_at', width: 140, render: fmtDateTime },
+          { title: 'Nhận', dataIndex: 'received_at', width: 140, render: fmtDateTime },
+          { title: 'Ghi chú', dataIndex: 'note' },
+          { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
+        ]}
+      />
+
+      <Drawer open={editing !== null} width={1150} destroyOnClose onClose={close}
+        title={editing === 'new' ? 'Tạo phiếu chuyển kho' : `Phiếu chuyển kho ${detail?.code ?? ''}`}
+        extra={(
+          <Space>
+            {detail?.status === 'DRAFT' && can('inventory.transfer.delete') && (
+              <Popconfirm title={`Xoá phiếu nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
+                onConfirm={() => action.mutateAsync({ what: 'delete' })}>
+                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+              </Popconfirm>
+            )}
+            {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
+            {editable && can('inventory.transfer.ship') && (
+              <Popconfirm title="Xuất chuyển? Hàng trừ khỏi kho nguồn và chuyển sang trạng thái đang chuyển." okText="Xuất chuyển"
+                cancelText="Không" onConfirm={() => submit(true)}>
+                <Button type="primary" loading={save.isPending}>Lưu & xuất chuyển</Button>
+              </Popconfirm>
+            )}
+            {detail?.status === 'IN_TRANSIT' && can('inventory.transfer.receive') && (
+              <Popconfirm title={shortage ? 'SL thực nhận ít hơn SL chuyển: phần thiếu ghi xuất kho hàng thiếu chờ xử lý (TK 1381). Nhận hàng?' : 'Nhận đủ hàng?'}
+                okText="Nhận hàng" cancelText="Không" onConfirm={() => action.mutateAsync({ what: 'receive' })}>
+                <Button type="primary" loading={action.isPending}>Nhận hàng</Button>
+              </Popconfirm>
+            )}
+            {(detail?.status === 'DRAFT' || detail?.status === 'IN_TRANSIT') && can('inventory.transfer.cancel') && (
+              <Popconfirm title={detail.status === 'IN_TRANSIT' ? 'Huỷ chuyển kho? Hàng đang chuyển về lại kho nguồn.' : 'Huỷ phiếu chuyển?'}
+                okText="Huỷ phiếu" cancelText="Không" okButtonProps={{ danger: true }} onConfirm={() => action.mutateAsync({ what: 'cancel' })}>
+                <Button danger>Huỷ phiếu</Button>
+              </Popconfirm>
+            )}
+          </Space>
+        )}>
+        {detail && detail.status !== 'DRAFT' ? (
+          <>
+            {detail.status === 'IN_TRANSIT' && can('inventory.transfer.receive') && (
+              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+                message="Nhập SL thực nhận từng dòng rồi bấm Nhận hàng. Hàng theo dõi serial phải nhận đủ." />
+            )}
+            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+              <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
+              <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
+              <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>
+              <Descriptions.Item label="Kho nguồn">{detail.from_warehouse_name}</Descriptions.Item>
+              <Descriptions.Item label="Kho đích">{detail.to_warehouse_name}</Descriptions.Item>
+              <Descriptions.Item label="Xuất / nhận">{fmtDateTime(detail.shipped_at)} → {fmtDateTime(detail.received_at)}</Descriptions.Item>
+              <Descriptions.Item label="Phiếu xuất chuyển">{docLink('/inventory/issues', detail.out_document_id, detail.out_document_code)}</Descriptions.Item>
+              <Descriptions.Item label="Phiếu nhận chuyển">{docLink('/inventory/receipts', detail.in_document_id, detail.in_document_code)}</Descriptions.Item>
+              <Descriptions.Item label="Hàng thiếu / huỷ">
+                {docLink('/inventory/issues', detail.shortage_document_id, detail.shortage_document_code)}
+                {docLink('/inventory/issues', detail.return_document_id, detail.return_document_code)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Ghi chú" span={3}>{detail.note}</Descriptions.Item>
+            </Descriptions>
+            <Table<TransferLine>
+              rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+              columns={[
+                { title: 'SKU', dataIndex: 'sku', width: 140 },
+                { title: 'Tên', dataIndex: 'variant_name' },
+                { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                { title: 'Lô', dataIndex: 'lot_no', width: 110 },
+                { title: 'Serial', dataIndex: 'serial_nos', width: 180, render: (s: string[] | null) => s?.join(', ') },
+                { title: 'SL chuyển', dataIndex: 'qty_sent', width: 100, align: 'right', render: fmtNumber },
+                { title: 'SL thực nhận', key: 'recv', width: 140, align: 'right', render: (_, l) => (
+                  detail.status === 'IN_TRANSIT' && can('inventory.transfer.receive')
+                    ? <InputNumber<number> min={0} max={Number(l.qty_sent)} value={received[l.id]} disabled={l.tracking_type === 'SERIAL'}
+                        onChange={(v) => setReceived({ ...received, [l.id]: v ?? 0 })} style={{ width: 110 }} />
+                    : fmtNumber(l.qty_received)
+                ) },
+                { title: 'Thiếu', key: 'short', width: 90, align: 'right', render: (_, l) => {
+                  const got = detail.status === 'IN_TRANSIT' ? received[l.id] ?? 0 : Number(l.qty_received ?? l.qty_sent);
+                  const diff = Number(l.qty_sent) - got;
+                  return diff > 0 && detail.status !== 'CANCELLED' ? <Typography.Text type="danger">{fmtNumber(diff)}</Typography.Text> : '';
+                } },
+              ]}
+            />
+          </>
+        ) : (
+          <Form form={form} layout="vertical" disabled={!editable}>
+            <Row gutter={12}>
+              <Col span={6}>
+                <Form.Item name="from_warehouse_id" label="Kho nguồn" rules={[{ required: true, message: 'Chọn kho nguồn' }]}>
+                  <RefSelect catalog="warehouses" />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="to_warehouse_id" label="Kho đích" rules={[{ required: true, message: 'Chọn kho đích' }]}>
+                  <RefSelect catalog="warehouses" />
+                </Form.Item>
+              </Col>
+              <Col span={12}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
+            </Row>
+            <Typography.Title level={5}>Dòng hàng</Typography.Title>
+            <Form.List name="lines">
+              {(fields, { add, remove: del }) => (
+                <>
+                  {fields.map((f) => {
+                    const line = lines?.[f.name] ?? {};
+                    const v = variants[line.variant_id as number];
+                    const tracking = v?.tracking_type ?? 'NONE';
+                    return (
+                      <Card key={f.key} size="small" style={{ marginBottom: 8 }}>
+                        <Space wrap align="start">
+                          <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
+                            <VariantSelect width={340} onPicked={(p) => {
+                              remember([p]);
+                              form.setFieldValue(['lines', f.name, 'unit_id'], p.units?.find((u) => u.is_base)?.unit_id);
+                              form.setFieldValue(['lines', f.name, 'lot_id'], undefined);
+                              form.setFieldValue(['lines', f.name, 'serial_nos'], []);
+                            }} />
+                          </Form.Item>
+                          <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                            <Select style={{ width: 110 }} options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                          </Form.Item>
+                          <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
+                            <InputNumber<number> min={0} style={{ width: 110 }} />
+                          </Form.Item>
+                          {tracking === 'LOT' && (
+                            <Form.Item name={[f.name, 'lot_id']} label="Lô (gợi ý hạn gần nhất)" rules={[{ required: true, message: 'Chọn lô' }]}>
+                              <LotSelect variantId={line.variant_id as number} warehouseId={fromWh} stockStatus="GOOD"
+                                fallback={line.lot_no as string | null} />
+                            </Form.Item>
+                          )}
+                          {tracking === 'SERIAL' && (
+                            <Form.Item name={[f.name, 'serial_nos']} label="Serial" rules={[{ required: true, message: 'Chọn serial' }]}>
+                              <SerialPick variantId={line.variant_id as number} warehouseId={fromWh} lotId={line.lot_id as number | undefined} />
+                            </Form.Item>
+                          )}
+                          {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(f.name)} />}
+                        </Space>
+                      </Card>
+                    );
+                  })}
+                  {editable && (
+                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ serial_nos: [] })}>Thêm dòng</Button>
+                  )}
+                </>
+              )}
+            </Form.List>
+          </Form>
+        )}
+      </Drawer>
+    </Card>
+  );
+}

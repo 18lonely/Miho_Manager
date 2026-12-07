@@ -10,6 +10,8 @@
 //! - Chưa hỗ trợ ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (cần job tính lại giá vốn).
 //! - Giữ hàng (`reserve` / `release`): tăng / giảm `stock_balances.qty_reserved` theo lô (FEFO), ghi `stock_reservations`.
 //! - Ghi sổ / huỷ chứng từ sinh bút toán qua `journal::post_stock_document` trong cùng giao dịch.
+//! - Chuyển kho (`post_transfer_out` / `post_transfer_in` / `reverse_transfer_out`) chỉ dời tồn giữa kho và tình trạng
+//!   (Tốt → Đang chuyển ở kho đích → Tốt), không đụng lớp giá / giá vốn; hàng thiếu khi nhận là phiếu xuất riêng.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -91,13 +93,14 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
 struct DocRow {
     code: String,
     doc_type: String,
+    source_type: Option<String>,
     warehouse_id: u64,
     doc_date: DateTime<Utc>,
     status: String,
     reversal_of_id: Option<u64>,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, Clone)]
 struct LineRow {
     id: u64,
     variant_id: u64,
@@ -124,7 +127,7 @@ impl LineRow {
 
 async fn load_doc(tx: &mut Tx<'_>, id: u64) -> AppResult<DocRow> {
     sqlx::query_as(
-        "SELECT code, doc_type, warehouse_id, doc_date, status, reversal_of_id
+        "SELECT code, doc_type, source_type, warehouse_id, doc_date, status, reversal_of_id
            FROM stock_documents WHERE id = ? FOR UPDATE",
     )
     .bind(id)
@@ -626,7 +629,9 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
                 total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
             }
             Direction::Out => {
-                if l.exp_date.is_some_and(|e| e < today) && !matches!(doc.doc_type.as_str(), "DAMAGE" | "RETURN_OUT") {
+                // Hàng thiếu khi nhận chuyển kho đã rời kho nguồn, không chặn theo hạn dùng.
+                let exempt = matches!(doc.doc_type.as_str(), "DAMAGE" | "RETURN_OUT") || doc.source_type.as_deref() == Some("TRANSFER");
+                if l.exp_date.is_some_and(|e| e < today) && !exempt {
                     return Err(AppError::business("LOT_EXPIRED", format!("Lô của SKU {} đã hết hạn, không được xuất", l.sku)));
                 }
                 take_balance(tx, l, doc.warehouse_id).await?;
@@ -832,5 +837,190 @@ pub async fn reverse_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
         .execute(&mut **tx)
         .await?;
     journal::post_stock_document(tx, new_id, user_id).await?;
+    Ok((new_id, code))
+}
+
+// ---------------------------------------------------------------- chuyển kho
+
+/// Dòng ở tình trạng / kho khác (chân thứ hai của một bước chuyển kho).
+fn with_status(l: &LineRow, status: &str) -> LineRow {
+    LineRow { stock_status: status.to_string(), ..l.clone() }
+}
+
+/// Chuyển serial giữa hai trạng thái / kho; serial phải đang ở `from_status` tại `from_wh` (và đúng lô nếu có).
+#[allow(clippy::too_many_arguments)]
+async fn move_serials(
+    tx: &mut Tx<'_>,
+    l: &LineRow,
+    line_id: u64,
+    from_status: &str,
+    from_wh: u64,
+    to_status: &str,
+    to_wh: u64,
+) -> AppResult<()> {
+    for sn in l.serials() {
+        let row: Option<(u64,)> = sqlx::query_as(
+            "SELECT id FROM serials WHERE variant_id = ? AND serial_no = ? AND status = ? AND warehouse_id = ?
+                AND (? IS NULL OR lot_id = ?) FOR UPDATE",
+        )
+        .bind(l.variant_id)
+        .bind(sn)
+        .bind(from_status)
+        .bind(from_wh)
+        .bind(l.lot_id)
+        .bind(l.lot_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let (id,) = row.ok_or_else(|| {
+            AppError::business("SERIAL_NOT_AVAILABLE", format!("Serial {sn} của SKU {} không có sẵn trong kho", l.sku))
+        })?;
+        sqlx::query("UPDATE serials SET status = ?, warehouse_id = ? WHERE id = ?")
+            .bind(to_status)
+            .bind(to_wh)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        link_serial(tx, line_id, id).await?;
+    }
+    Ok(())
+}
+
+/// Dời số lượng của dòng từ (kho, tình trạng) này sang (kho, tình trạng) khác: 2 dòng sổ kho cùng giá trị
+/// (đơn giá bình quân hiện tại của SKU, chỉ để theo dõi giá trị theo kho), lớp giá / giá vốn không đổi.
+#[allow(clippy::too_many_arguments)]
+async fn relocate(
+    tx: &mut Tx<'_>,
+    l: &LineRow,
+    line_id: u64,
+    from: (u64, &str),
+    to: (u64, &str),
+    at: DateTime<Utc>,
+    unit: Decimal,
+) -> AppResult<Decimal> {
+    let src = with_status(l, from.1);
+    let dst = with_status(l, to.1);
+    take_balance(tx, &src, from.0).await?;
+    add_balance(tx, &dst, to.0).await?;
+    let serial_status = |s: &str| if s == "GOOD" { "IN_STOCK" } else { s }.to_string();
+    move_serials(tx, l, line_id, &serial_status(from.1), from.0, &serial_status(to.1), to.0).await?;
+    let value = money(unit * l.base_qty);
+    insert_move(tx, &src, line_id, from.0, at, Direction::Out, unit, value).await?;
+    insert_move(tx, &dst, line_id, to.0, at, Direction::In, unit, value).await?;
+    Ok(value)
+}
+
+async fn finish_doc(tx: &mut Tx<'_>, doc_id: u64, period_id: u64, date: NaiveDate, total: Decimal, user_id: Option<u64>) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE stock_documents SET status = 'POSTED', period_id = ?, posting_date = ?, total_value = ?, posted_at = NOW(3),
+                posted_by = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(period_id)
+    .bind(date)
+    .bind(total)
+    .bind(user_id)
+    .bind(doc_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Chuyển kho bước 1 — ghi sổ phiếu xuất chuyển nháp (TRANSFER_OUT, đã có dòng, tình trạng Tốt) ở kho nguồn:
+/// trừ tồn khả dụng kho nguồn, tăng tồn "Đang chuyển" ở kho đích. Chặn lô hết hạn.
+pub async fn post_transfer_out(tx: &mut Tx<'_>, doc_id: u64, to_wh: u64, user_id: Option<u64>) -> AppResult<()> {
+    let doc = load_doc(tx, doc_id).await?;
+    if doc.status != "DRAFT" || doc.doc_type != "TRANSFER_OUT" {
+        return Err(AppError::Conflict(format!("Phiếu {} không phải phiếu xuất chuyển nháp", doc.code)));
+    }
+    let lines = load_lines(tx, doc_id).await?;
+    if lines.is_empty() {
+        return Err(AppError::business("DOC_EMPTY", "Phiếu chưa có dòng hàng"));
+    }
+    let date = vn_date(doc.doc_date);
+    let (period_id, _) = open_period(tx, date).await?;
+    let avg = lock_avg(tx, &variants_of(&lines)).await?;
+    let today = vn_date(Utc::now());
+    let mut total = Decimal::ZERO;
+    for l in &lines {
+        check_tracking(l)?;
+        if l.exp_date.is_some_and(|e| e < today) {
+            return Err(AppError::business("LOT_EXPIRED", format!("Lô của SKU {} đã hết hạn, không được chuyển kho", l.sku)));
+        }
+        let unit = avg[&l.variant_id].unit_cost();
+        let value = relocate(tx, l, l.id, (doc.warehouse_id, "GOOD"), (to_wh, "IN_TRANSIT"), doc.doc_date, unit).await?;
+        total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
+    }
+    finish_doc(tx, doc_id, period_id, date, total, user_id).await
+}
+
+/// Chuyển kho bước 2 — ghi sổ phiếu nhận chuyển nháp (TRANSFER_IN, dòng = SL thực nhận) ở kho đích:
+/// "Đang chuyển" → Tốt. Phần thiếu do nơi gọi xử lý bằng phiếu xuất riêng.
+pub async fn post_transfer_in(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -> AppResult<()> {
+    let doc = load_doc(tx, doc_id).await?;
+    if doc.status != "DRAFT" || doc.doc_type != "TRANSFER_IN" {
+        return Err(AppError::Conflict(format!("Phiếu {} không phải phiếu nhận chuyển nháp", doc.code)));
+    }
+    let lines = load_lines(tx, doc_id).await?;
+    let date = vn_date(doc.doc_date);
+    let (period_id, _) = open_period(tx, date).await?;
+    let avg = lock_avg(tx, &variants_of(&lines)).await?;
+    let mut total = Decimal::ZERO;
+    let wh = doc.warehouse_id;
+    for l in &lines {
+        check_tracking(l)?;
+        let unit = avg[&l.variant_id].unit_cost();
+        let value = relocate(tx, l, l.id, (wh, "IN_TRANSIT"), (wh, "GOOD"), doc.doc_date, unit).await?;
+        total += set_line_cost(tx, l.id, l.base_qty, value, Decimal::ZERO).await?;
+    }
+    finish_doc(tx, doc_id, period_id, date, total, user_id).await
+}
+
+/// Huỷ chuyển kho khi hàng còn đang chuyển: phiếu đảo của phiếu xuất chuyển, hàng "Đang chuyển" ở kho đích về lại
+/// tình trạng Tốt ở kho nguồn. Trả về (id, số) phiếu đảo.
+pub async fn reverse_transfer_out(tx: &mut Tx<'_>, doc_id: u64, to_wh: u64, user_id: Option<u64>) -> AppResult<(u64, String)> {
+    let doc = load_doc(tx, doc_id).await?;
+    if doc.status != "POSTED" || doc.doc_type != "TRANSFER_OUT" || doc.reversal_of_id.is_some() {
+        return Err(AppError::Conflict(format!("Phiếu {} không huỷ được", doc.code)));
+    }
+    let lines = load_lines(tx, doc_id).await?;
+    let now = Utc::now();
+    let date = vn_date(now);
+    let (period_id, _) = open_period(tx, date).await?;
+    lock_avg(tx, &variants_of(&lines)).await?;
+    let code = next_number_at(tx, sequence_for(Direction::Out), now).await?;
+    let new_id = sqlx::query(
+        "INSERT INTO stock_documents (code, doc_type, warehouse_id, source_type, source_id, doc_date, posting_date, status,
+                                      note, reversal_of_id, created_by)
+         SELECT ?, doc_type, warehouse_id, source_type, source_id, ?, ?, 'DRAFT', ?, id, ? FROM stock_documents WHERE id = ?",
+    )
+    .bind(&code)
+    .bind(now)
+    .bind(date)
+    .bind(format!("Huỷ phiếu {}", doc.code))
+    .bind(user_id)
+    .bind(doc_id)
+    .execute(&mut **tx)
+    .await?
+    .last_insert_id();
+    let mut total = Decimal::ZERO;
+    for l in &lines {
+        let new_line = sqlx::query(
+            "INSERT INTO stock_document_lines (document_id, line_no, variant_id, unit_id, factor, qty, base_qty, lot_id,
+                                               serial_nos, stock_status, unit_cost, unit_purchase_cost, total_cost, source_line_id)
+             SELECT ?, line_no, variant_id, unit_id, factor, qty, base_qty, lot_id, serial_nos, stock_status, unit_cost,
+                    unit_purchase_cost, total_cost, id
+               FROM stock_document_lines WHERE id = ?",
+        )
+        .bind(new_id)
+        .bind(l.id)
+        .execute(&mut **tx)
+        .await?
+        .last_insert_id();
+        total += relocate(tx, l, new_line, (to_wh, "IN_TRANSIT"), (doc.warehouse_id, "GOOD"), now, l.unit_cost).await?;
+    }
+    finish_doc(tx, new_id, period_id, date, total, user_id).await?;
+    sqlx::query("UPDATE stock_documents SET status = 'CANCELLED', version = version + 1 WHERE id = ?")
+        .bind(doc_id)
+        .execute(&mut **tx)
+        .await?;
     Ok((new_id, code))
 }

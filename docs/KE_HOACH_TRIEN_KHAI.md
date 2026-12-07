@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 07/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng), phần lõi giai đoạn 5 (đơn bán hàng), phần P0 giai đoạn 7 (sổ quỹ, công nợ) và phần P0 giai đoạn 9 (engine hạch toán, Sổ nhật ký chung) |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng), phần lõi giai đoạn 5 (đơn bán hàng), phần P0 giai đoạn 7 (sổ quỹ, công nợ), phần P0 giai đoạn 9 (engine hạch toán, Sổ nhật ký chung) và chuyển kho 2 bước |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -21,7 +21,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 0 | Môi trường & hạ tầng | P0 | 6 | 1 | 4 | 🟡 Chạy được trên máy, còn phần vận hành VPS |
 | 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
 | 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
-| 3 | Engine kho & giá vốn | P0/P1 | 5 | 1 | 4 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, giữ hàng, phiếu nhập/xuất khác, tồn kho & thẻ kho xong; còn tính lại giá vốn, chuyển kho, hàng lỗi, kiểm kê |
+| 3 | Engine kho & giá vốn | P0/P1 | 6 | 1 | 3 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, giữ hàng, phiếu nhập/xuất khác, tồn kho & thẻ kho, chuyển kho 2 bước xong; còn tính lại giá vốn, hàng lỗi, kiểm kê |
 | 4 | Mua hàng | P0/P1 | 5 | 0 | 2 | 🟡 Phần P0 xong (PO, duyệt, nhập kho theo PO, công nợ NCC, in PO); còn chi phí mua hàng, trả hàng NCC |
 | 5 | Bán hàng | P0/P1 | 10 | 0 | 1 | 🟡 Đơn bán đủ vòng đời (duyệt, giữ hàng, xuất kho, giao, giao thất bại, thu tiền → tự Hoàn tất, huỷ có hoàn tiền) kèm bút toán 157 / doanh thu / giá vốn, in A4/A5/K80; còn tab chi phí đơn |
 | 6 | Đổi trả | P1 | 1 | 0 | 3 | ⬜ Mới có schema |
@@ -32,9 +32,9 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
 | 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
 
-**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Đã có đơn mua hàng: tạo → duyệt → nhập kho theo PO nhiều lần (chặn nhận vượt %), ghi công nợ phải trả NCC khi nhập, in PO. Đã có sổ quỹ và công nợ: tài khoản quỹ (số dư tự tính), phiếu thu / chi / chuyển quỹ ghi sổ ngay, cấn trừ vào chứng từ còn nợ (đơn bán, phiếu nhập mua, số dư đầu kỳ), tiền đặt cọc đơn, sổ quỹ in được, công nợ phải thu / phải trả theo open item kèm tuổi nợ và sổ chi tiết, nhập công nợ đầu kỳ. Đã có engine hạch toán: bút toán tự động theo bảng ánh xạ (có điều kiện kho / kênh / lý do) cho phiếu nhập mua, nhập / xuất khác, xuất kho đơn bán (157), đơn đã giao (doanh thu, thuế, phí ship, giá vốn), phiếu thu / chi / chuyển quỹ; huỷ chứng từ sinh bút toán đảo; Sổ nhật ký chung (lọc, mở chứng từ gốc, in), dựng lại sổ các kỳ đang mở, màn hình Hệ thống tài khoản và Định khoản tự động. Đã có đơn bán hàng: bảng tính dùng chung với PO, duyệt 1 cấp theo quy tắc, xác nhận giữ hàng theo lô (FEFO), xuất kho theo đơn (chọn lô/serial, chốt giá vốn), bàn giao ĐVVC, đã giao (ghi công nợ phải thu theo bên thu tiền), giao thất bại → giao lại / nhập hoàn kho → xuất lại / huỷ, thu tiền đơn (tự Hoàn tất khi thu đủ), huỷ đơn đã thu (hoàn tiền / giữ làm trả trước), lịch sử đơn, in đơn A4 / phiếu giao A5 / bill K80. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua hàng, trả hàng NCC, đổi trả, đối soát COD, đối chiếu công nợ, chi phí, kỳ kế toán, Sổ cái / CĐPS, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho, chuyển kho 2 bước (xuất chuyển → đang chuyển → nhận theo SL thực nhận, thiếu ghi Nợ 1381; huỷ khi đang chuyển). Đã có đơn mua hàng: tạo → duyệt → nhập kho theo PO nhiều lần (chặn nhận vượt %), ghi công nợ phải trả NCC khi nhập, in PO. Đã có sổ quỹ và công nợ: tài khoản quỹ (số dư tự tính), phiếu thu / chi / chuyển quỹ ghi sổ ngay, cấn trừ vào chứng từ còn nợ (đơn bán, phiếu nhập mua, số dư đầu kỳ), tiền đặt cọc đơn, sổ quỹ in được, công nợ phải thu / phải trả theo open item kèm tuổi nợ và sổ chi tiết, nhập công nợ đầu kỳ. Đã có engine hạch toán: bút toán tự động theo bảng ánh xạ (có điều kiện kho / kênh / lý do) cho phiếu nhập mua, nhập / xuất khác, xuất kho đơn bán (157), đơn đã giao (doanh thu, thuế, phí ship, giá vốn), phiếu thu / chi / chuyển quỹ; huỷ chứng từ sinh bút toán đảo; Sổ nhật ký chung (lọc, mở chứng từ gốc, in), dựng lại sổ các kỳ đang mở, màn hình Hệ thống tài khoản và Định khoản tự động. Đã có đơn bán hàng: bảng tính dùng chung với PO, duyệt 1 cấp theo quy tắc, xác nhận giữ hàng theo lô (FEFO), xuất kho theo đơn (chọn lô/serial, chốt giá vốn), bàn giao ĐVVC, đã giao (ghi công nợ phải thu theo bên thu tiền), giao thất bại → giao lại / nhập hoàn kho → xuất lại / huỷ, thu tiền đơn (tự Hoàn tất khi thu đủ), huỷ đơn đã thu (hoàn tiền / giữ làm trả trước), lịch sử đơn, in đơn A4 / phiếu giao A5 / bill K80. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (hàng lỗi, kiểm kê, chi phí mua hàng, trả hàng NCC, đổi trả, đối soát COD, đối chiếu công nợ, chi phí, kỳ kế toán, Sổ cái / CĐPS, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
 
-**Việc ưu tiên tiếp theo:** các chứng từ kho còn lại của T6 11/12 (chuyển kho 2 bước, hàng lỗi/hỏng, kiểm kê) và đổi trả, mỗi loại kèm định khoản trong `journal.rs`; sau đó Sổ cái / Bảng cân đối phát sinh (T7 12/12).
+**Việc ưu tiên tiếp theo:** các chứng từ kho còn lại của T6 11/12 (hàng lỗi/hỏng, kiểm kê) và đổi trả, mỗi loại kèm định khoản trong `journal.rs`; sau đó Sổ cái / Bảng cân đối phát sinh (T7 12/12).
 
 ---
 
@@ -46,7 +46,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
 | T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | ✅ Xong sớm từ 07/12 (tính lại giá vốn bình quân cuối kỳ khi đóng kỳ làm cùng giai đoạn 9) |
 | T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ✅ Xong sớm từ 07/12 (bút toán của đơn bán làm cùng engine hạch toán, thu tiền làm cùng Sổ quỹ) |
-| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | 🟡 Sổ quỹ, công nợ & tuổi nợ, engine hạch toán + NKC xong sớm từ 07/12; còn đổi trả, chuyển kho, hàng lỗi, kiểm kê |
+| T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | 🟡 Sổ quỹ, công nợ & tuổi nợ, engine hạch toán + NKC, chuyển kho xong sớm từ 07/12; còn đổi trả, hàng lỗi, kiểm kê |
 | T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
 | CN 13/12 | **Go-live**: nhập danh mục, tạo người dùng, kiểm kê đầu kỳ để nhập tồn đầu, số dư quỹ đầu; hướng dẫn nhanh; theo dõi lỗi | Hệ thống vận hành | ⬜ |
 | 14–20/12 | Sửa lỗi phát sinh; hoàn thiện P1 còn thiếu; làm P2 | Hoàn thiện | ⬜ |
@@ -143,11 +143,13 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 - [x] Nhập kho khác, xuất kho khác (có lý do, lô/hạn dùng, serial), huỷ chứng từ đã ghi sổ bằng phiếu đảo; phiếu nhập chỉ huỷ được khi hàng chưa bị xuất sau đó (P0). Xuất huỷ hàng lỗi cần duyệt nên làm cùng mục Hàng lỗi/hỏng
 - [x] Màn hình Tồn kho & vị trí (tồn thực, đang giữ, khả dụng, tối thiểu, giá trị tồn theo quyền `inventory.stock.view_value`), thẻ kho theo khoảng ngày, cảnh báo dưới min / cận date / hết hạn (P0)
 - [ ] Tính lại giá vốn khi có chứng từ lùi ngày trong kỳ mở (P0). Hiện engine chặn ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (`STOCK_BACKDATED`)
-- [ ] Chuyển kho 2 bước (P1)
+- [x] Chuyển kho 2 bước (P1): Nháp → Xuất chuyển (trừ tồn khả dụng kho nguồn, hàng sang tình trạng "Đang chuyển" ở kho đích, chặn lô hết hạn) → Nhận hàng theo SL thực nhận từng dòng (không vượt SL chuyển) → Đã nhận. Phần thiếu xuất khỏi kho đích bằng phiếu xuất gốc chuyển kho (tính giá vốn, Nợ 1381 / Có 1561, 1562). Huỷ khi Nháp hoặc Đang chuyển (phiếu đảo, hàng và serial về kho nguồn). Lô / serial theo dòng; giá vốn không đổi, xuất / nhận chuyển không sinh bút toán. Phạm vi kho: xem khi có kho nguồn hoặc kho đích được gán, xuất / huỷ theo kho nguồn, nhận theo kho đích (`stock_transfers.rs`, `stock::post_transfer_out` / `post_transfer_in` / `reverse_transfer_out`)
 - [ ] Hàng lỗi/hỏng + duyệt trước khi huỷ/thanh lý (P1)
 - [ ] Kiểm kê không khoá kho, chênh lệch tính cả biến động sau snapshot (P1)
 
 **Kiểm tra:** unit test cho 3 phương pháp giá vốn với cùng bộ chứng từ mẫu cho kết quả khớp tính tay; test nhiều phiên xuất đồng thời cùng một SKU không tạo tồn âm.
+
+Đã kiểm chuyển kho 07/12 qua API trên CSDL tạm: chuyển K1 → K2 hàng thường 10, hàng lô 4 (lô A), hàng serial 2 → K1 còn 10 / 6 / 1, K2 "Đang chuyển" 10 / 4 / 2, không sinh bút toán; nhận serial thiếu bị chặn; nhận hàng thường 8 → K2 Tốt 8 / 4 / 2, serial S1, S2 về K2, phiếu xuất hàng thiếu 2 cái Nợ 1381 / Có 1561 2.000; phiếu thứ hai xuất rồi huỷ khi đang chuyển → hàng và serial S3 về K1; chuyển vượt tồn bị chặn `STOCK_NOT_ENOUGH`; cùng kho, nhận lại, huỷ phiếu đã nhận, huỷ phiếu kho sinh từ chuyển kho đều bị chặn. TK 1561 = tổng giá trị tồn 2 kho (32.000); dựng lại sổ cho số dư như trước.
 
 Đã kiểm 07/12: `cargo test` (bộ mẫu nhập 10×100, 10×130, xuất 15, nhập 5×160, xuất 8: FIFO 1.650 / 1.130, bình quân di động 1.725 / 1.100, bình quân cuối kỳ đơn giá 124). Chạy thử qua API trên CSDL tạm: cùng bộ mẫu cho đúng số trên; 6 phiếu xuất 1 cái ghi sổ đồng thời khi tồn 2 → 2 thành công, 4 bị chặn `STOCK_NOT_ENOUGH`, tồn về 0; huỷ phiếu xuất trả hàng về đúng lớp giá; chặn xuất lô hết hạn; xuất serial lấy giá của chính serial.
 
@@ -340,5 +342,8 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Chi phí đơn hàng (phí ship chiều về) | ORDER_DIRECT_COST Nợ 6417 / Có 331 | Chưa hạch toán (chưa ghi công nợ ĐVVC); làm cùng tab Chi phí đơn hàng |
 | Số dư đầu của quỹ, công nợ đầu kỳ | Vào sổ cái qua số dư đầu kỳ TK | Chưa vào sổ cái (số dư đầu kỳ TK là P2) nên TK 111/131/331 chỉ khớp sổ quỹ / công nợ khi không có số dư đầu |
 | Chiều phân tích trên dòng bút toán | Đối tượng, bộ phận, kênh, SKU | Có đối tượng (chỉ trên TK theo dõi đối tượng) và kênh bán (bút toán đơn bán); chưa ghi bộ phận, SKU |
+| Giá trị dòng chuyển kho trên thẻ kho | Không nêu | Xuất / nhận chuyển ghi giá trị theo đơn giá bình quân hiện tại của SKU (chỉ để theo dõi theo kho); giá vốn và lớp giá chung toàn công ty không đổi. Phần thiếu tính giá vốn theo phương pháp của kỳ |
+| Hàng serial thiếu khi nhận chuyển kho | Ghi thiếu chờ xử lý | Hàng serial phải nhận đủ; chưa chọn được serial bị thiếu |
+| Thông báo chênh lệch chuyển kho | Thông báo quản lý | Chưa có (chờ thông báo trong app); phiếu hiện nhãn "Thiếu hàng" trên danh sách |
 
 Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.
