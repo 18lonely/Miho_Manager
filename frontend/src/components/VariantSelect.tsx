@@ -9,7 +9,11 @@ export interface VariantOption {
   code: string;
   name: string;
   tracking_type: 'NONE' | 'LOT' | 'SERIAL';
-  units: { unit_id: number; name: string; factor: string; is_base: number }[] | null;
+  purchase_tax_rate_id: number | null;
+  sale_tax_rate_id: number | null;
+  units: {
+    unit_id: number; name: string; factor: string; is_base: number; is_default_purchase: number; is_default_sale: number;
+  }[] | null;
 }
 
 /** Tìm SKU theo mã / tên / barcode (gõ để tìm trên máy chủ). */

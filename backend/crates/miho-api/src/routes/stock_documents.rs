@@ -304,22 +304,25 @@ async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 // ---------------------------------------------------------------- thêm / sửa nháp
 
 #[derive(Deserialize, Serialize)]
-struct LineReq {
-    variant_id: u64,
-    unit_id: u64,
-    qty: Decimal,
+pub struct LineReq {
+    pub variant_id: u64,
+    pub unit_id: u64,
+    pub qty: Decimal,
     /// Phiếu xuất: chọn lô đang có trong kho.
-    lot_id: Option<u64>,
+    pub lot_id: Option<u64>,
     /// Phiếu nhập: số lô (chưa có thì tạo), ngày sản xuất, hạn dùng.
-    lot_no: Option<String>,
-    mfg_date: Option<NaiveDate>,
-    exp_date: Option<NaiveDate>,
+    pub lot_no: Option<String>,
+    pub mfg_date: Option<NaiveDate>,
+    pub exp_date: Option<NaiveDate>,
     #[serde(default)]
-    serial_nos: Vec<String>,
+    pub serial_nos: Vec<String>,
     /// Giá nhập theo ĐVT của dòng (chưa VAT). Chỉ dùng cho phiếu nhập.
-    unit_price: Option<Decimal>,
-    stock_status: Option<String>,
-    note: Option<String>,
+    pub unit_price: Option<Decimal>,
+    pub stock_status: Option<String>,
+    pub note: Option<String>,
+    /// Dòng chứng từ gốc (dòng PO…), do máy chủ gán; không nhận từ client.
+    #[serde(skip)]
+    pub source_line_id: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -344,7 +347,7 @@ fn err(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String
 }
 
 /// Thời điểm chứng từ: hôm nay → bây giờ; ngày trước → cuối ngày đó (giờ VN).
-fn doc_datetime(d: Option<NaiveDate>) -> Result<DateTime<Utc>, AppError> {
+pub fn doc_datetime(d: Option<NaiveDate>) -> Result<DateTime<Utc>, AppError> {
     let now = Utc::now();
     match d {
         None => Ok(now),
@@ -431,7 +434,12 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction
     }
 
     sqlx::query("DELETE FROM stock_document_lines WHERE document_id = ?").bind(doc_id).execute(&mut **tx).await?;
-    for (i, l) in req.lines.iter().enumerate() {
+    insert_lines(tx, doc_id, dir, &req.lines).await
+}
+
+/// Ghi các dòng phiếu kho (nháp): quy đổi ĐVT, kiểm kiểu theo dõi, tạo / kiểm lô, kiểm số serial.
+pub async fn insert_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction, lines: &[LineReq]) -> ApiResult<()> {
+    for (i, l) in lines.iter().enumerate() {
         let f = |name: &str| format!("lines[{i}].{name}");
         let row: Option<(Decimal, String, String)> = sqlx::query_as(
             "SELECT pu.factor, p.tracking_type, v.sku FROM product_variants v
@@ -480,8 +488,8 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction
 
         sqlx::query(
             "INSERT INTO stock_document_lines (document_id, line_no, variant_id, unit_id, factor, qty, base_qty, lot_id,
-                                               serial_nos, stock_status, unit_price, note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                               serial_nos, stock_status, unit_price, source_line_id, note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(doc_id)
         .bind(i as i32 + 1)
@@ -494,6 +502,7 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction
         .bind(serials)
         .bind(&l.stock_status)
         .bind(l.unit_price)
+        .bind(l.source_line_id)
         .bind(&l.note)
         .execute(&mut **tx)
         .await?;

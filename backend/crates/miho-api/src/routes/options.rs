@@ -96,9 +96,12 @@ struct VariantQ {
 async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Query<VariantQ>) -> ApiResult<Json<Value>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT JSON_OBJECT('id', v.id, 'code', v.sku, 'name', v.name, 'list_price', v.list_price,
-                'tracking_type', p.tracking_type,
+                'tracking_type', p.tracking_type, 'purchase_tax_rate_id', p.purchase_tax_rate_id,
+                'sale_tax_rate_id', p.sale_tax_rate_id,
                 'units', (SELECT JSON_ARRAYAGG(JSON_OBJECT('unit_id', pu.unit_id, 'name', u.name, 'factor', pu.factor,
-                                                            'is_base', pu.is_base = 1))
+                                                            'is_base', pu.is_base = 1,
+                                                            'is_default_purchase', pu.is_default_purchase = 1,
+                                                            'is_default_sale', pu.is_default_sale = 1))
                             FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = v.product_id))
            FROM product_variants v JOIN products p ON p.id = v.product_id
           WHERE (v.is_active = 1 AND p.is_active = 1",

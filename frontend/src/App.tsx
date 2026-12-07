@@ -16,6 +16,7 @@ import WarehousesPage from '@/pages/inventory/WarehousesPage';
 import ActivityPage from '@/pages/monitor/ActivityPage';
 import PartnersPage from '@/pages/partners/PartnersPage';
 import ProductsPage from '@/pages/products/ProductsPage';
+import PurchaseOrdersPage from '@/pages/purchase/PurchaseOrdersPage';
 import PriceListsPage from '@/pages/sales/PriceListsPage';
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/inventory/receipts" element={<StockDocumentsPage key="receipt" kind="receipt" />} />
         <Route path="/inventory/issues" element={<StockDocumentsPage key="issue" kind="issue" />} />
         <Route path="/products/list" element={<ProductsPage />} />
+        <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
         <Route path="/sales/price-lists" element={<PriceListsPage />} />
         <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
         <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />

@@ -306,6 +306,9 @@ async fn options(
     if c.tree {
         parts.push("'parent_id', t.parent_id");
     }
+    if has_field(c, "rate") {
+        parts.push("'rate', t.rate");
+    }
     let filter_expr;
     if let Some(col) = c.parent_filter {
         filter_expr = format!("'{col}', t.{col}");

@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 07/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn) |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn) và phần P0 giai đoạn 4 (đơn mua hàng) |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -22,7 +22,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
 | 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
 | 3 | Engine kho & giá vốn | P0/P1 | 4 | 2 | 4 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, phiếu nhập/xuất khác, tồn kho & thẻ kho xong; còn giữ hàng, tính lại giá vốn, chuyển kho, hàng lỗi, kiểm kê |
-| 4 | Mua hàng | P0/P1 | 2 | 0 | 5 | ⬜ Mới có schema |
+| 4 | Mua hàng | P0/P1 | 5 | 0 | 2 | 🟡 Phần P0 xong (PO, duyệt, nhập kho theo PO, công nợ NCC, in PO); còn chi phí mua hàng, trả hàng NCC |
 | 5 | Bán hàng | P0/P1 | 2 | 0 | 9 | ⬜ Mới có schema |
 | 6 | Đổi trả | P1 | 1 | 0 | 3 | ⬜ Mới có schema |
 | 7 | Sổ quỹ, công nợ, đối soát | P0/P1/P2 | 1 | 0 | 7 | ⬜ Mới có schema |
@@ -32,9 +32,9 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | 11 | Tiện ích dùng chung | P0/P1/P2 | 0 | 2 | 7 | ⬜ |
 | 12 | Vận hành, tích hợp, AI | P0/P2 | 1 | 0 | 10 | ⬜ |
 
-**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, mua, bán, quỹ, công nợ, kế toán, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
+**Tóm tắt:** phần nền (đăng nhập, người dùng, vai trò, ma trận quyền, danh mục, lookup, upload file, nhật ký hoạt động) đã chạy được. Đã có sản phẩm (biến thể, ĐVT quy đổi, ảnh, vị trí và tồn tối thiểu theo kho), khách hàng, nhà cung cấp, ĐVVC & sàn thu hộ, bảng giá. Đã có engine ghi sổ kho và giá vốn (FIFO theo lô/serial, bình quân di động, bình quân cuối kỳ tạm tính) trong `miho-core`, phiếu nhập khác / xuất khác (nháp → ghi sổ → huỷ bằng phiếu đảo), màn hình Tồn kho & vị trí và thẻ kho. Đã có đơn mua hàng: tạo → duyệt → nhập kho theo PO nhiều lần (chặn nhận vượt %), ghi công nợ phải trả NCC khi nhập, in PO. Schema CSDL cho toàn bộ các module đã có trong migration. Các module chứng từ còn lại (chuyển kho, hàng lỗi, kiểm kê, chi phí mua hàng, trả hàng NCC, bán, quỹ, màn hình công nợ, kế toán, báo cáo) chưa làm; các menu đó còn trỏ tới trang `Placeholder`.
 
-**Việc ưu tiên tiếp theo:** giai đoạn 4 (PO + nhập kho theo PO, dùng engine kho đã có) và giai đoạn 5 (đơn bán: giữ hàng, xuất kho theo đơn), theo lịch T5 10/12.
+**Việc ưu tiên tiếp theo:** giai đoạn 5 (đơn bán: bảng tính dùng chung `miho_core::pricing`, giữ hàng, xuất kho theo đơn), theo lịch T5 10/12.
 
 ---
 
@@ -45,7 +45,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | T2 07/12 | Tài liệu; khởi tạo repo; docker-compose (mysql, redis, minio, clamav, cloudflared); tunnel `app.onlyforme.site`; migration CSDL | Môi trường chạy được, schema lõi | 🟡 Xong, trừ việc chạy thử tunnel trên tên miền thật |
 | T3 08/12 | Backend nền: auth, RBAC + phạm vi dữ liệu, audit log, rate limit, upload/ClamAV, danh mục nền. Frontend khung Ant Design: layout, menu, bảng/bộ lọc chung, form chung | Đăng nhập, phân quyền, danh mục chạy được | 🟡 Đã làm sớm từ 07/12; còn bảng dữ liệu nâng cao, bộ lọc nâng cao |
 | T4 09/12 | Sản phẩm/biến thể/ĐVT/lô/serial/ảnh, đối tác, kho & vị trí; **engine tồn kho + giá vốn + unit test** | Thẻ kho, giá vốn đúng theo 3 phương pháp | ✅ Xong sớm từ 07/12 (tính lại giá vốn bình quân cuối kỳ khi đóng kỳ làm cùng giai đoạn 9) |
-| T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | ⬜ |
+| T5 10/12 | PO + nhập theo PO; đơn hàng đủ trạng thái, duyệt, giữ hàng, xuất kho, giao, giao thất bại | Luồng mua & bán end-to-end | 🟡 PO + nhập theo PO xong sớm từ 07/12; đơn bán chưa làm |
 | T6 11/12 | Sổ quỹ, công nợ & tuổi nợ, **engine hạch toán + NKC**; đổi trả, chuyển kho, hàng lỗi, kiểm kê | Tiền, công nợ, sổ sách | ⬜ |
 | T7 12/12 | Đối soát COD/sàn, chi phí, landed cost, báo cáo Tổng quan & Lãi lỗ, Sổ cái/CĐPS, in mẫu mặc định; sao lưu Google Drive; load test k6; tự kiểm thử toàn luồng | Bản release ứng viên | ⬜ |
 | CN 13/12 | **Go-live**: nhập danh mục, tạo người dùng, kiểm kê đầu kỳ để nhập tồn đầu, số dư quỹ đầu; hướng dẫn nhanh; theo dõi lỗi | Hệ thống vận hành | ⬜ |
@@ -155,13 +155,15 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 
 - [x] Schema: `purchase_orders`, `purchase_order_lines`, `landed_costs`, `landed_cost_items`, `landed_cost_receipts`, `landed_cost_allocations`
 - [x] Quyền `purchase.order.*`, `purchase.landed_cost.*`, `purchase.return.*` đã khai báo
-- [ ] PO: tạo → duyệt → nhập theo PO nhiều lần, cho nhận vượt tối đa % cấu hình, trạng thái nhận một phần / đủ / đóng / huỷ (P0)
-- [ ] Ghi công nợ phải trả NCC khi nhập kho; nhập số/ngày hoá đơn NCC trên phiếu nhập (P0)
-- [ ] In PO mẫu mặc định (P0)
+- [x] PO: tạo → gửi duyệt → duyệt (hoặc trả về nháp) → nhập theo PO nhiều lần, cho nhận vượt tối đa % cấu hình, trạng thái nhận một phần / đủ / đóng / huỷ; tiền đơn tính theo §5.1.3 (CK dòng, CK toàn đơn phân bổ, VAT từng dòng, làm tròn đến đồng) trong `miho_core::pricing`; huỷ phiếu nhập theo PO bằng phiếu đảo, trừ lại SL đã nhận (P0)
+- [x] Ghi công nợ phải trả NCC khi nhập kho (`debt_entries` AP = SL thực nhận × giá PO sau chiết khấu + VAT, hạn trả theo số ngày được nợ NCC); huỷ phiếu nhập đảo công nợ nếu chưa trả / cấn trừ; nhập số/ngày hoá đơn NCC trên phiếu nhập (P0)
+- [x] In PO mẫu mặc định (in từ trình duyệt) (P0)
 - [ ] Chi phí mua hàng: phân bổ theo giá trị / số lượng, hạch toán tách 1562, phần hàng đã bán vào giá vốn kỳ hiện tại (P1)
 - [ ] Trả hàng NCC bắt buộc gắn phiếu nhập gốc (P1)
 
 **Kiểm tra:** PO 100 cái → nhập 60 rồi 40 → PO "Đã nhận đủ", tồn và công nợ NCC khớp; nhận vượt quá % cấu hình bị chặn.
+
+Đã kiểm 07/12 qua API trên CSDL tạm: PO 2 dòng (105.000, CK đơn 1.000 phân bổ 952 / 48, VAT 10.400, tổng 114.400); chưa duyệt không nhập được; nhập 60 → Nhận một phần, giá trị nhập 59.428,80, công nợ 65.372; nhập 41 khi còn 40 bị chặn; nhập đủ → Đã nhận đủ, tồn 100; huỷ phiếu 60 → còn 40, công nợ được đối trừ; đóng đơn thì không nhập thêm.
 
 ### Giai đoạn 5 — Bán hàng (P0, P1)
 
@@ -238,7 +240,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 
 ### Giai đoạn 11 — Tiện ích dùng chung (P0, P1, P2)
 
-- [ ] Mẫu in mặc định cho đơn, phiếu giao, bill K80, phiếu nhập/xuất, phiếu thu/chi, PO (P0)
+- [ ] 🟡 Mẫu in mặc định cho đơn, phiếu giao, bill K80, phiếu nhập/xuất, phiếu thu/chi, PO (P0): đã có PO (in qua trình duyệt); còn lại chưa
 - [ ] Thiết kế mẫu in kéo thả bằng pdfme (P2)
 - [ ] 🟡 Đính kèm trên chứng từ: bảng `attachments` và component `FileUpload` đã có; chưa gắn vào chứng từ nào
 - [ ] Thông báo trong app realtime qua SSE (P1)
@@ -308,6 +310,9 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Quyền ĐVVC & sàn | Không có nhóm quyền riêng | Thêm `partner.collector.*` cho màn "ĐVVC & sàn thu hộ" |
 | Chứng từ kho lùi ngày | Kích hoạt job tính lại giá vốn từ ngày đó | Chưa có job; engine chặn ghi sổ nếu SKU đã có phát sinh sau ngày chứng từ (`STOCK_BACKDATED`) |
 | Mở kỳ kế toán | Mở kỳ trên màn hình Kỳ kế toán | Chứng từ kho đầu tiên của tháng tự tạo kỳ đang mở, chụp phương pháp giá vốn từ cấu hình `costing.method` |
+| Nhập kho theo PO | Thủ kho nhập SL thực nhận rồi ghi sổ | Một bước: tạo phiếu nhập và ghi sổ ngay, không có phiếu nhập nháp theo PO. Chặn HSD < hôm nay vào tình trạng Tốt chỉ áp cho nhập theo PO |
+| Thủ kho xem PO | Thủ kho nhập kho theo PO | API cho người có `inventory.receipt.post` xem PO để nhập kho; menu "Đơn mua hàng" vẫn cần `purchase.order.view`, nên cần tích quyền này cho vai trò Thủ kho |
+| Chiết khấu toàn đơn PO | Không có cột riêng | Thêm `purchase_order_lines.order_discount_amount` (phần CK toàn đơn phân bổ cho dòng) |
 | Trạng thái serial | `IN_STOCK RESERVED SOLD RETURNED DEFECTIVE IN_TRANSIT` | Thêm `ISSUED` (đã xuất khỏi kho qua phiếu xuất) và `CANCELLED` (phiếu nhập tạo ra serial đã bị huỷ) |
 
 Cần chọn một phía cho từng dòng: sửa đặc tả theo mã, hoặc sửa mã theo đặc tả.
