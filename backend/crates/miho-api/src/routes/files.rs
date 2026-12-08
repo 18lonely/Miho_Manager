@@ -1,6 +1,6 @@
 //! Upload / tải file đính kèm (ảnh sản phẩm, chứng từ PDF, Excel…), tối đa MAX_UPLOAD_BYTES.
 //! Quy trình: giới hạn tần suất → đọc file → kiểm tra kích thước → quét ClamAV → kiểm tra loại theo nội dung
-//! → ảnh thì chuyển WebP, xoá EXIF, tạo bản thu nhỏ 200 / 600px (`miho_core::photo`)
+//! → ảnh sản phẩm (`?purpose=product`) thì chuyển WebP, xoá EXIF, tạo bản thu nhỏ 200 / 600px (`miho_core::photo`)
 //! → lưu MinIO → ghi bảng `files`. ClamAV chưa sẵn sàng thì từ chối (an toàn trước).
 
 use axum::body::Body;
@@ -87,7 +87,18 @@ fn clean_name(name: &str) -> String {
     if s.trim().is_empty() { "file".into() } else { s.trim().to_string() }
 }
 
-async fn upload(State(state): State<AppState>, user: AuthUser, mut mp: Multipart) -> ApiResult<Json<FileRes>> {
+#[derive(Deserialize)]
+struct UploadQ {
+    /// `product`: ảnh sản phẩm, chuyển WebP / xoá EXIF / tạo bản thu nhỏ. Ảnh khác lưu nguyên.
+    purpose: Option<String>,
+}
+
+async fn upload(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<UploadQ>,
+    mut mp: Multipart,
+) -> ApiResult<Json<FileRes>> {
     let limit = state.rate.read().await.upload_per_min;
     hit(&state, &format!("rl:upload:{}", user.id), limit, 60_000).await?;
 
@@ -132,7 +143,7 @@ async fn upload(State(state): State<AppState>, user: AuthUser, mut mp: Multipart
 
     let now = Utc::now();
     let key = format!("{:04}/{:02}/{}", now.year(), now.month(), uuid::Uuid::new_v4());
-    let (name, data, mime, has_thumbs) = if mime.starts_with("image/") {
+    let (name, data, mime, has_thumbs) = if mime.starts_with("image/") && q.purpose.as_deref() == Some("product") {
         let p = tokio::task::spawn_blocking(move || photo::process(&data))
             .await
             .map_err(|e| AppError::Internal(e.into()))?

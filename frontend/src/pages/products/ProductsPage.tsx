@@ -380,7 +380,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
       </Radio.Group>
       {!disabled && (
         <div style={{ marginTop: 8 }}>
-          <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Thêm ảnh"
+          <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Thêm ảnh" purpose="product"
             onUploaded={(f) => onChange?.([...value, { file_id: f.id, url: f.url, thumb_url: f.thumb_url ?? f.url, is_primary: value.length === 0 }])} />
         </div>
       )}
