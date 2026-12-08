@@ -1,5 +1,5 @@
 //! Đơn mua hàng (PO): Nháp → Chờ duyệt → Đã duyệt → Nhận một phần → Đã nhận đủ → Đóng; Huỷ khi chưa nhận.
-//! Nhập kho theo PO nhiều lần (cho nhận vượt tối đa % cấu hình `purchase.over_receipt_percent`), mỗi lần
+//! Nhập kho theo PO nhiều lần (cho nhận vượt tối đa % cấu hình `purchase.over_receipt_percent`, null = không giới hạn), mỗi lần
 //! tạo phiếu nhập kho đã ghi sổ (engine `miho_core::stock`) và ghi công nợ phải trả NCC
 //! theo SL thực nhận × giá PO (sau chiết khấu) + VAT. Huỷ phiếu nhập bằng phiếu đảo, đảo luôn công nợ.
 
@@ -204,17 +204,19 @@ struct Detail {
     header: HeaderRow,
     lines: Vec<LineOut>,
     receipts: Vec<ReceiptOut>,
-    over_receipt_percent: Decimal,
+    /// `null` = không giới hạn nhận vượt.
+    over_receipt_percent: Option<Decimal>,
 }
 
-async fn over_receipt_percent<'e, E: sqlx::MySqlExecutor<'e>>(exec: E) -> ApiResult<Decimal> {
+/// % cho nhận vượt SL đặt (`purchase.over_receipt_percent`); null hoặc không khai báo = không giới hạn.
+async fn over_receipt_percent<'e, E: sqlx::MySqlExecutor<'e>>(exec: E) -> ApiResult<Option<Decimal>> {
     let row: Option<(Option<Decimal>,)> = sqlx::query_as(
-        "SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(setting_value, '$.over_receipt_percent')) AS DECIMAL(9,4))
+        "SELECT CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(setting_value, '$.over_receipt_percent')), 'null') AS DECIMAL(9,4))
            FROM system_settings WHERE setting_key = 'purchase'",
     )
     .fetch_optional(exec)
     .await?;
-    Ok(row.and_then(|(v,)| v).unwrap_or_default().max(Decimal::ZERO))
+    Ok(row.and_then(|(v,)| v).map(|v| v.max(Decimal::ZERO)))
 }
 
 async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<Detail> {
@@ -644,10 +646,9 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
         if r.qty.is_sign_negative() {
             err(&mut e, &f("qty"), "Số lượng không được âm");
         }
-        let allowed = remaining_allowed(pl.qty, pl.received_qty, over);
-        if r.qty > allowed {
+        if let Some(allowed) = remaining_allowed(pl.qty, pl.received_qty, over).filter(|a| r.qty > *a) {
             err(&mut e, &f("qty"), format!("SKU {} chỉ được nhận thêm tối đa {} (đặt {}, đã nhận {}, cho vượt {}%)",
-                pl.sku, allowed.normalize(), pl.qty.normalize(), pl.received_qty.normalize(), over.normalize()));
+                pl.sku, allowed.normalize(), pl.qty.normalize(), pl.received_qty.normalize(), over.unwrap_or_default().normalize()));
         }
         let status = r.stock_status.clone().unwrap_or_else(|| "GOOD".into());
         if !matches!(status.as_str(), "GOOD" | "DEFECTIVE") {

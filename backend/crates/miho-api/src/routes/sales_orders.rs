@@ -346,6 +346,8 @@ struct CostOut {
     amount: Decimal,
     vat_amount: Decimal,
     note: Option<String>,
+    /// Phiếu đối soát COD / sàn sinh ra chi phí này (không sửa / xoá trên đơn).
+    cod_settlement_code: Option<String>,
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
 }
@@ -458,9 +460,11 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     let costs: Vec<CostOut> = if user.can("sales.order_cost.view") {
         sqlx::query_as(
             "SELECT c.id, c.cost_type_id, t.name AS cost_type_name, c.partner_id, p.name AS partner_name, c.amount, c.vat_amount,
-                    c.note, u.full_name AS created_by_name, c.created_at
+                    c.note, cs.code AS cod_settlement_code, u.full_name AS created_by_name, c.created_at
                FROM sales_order_costs c JOIN lookup_values t ON t.id = c.cost_type_id
                LEFT JOIN partners p ON p.id = c.partner_id LEFT JOIN users u ON u.id = c.created_by
+               LEFT JOIN cod_settlement_lines csl ON csl.id = c.cod_settlement_line_id
+               LEFT JOIN cod_settlements cs ON cs.id = csl.settlement_id
               WHERE c.order_id = ? ORDER BY c.id",
         )
         .bind(id)
@@ -845,7 +849,7 @@ async fn write_order(tx: &mut Tx<'_>, id: u64, req: &SoReq, p: &Prepared) -> Api
     Ok(())
 }
 
-async fn event(tx: &mut Tx<'_>, id: u64, kind: &str, from: Option<&str>, to: Option<&str>, changes: Option<Value>, user: u64) -> ApiResult<()> {
+pub(crate) async fn event(tx: &mut Tx<'_>, id: u64, kind: &str, from: Option<&str>, to: Option<&str>, changes: Option<Value>, user: u64) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO sales_order_events (order_id, event_type, from_status, to_status, changes, user_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
@@ -1576,7 +1580,8 @@ async fn add_receivable(
     .await?))
 }
 
-/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn; cập nhật trạng thái thanh toán
+/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn và số ĐVVC / sàn đã thu hộ trên các phiếu đối soát
+/// đã nhận tiền; cập nhật trạng thái thanh toán
 /// (so với tổng đơn trừ phần hàng khách đã trả lại và phần hàng khách đổi cấn trừ vào đơn giao đổi).
 /// Đơn Đã giao thu đủ → Hoàn tất; đơn Hoàn tất mà số đã thu giảm (huỷ phiếu thu) → quay về Đã giao.
 pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<()> {
@@ -1589,7 +1594,14 @@ pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiRe
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
-    let paid = received - refunded;
+    let (settled,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(l.collected_amount), 0) FROM cod_settlement_lines l JOIN cod_settlements s ON s.id = l.settlement_id
+          WHERE l.order_id = ? AND s.status = 'RECEIVED'",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let paid = received - refunded + settled;
     let o: Locked = sqlx::query_as(
         "SELECT code, status, customer_id, warehouse_id, salesperson_id, collection_method, receivable_partner_id, subtotal,
                 order_discount_amount, total_amount, cod_amount, paid_amount
@@ -1932,18 +1944,22 @@ async fn cost_changed(
     Ok(())
 }
 
-/// (loại, đối tượng, số tiền, VAT, ghi chú) của một chi phí đơn.
-type CostRow = (u64, Option<u64>, Decimal, Decimal, Option<String>);
+/// (loại, đối tượng, số tiền, VAT, ghi chú, dòng đối soát COD) của một chi phí đơn.
+type CostRow = (u64, Option<u64>, Decimal, Decimal, Option<String>, Option<u64>);
 
 async fn load_cost(tx: &mut Tx<'_>, id: u64, cost_id: u64) -> ApiResult<(u64, Value)> {
     let row: Option<CostRow> = sqlx::query_as(
-        "SELECT cost_type_id, partner_id, amount, vat_amount, note FROM sales_order_costs WHERE id = ? AND order_id = ? FOR UPDATE",
+        "SELECT cost_type_id, partner_id, amount, vat_amount, note, cod_settlement_line_id FROM sales_order_costs
+          WHERE id = ? AND order_id = ? FOR UPDATE",
     )
     .bind(cost_id)
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
-    let (t, p, a, v, n) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy chi phí đơn hàng".into()))?;
+    let (t, p, a, v, n, cod_line) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy chi phí đơn hàng".into()))?;
+    if cod_line.is_some() {
+        return Err(AppError::business("COST_FROM_SETTLEMENT", "Chi phí do phiếu đối soát COD / sàn ghi nhận; sửa bằng cách huỷ phiếu đối soát").into());
+    }
     Ok((t, json!({ "cost_type_id": t, "partner_id": p, "amount": a, "vat_amount": v, "note": n })))
 }
 

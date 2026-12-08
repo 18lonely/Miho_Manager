@@ -5,10 +5,11 @@ use rust_decimal::Decimal;
 use crate::inventory::money;
 use crate::pricing::round_dong;
 
-/// Số lượng còn được nhận của một dòng PO khi cho nhận vượt tối đa `over_percent` % số lượng đặt.
-pub fn remaining_allowed(ordered: Decimal, received: Decimal, over_percent: Decimal) -> Decimal {
-    let limit = ordered + ordered * over_percent / Decimal::ONE_HUNDRED;
-    (limit - received).max(Decimal::ZERO)
+/// Số lượng còn được nhận của một dòng PO khi cho nhận vượt tối đa `over_percent` % số lượng đặt;
+/// `over_percent` = `None` là không giới hạn (trả về `None`).
+pub fn remaining_allowed(ordered: Decimal, received: Decimal, over_percent: Option<Decimal>) -> Option<Decimal> {
+    let limit = ordered + ordered * over_percent? / Decimal::ONE_HUNDRED;
+    Some((limit - received).max(Decimal::ZERO))
 }
 
 /// Trạng thái PO sau khi nhận / huỷ phiếu nhập, theo (SL đặt, SL đã nhận) từng dòng:
@@ -82,10 +83,11 @@ mod tests {
 
     #[test]
     fn over_receipt_limit() {
-        assert_eq!(remaining_allowed(d(100), d(60), d(0)), d(40));
-        assert_eq!(remaining_allowed(d(100), d(60), d(5)), d(45));
-        assert_eq!(remaining_allowed(d(100), d(105), d(5)), d(0));
-        assert_eq!(remaining_allowed(d(100), d(110), d(5)), d(0));
+        assert_eq!(remaining_allowed(d(100), d(60), Some(d(0))), Some(d(40)));
+        assert_eq!(remaining_allowed(d(100), d(60), Some(d(5))), Some(d(45)));
+        assert_eq!(remaining_allowed(d(100), d(105), Some(d(5))), Some(d(0)));
+        assert_eq!(remaining_allowed(d(100), d(110), Some(d(5))), Some(d(0)));
+        assert_eq!(remaining_allowed(d(100), d(500), None), None);
     }
 
     #[test]

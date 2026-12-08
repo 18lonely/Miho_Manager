@@ -89,7 +89,7 @@ const OBJECTS = [
 /** Loại thu / chi có TK đối ứng mặc định 131 / 331 (ghi công nợ, cấn trừ được chứng từ). */
 const DEBT_CATEGORIES = ['SALE', 'DEBT_COLLECTION', 'COD_SETTLEMENT', 'SUPPLIER_REFUND', 'SUPPLIER_PAYMENT', 'CUSTOMER_REFUND'];
 const DOC_LABEL: Record<string, string> = {
-  SALES_ORDER: 'Đơn bán', STOCK_RECEIPT: 'Phiếu nhập', CASH_VOUCHER: 'Phiếu thu/chi', OPENING: 'Số dư đầu kỳ',
+  SALES_ORDER: 'Đơn bán', STOCK_RECEIPT: 'Phiếu nhập', CASH_VOUCHER: 'Phiếu thu/chi', OPENING: 'Số dư đầu kỳ', COD_SETTLEMENT: 'Đối soát COD/sàn',
 };
 const STATUS: Record<string, [string, string]> = { DRAFT: ['default', 'Nháp'], POSTED: ['green', 'Đã ghi sổ'], CANCELLED: ['red', 'Đã huỷ'] };
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');

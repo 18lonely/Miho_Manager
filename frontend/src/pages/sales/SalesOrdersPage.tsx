@@ -136,6 +136,7 @@ interface OrderCost {
   amount: string;
   vat_amount: string;
   note: string | null;
+  cod_settlement_code: string | null;
   created_by_name: string | null;
   created_at: string;
 }
@@ -153,6 +154,7 @@ const EVENT_LABEL: Record<string, string> = {
   REOPEN: 'Mở lại để sửa', SHIP: 'Xuất kho', HANDOVER: 'Bàn giao ĐVVC', DELIVER: 'Đã giao', COMPLETE: 'Hoàn tất',
   FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn', UNCOMPLETE: 'Bỏ hoàn tất',
   COST_ADD: 'Thêm chi phí đơn', COST_UPDATE: 'Sửa chi phí đơn', COST_DELETE: 'Xoá chi phí đơn',
+  COD_SETTLE: 'Đối soát COD / sàn', COD_UNSETTLE: 'Huỷ đối soát COD / sàn',
 };
 
 /** Tab Chi phí đơn hàng: chi phí công ty tự chịu (nhập tay) và lãi gộp / lãi ròng khi đơn đã giao. */
@@ -194,7 +196,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           { title: 'VAT', dataIndex: 'vat_amount', width: 100, align: 'right', render: fmtNumber },
           { title: 'Ghi chú', dataIndex: 'note' },
           { title: 'Người nhập', key: 'by', width: 170, render: (_, c) => <>{c.created_by_name} · {fmtDateTime(c.created_at)}</> },
-          { title: '', key: 'act', width: 90, render: (_, c) => (
+          { title: '', key: 'act', width: 90, render: (_, c) => (c.cod_settlement_code ? null : (
             <Space size={4}>
               {can('sales.order_cost.update') && <Button size="small" type="link" onClick={() => open(c)}>Sửa</Button>}
               {can('sales.order_cost.delete') && (
@@ -203,7 +205,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
                 </Popconfirm>
               )}
             </Space>
-          ) },
+          )) },
         ]}
       />
       <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>

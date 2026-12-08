@@ -474,6 +474,7 @@ const LINK_SQL: &str = "CASE e.source_type
                   WHEN 'SALES_ORDER' THEN '/sales/orders'
                   WHEN 'CASH_VOUCHER' THEN '/cash/vouchers'
                   WHEN 'LANDED_COST' THEN '/purchase/landed-costs'
+                  WHEN 'COD_SETTLEMENT' THEN '/sales/cod'
                   WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
                                              FROM return_orders ro WHERE ro.id = e.source_id) END AS link";
 

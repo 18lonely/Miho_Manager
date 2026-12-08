@@ -24,6 +24,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::cod_settlements::refresh_received;
 use crate::routes::sales_orders::{exchange_credit, refresh_payment};
 use crate::state::AppState;
 
@@ -595,6 +596,7 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
     let (period_id, _) = open_period(tx, v.posting_date).await?;
     let side = v.counter_code.as_deref().and_then(side_of);
     let mut orders = BTreeSet::new();
+    let mut settlements = BTreeSet::new();
     if let Some(side) = side {
         let partner = v.partner_id.ok_or_else(|| AppError::field("partner_id", "Phiếu ghi công nợ cần chọn đối tượng"))?;
         let receipt = v.voucher_type == "RECEIPT";
@@ -651,6 +653,9 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
             if doc_type == "SALES_ORDER" {
                 orders.insert(doc_id);
             }
+            if doc_type == "COD_SETTLEMENT" {
+                settlements.insert(doc_id);
+            }
             if open.is_empty() && doc_type == "SALES_ORDER" && receipt {
                 // Thu trước khi giao (đặt cọc): giữ trên phiếu, cấn trừ khi đơn được giao.
                 check_prepayment(tx, doc_id, partner, amount).await?;
@@ -685,6 +690,9 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
     log_change(&mut **tx, &user.actor, "POST", "cash", "cash_voucher", id, Some(&v.code), None, None).await?;
     for o in orders {
         refresh_payment(tx, user, o).await?;
+    }
+    for s in settlements {
+        refresh_received(tx, user, s).await?;
     }
     Ok(())
 }
@@ -774,6 +782,14 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
             .await?;
     for (o,) in orders {
         refresh_payment(&mut tx, &user, o).await?;
+    }
+    let settlements: Vec<(u64,)> =
+        sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'COD_SETTLEMENT'")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for (s,) in settlements {
+        refresh_received(&mut tx, &user, s).await?;
     }
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))

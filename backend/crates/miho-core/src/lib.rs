@@ -2,6 +2,7 @@
 //! chuẩn hoá văn bản, giá vốn (`inventory`), engine ghi sổ kho (`stock`) và engine hạch toán (`journal`).
 
 pub mod audit;
+pub mod cod;
 pub mod config;
 pub mod count;
 pub mod damage;

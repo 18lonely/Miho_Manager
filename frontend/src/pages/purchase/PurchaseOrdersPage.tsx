@@ -86,7 +86,8 @@ interface PoDetail {
   version: number;
   lines: PoLine[];
   receipts: Receipt[];
-  over_receipt_percent: string;
+  /** null = không giới hạn nhận vượt. */
+  over_receipt_percent: string | null;
 }
 
 const DATE = 'YYYY-MM-DD';
@@ -211,7 +212,9 @@ function ReceiveDrawer({ po, onClose, onDone }: { po: PoDetail | null; onClose: 
             <Col span={6}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
           </Row>
           <Typography.Paragraph type="secondary">
-            Nhập số lượng thực nhận (theo ĐVT của đơn); dòng để 0 sẽ bỏ qua. Cho nhận vượt tối đa {fmtNumber(po.over_receipt_percent)}% số lượng đặt.
+            Nhập số lượng thực nhận (theo ĐVT của đơn); dòng để 0 sẽ bỏ qua. {po.over_receipt_percent === null
+              ? 'Không giới hạn nhận vượt số lượng đặt.'
+              : `Cho nhận vượt tối đa ${fmtNumber(po.over_receipt_percent)}% số lượng đặt.`}
           </Typography.Paragraph>
           <Form.List name="lines">
             {(fields) => fields.map((f) => {

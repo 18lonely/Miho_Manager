@@ -32,6 +32,7 @@ import LandedCostsPage from '@/pages/purchase/LandedCostsPage';
 import PriceListsPage from '@/pages/sales/PriceListsPage';
 import SalesOrdersPage from '@/pages/sales/SalesOrdersPage';
 import ReturnsPage from '@/pages/sales/ReturnsPage';
+import CodSettlementsPage from '@/pages/sales/CodSettlementsPage';
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
 const CATALOG_ROUTES: Record<string, string> = {
@@ -77,6 +78,7 @@ export default function App() {
         <Route path="/sales/orders" element={<SalesOrdersPage />} />
         <Route path="/sales/returns" element={<ReturnsPage key="customer" kind="customer" />} />
         <Route path="/sales/exchanges" element={<ReturnsPage key="exchange" kind="exchange" />} />
+        <Route path="/sales/cod" element={<CodSettlementsPage />} />
         <Route path="/purchase/returns" element={<ReturnsPage key="supplier" kind="supplier" />} />
         <Route path="/cash/vouchers" element={<CashVouchersPage />} />
         <Route path="/cash/book" element={<CashBookPage />} />

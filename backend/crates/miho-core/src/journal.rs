@@ -55,6 +55,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("LANDED_COST", "Chi phí mua hàng"),
     ("LANDED_COST_VAT", "Chi phí mua hàng — thuế GTGT đầu vào"),
     ("LANDED_COST_SOLD", "Chi phí mua của hàng đã xuất"),
+    ("COD_SETTLEMENT_FEES", "Đối soát COD / sàn — phí ĐVVC / sàn trừ"),
 ];
 
 /// Khoá điều kiện của quy tắc ánh xạ mà ngữ cảnh chứng từ cung cấp.
@@ -66,6 +67,7 @@ pub const SRC_SALES_ORDER: &str = "SALES_ORDER";
 pub const SRC_CASH: &str = "CASH_VOUCHER";
 pub const SRC_RETURN: &str = "RETURN_ORDER";
 pub const SRC_LANDED: &str = "LANDED_COST";
+pub const SRC_COD: &str = "COD_SETTLEMENT";
 
 /// Một quy tắc ánh xạ (đang dùng).
 #[derive(Debug, Clone)]
@@ -620,6 +622,36 @@ pub async fn cancel_landed_cost(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user:
     reverse_source(tx, SRC_LANDED, id, SRC_LANDED, id, &code, date, desc, user).await
 }
 
+/// Bút toán phiếu đối soát COD / sàn đã xác nhận: phí ĐVVC / sàn trừ Nợ 6417 / Có 131 của đối tác, ghi ngày đối soát.
+pub async fn post_cod_settlement(tx: &mut Tx<'_>, id: u64, user: Option<u64>) -> AppResult<()> {
+    let (code, partner, date, fees): (String, u64, NaiveDate, Decimal) =
+        sqlx::query_as("SELECT code, partner_id, doc_date, total_fees FROM cod_settlements WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    let postings = [Posting { credit_partner: Some(partner), ..Posting::new("COD_SETTLEMENT_FEES", fees) }];
+    let head = Head {
+        date,
+        source_type: SRC_COD,
+        source_id: id,
+        source_code: &code,
+        event_code: "COD_SETTLEMENT_FEES",
+        description: format!("Phí ĐVVC / sàn trừ khi đối soát {code}"),
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    post_mapped(tx, head, &postings, &BTreeMap::new()).await.map(|_| ())
+}
+
+/// Huỷ phiếu đối soát: bút toán đảo ghi ngày huỷ.
+pub async fn cancel_cod_settlement(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code, reason): (String, Option<String>) =
+        sqlx::query_as("SELECT code, cancel_reason FROM cod_settlements WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let desc = format!("Huỷ đối soát {code}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
+    reverse_source(tx, SRC_COD, id, SRC_COD, id, &code, date, desc, user).await
+}
+
 // ---------------------------------------------------------------- dựng lại sổ
 
 enum Source {
@@ -630,6 +662,8 @@ enum Source {
     CustomerReturn(u64),
     LandedPost(u64),
     LandedCancel(u64, NaiveDate),
+    CodPost(u64),
+    CodCancel(u64, NaiveDate),
 }
 
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
@@ -711,6 +745,23 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .filter(|(_, at)| in_open(vn_date(*at)))
             .map(|(id, at)| (at, 6, id, Source::LandedCancel(id, vn_date(at)))),
     );
+    let cod: Vec<(u64, DateTime<Utc>, NaiveDate)> = sqlx::query_as(
+        "SELECT id, confirmed_at, doc_date FROM cod_settlements WHERE confirmed_at IS NOT NULL AND status <> 'DRAFT'",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    sources.extend(cod.into_iter().filter(|(_, _, d)| in_open(*d)).map(|(id, at, _)| (at, 7, id, Source::CodPost(id))));
+    let cod_cancelled: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, cancelled_at FROM cod_settlements WHERE status = 'CANCELLED' AND cancelled_at IS NOT NULL AND confirmed_at IS NOT NULL",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    sources.extend(
+        cod_cancelled
+            .into_iter()
+            .filter(|(_, at)| in_open(vn_date(*at)))
+            .map(|(id, at)| (at, 8, id, Source::CodCancel(id, vn_date(at)))),
+    );
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -722,6 +773,8 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::CustomerReturn(id) => post_customer_return(tx, id, user).await?,
             Source::LandedPost(id) => post_landed_cost(tx, id, user).await?,
             Source::LandedCancel(id, date) => cancel_landed_cost(tx, id, date, user).await?,
+            Source::CodPost(id) => post_cod_settlement(tx, id, user).await?,
+            Source::CodCancel(id, date) => cancel_cod_settlement(tx, id, date, user).await?,
         }
     }
     let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))
