@@ -167,6 +167,18 @@ Xây dựng web app nội bộ cho Miho quản lý xuyên suốt: **bán hàng �
 ### 3.5 Đáp ứng 1.000 người dùng đồng thời
 - 1.000 CCU ≈ 50–200 req/s giờ cao điểm (ước tính, mỗi user 1 thao tác / 5–20 giây). axum xử lý dễ dàng; nút thắt là MySQL.
 - Biện pháp: connection pool (sqlx, 50–100 kết nối), index theo các bộ lọc chính, phân trang server-side, cache Redis cho danh mục/quyền/cấu hình (invalidate theo sự kiện), báo cáo nặng đọc từ bảng tổng hợp (`report_daily_*`) cập nhật bởi worker, xuất Excel chạy nền.
+- **Chiến lược phân trang** (chọn 09/12, mục tiêu vẫn nhanh khi bảng ~2 triệu dòng):
+  - Điều kiện chung: mỗi bộ lọc hay dùng có index dạng (cột lọc bằng, cột sắp xếp) để MySQL đọc đúng số dòng của trang, không quét rồi sắp xếp cả bảng.
+  - **Danh sách chứng từ** (đơn bán, đơn mua, phiếu kho, phiếu thu chi, đối tác, sản phẩm…): giữ phân trang theo số trang (OFFSET) cho người dùng quen, nhưng:
+    - mặc định lọc theo khoảng ngày gần đây (vd 90 ngày), người dùng tự nới ra;
+    - lấy trang theo kiểu *deferred join*: lấy `id` của trang trên bảng chính trước (theo index), rồi mới join các bảng tên (khách hàng, kho, kênh…) cho đúng các dòng đó;
+    - không đếm chính xác mỗi lần: đếm có trần (`COUNT` trên câu con `LIMIT 10001`, quá thì hiện "hơn 10.000"), câu đếm chỉ join bảng khi bộ lọc cần;
+    - tìm nhanh theo mã / SĐT / mã vận đơn dùng tiền tố (`LIKE 'x%'`), tìm theo một phần tên dùng FULLTEXT ngram (không dùng `LIKE '%x%'` trên bảng lớn).
+  - **Sổ và nhật ký đọc tuần tự** (nhật ký hoạt động, thông báo, thẻ kho, Sổ cái, sổ quỹ, sổ chi tiết công nợ): phân trang **keyset**:
+    - điều kiện `(ngày, id)` nhỏ hơn / lớn hơn con trỏ của dòng cuối trang trước, `LIMIT n + 1` để biết còn trang sau, không đếm tổng;
+    - giao diện Trước / Sau hoặc "Tải thêm", không nhảy tới trang N;
+    - sổ có số dư luỹ kế thì số dư đầu trang = số dư đầu kỳ + tổng phát sinh trước con trỏ;
+    - không còn trả về toàn bộ dòng trong khoảng ngày rồi chia trang trên trình duyệt.
 - Bảng lớn (`activity_logs`, `stock_moves`, `journal_lines`) dùng **partition theo tháng**.
 - Kiểm thử tải bằng k6 với kịch bản 1.000 VU trước go-live.
 - **Khối lượng dữ liệu thực tế nhỏ** (~200 đơn/ngày ≈ 73.000 đơn/năm, 200 SKU, 2 kho) → CSDL sau 1 năm chỉ vài GB; nút thắt chính là RAM của VPS.
@@ -652,7 +664,7 @@ Danh sách danh mục: Kênh bán hàng · Đơn vị vận chuyển · Kho & v�
 | **Tìm nhanh trên danh sách** | Debounce 300 ms, tìm theo các trường chính |
 | **Bộ lọc nâng cao** | Trình dựng điều kiện (trường – toán tử – giá trị: bằng, chứa, trong danh sách, khoảng, rỗng/không rỗng), preset ngày, hiển thị filter chip, xoá nhanh |
 | **Bộ lọc đã lưu (Saved views)** | Lưu bộ lọc + cột + sắp xếp; cá nhân hoặc chia sẻ cho vai trò; đặt mặc định |
-| **Bảng dữ liệu** | Phân trang server-side, sắp xếp nhiều cột, chọn/ẩn/sắp xếp/ghim/đổi độ rộng cột (lưu theo user), dòng tổng, mật độ hiển thị |
+| **Bảng dữ liệu** | Phân trang server-side (số trang cho danh sách chứng từ, keyset "Tải thêm" cho sổ / nhật ký, §3.5), sắp xếp nhiều cột, chọn/ẩn/sắp xếp/ghim/đổi độ rộng cột (lưu theo user), dòng tổng, mật độ hiển thị |
 | **Thao tác hàng loạt** | Chọn nhiều → duyệt, đổi trạng thái, gán NV, in, xuất, xoá (theo quyền) |
 | **Xuất dữ liệu** | Excel/CSV theo bộ lọc hiện tại; > 5.000 dòng chạy nền, báo khi xong, link tải hết hạn 24h |
 | **Nhập dữ liệu** | Import Excel theo mẫu (SP, KH, NCC, tồn đầu, công nợ đầu, bảng giá): tải mẫu → upload → xem trước & báo lỗi từng dòng → xác nhận |
