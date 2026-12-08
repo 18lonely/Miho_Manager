@@ -25,7 +25,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 ```
 
 - Chạy một test: thay `cargo test` bằng `cargo test -p miho-core sequence` (lọc theo tên/đường dẫn test). Đổi `cargo test` thành `cargo clippy --all-targets` hoặc `cargo fmt --check` để lint.
-- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `cod.rs`, `count.rs`, `returns.rs`, `damage.rs`, `inventory.rs`, `pricing.rs`, `purchase.rs`, `report.rs`, `sales.rs`, `debt.rs`, `journal.rs`, `permissions.rs`, `photo.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`, `notify.rs`, `backups.rs`, `middleware.rs`), không cần CSDL.
+- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `cod.rs`, `count.rs`, `returns.rs`, `damage.rs`, `inventory.rs`, `pricing.rs`, `purchase.rs`, `report.rs`, `sales.rs`, `debt.rs`, `journal.rs`, `permissions.rs`, `photo.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`, `notify.rs`, `backups.rs`, `middleware.rs`, `table_settings.rs`), không cần CSDL.
 - Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
 - Health check: `GET /api/v1/health`.
 
@@ -60,6 +60,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - `App.tsx`: `RequireAuth` ép đổi mật khẩu. `CATALOG_ROUTES` ánh xạ đường dẫn sang khoá danh mục API, và `CatalogPage` dùng chung cho mọi danh mục đó (tự dựng form theo metadata từ API).
 - `layouts/menu.tsx`: cây menu theo các phân hệ trong kế hoạch, mỗi mục gắn mã quyền `*.view` để ẩn hoặc hiện.
 - `api/hooks.ts`: `useLookups`, `useOptions(key)` cho ô chọn.
+- `components/DataTable.tsx`: dùng thay `Table` cho bảng danh sách chính (prop `tableKey` dạng `a-z0-9-`); thêm cài đặt cột (ẩn / thứ tự / ghim / độ rộng / mật độ) lưu theo người dùng qua `/me/table-settings`. Mã cột lấy từ `key` hoặc `dataIndex`, nên đổi chúng sẽ làm mất cài đặt đã lưu của cột đó.
 
 ## Triển khai
 

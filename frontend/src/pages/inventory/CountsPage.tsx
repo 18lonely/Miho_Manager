@@ -12,6 +12,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
 import { STOCK_STATUS } from './StockPage';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'COUNTING' | 'REVIEW' | 'APPROVED' | 'CANCELLED';
 type Scope = 'ALL' | 'CATEGORY' | 'LOCATION';
@@ -202,7 +203,7 @@ export default function CountsPage() {
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
-      <Table<CountRow>
+      <DataTable<CountRow> tableKey="stock-counts"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

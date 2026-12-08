@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Card, Checkbox, Col, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Col, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
 
@@ -132,7 +133,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
         )}
         <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" style={{ width: 160 }} onChange={(v) => setFilter('tag_id', v)} />
       </FilterBar>
-      <Table<PartnerRow>
+      <DataTable<PartnerRow> tableKey={`partners-${kind}`}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

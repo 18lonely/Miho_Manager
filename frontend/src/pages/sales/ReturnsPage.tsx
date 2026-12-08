@@ -11,6 +11,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import DataTable from '@/components/DataTable';
 
 type Kind = 'customer' | 'exchange' | 'supplier';
 type Status = 'DRAFT' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
@@ -306,7 +307,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
-      <Table<ReturnRow>
+      <DataTable<ReturnRow> tableKey="returns"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

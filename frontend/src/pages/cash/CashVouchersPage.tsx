@@ -11,6 +11,7 @@ import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 type VType = 'RECEIPT' | 'PAYMENT' | 'TRANSFER';
 
@@ -281,7 +282,7 @@ export default function CashVouchersPage() {
           setPage(1);
         }} />
       </FilterBar>
-      <Table<VoucherRow>
+      <DataTable<VoucherRow> tableKey="cash-vouchers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

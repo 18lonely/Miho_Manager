@@ -11,6 +11,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
 
@@ -163,7 +164,7 @@ export default function TransfersPage() {
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(status) => { setFilters({ ...filters, status }); setPage(1); }} />
       </FilterBar>
-      <Table<TransferRow>
+      <DataTable<TransferRow> tableKey="stock-transfers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

@@ -7,6 +7,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, useOpenParam } from '@/components/common';
 import FileUpload from '@/components/FileUpload';
+import DataTable from '@/components/DataTable';
 
 interface UserRow {
   id: number;
@@ -131,7 +132,7 @@ export default function UsersPage() {
           onChange={(role_id) => { setFilters((f) => ({ ...f, role_id })); setPage(1); }}
           options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} />
       </FilterBar>
-      <Table<UserRow>
+      <DataTable<UserRow> tableKey="users"
         rowKey="id"
         loading={list.isFetching}
         dataSource={list.data?.items}

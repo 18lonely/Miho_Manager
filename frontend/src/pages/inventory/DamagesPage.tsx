@@ -13,6 +13,7 @@ import FileUpload from '@/components/FileUpload';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'DONE' | 'CANCELLED';
 type Disposition = 'MARK_DEFECTIVE' | 'REPAIR' | 'DESTROY';
@@ -202,7 +203,7 @@ export default function DamagesPage() {
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
-      <Table<ReportRow>
+      <DataTable<ReportRow> tableKey="damage-reports"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

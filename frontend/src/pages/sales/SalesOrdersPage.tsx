@@ -13,6 +13,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDate
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
+import DataTable from '@/components/DataTable';
 
 interface SoRow {
   id: number;
@@ -674,7 +675,7 @@ export default function SalesOrdersPage() {
         <Select mode="multiple" allowClear placeholder="Trạng thái" style={{ minWidth: 200 }} options={statusOptions}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
       </FilterBar>
-      <Table<SoRow>
+      <DataTable<SoRow> tableKey="sales-orders"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

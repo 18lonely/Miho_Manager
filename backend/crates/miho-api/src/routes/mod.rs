@@ -39,6 +39,7 @@ pub mod settings;
 pub mod stock_counts;
 pub mod stock_documents;
 pub mod stock_transfers;
+pub mod table_settings;
 pub mod users;
 
 pub fn api_router() -> Router<AppState> {
@@ -69,6 +70,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/accounting", accounting::router())
         .nest("/reports", reports::router())
         .nest("/notifications", notifications::router())
+        .nest("/me/table-settings", table_settings::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

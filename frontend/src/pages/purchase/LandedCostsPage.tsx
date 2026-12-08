@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
 const STATUS: Record<Status, JSX.Element> = {
@@ -176,7 +177,7 @@ export default function LandedCostsPage() {
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
-      <Table<LcRow>
+      <DataTable<LcRow> tableKey="landed-costs"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

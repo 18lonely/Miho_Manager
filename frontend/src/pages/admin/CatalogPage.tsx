@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, ColorField, ColorTag, FilterBar, RefSelect, applyFormErrors } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface FieldMeta {
   name: string;
@@ -190,7 +191,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
           />
         )}
       </FilterBar>
-      <Table<Row>
+      <DataTable<Row> tableKey={`catalog-${catalogKey}`}
         rowKey="id"
         size={compact ? 'small' : 'middle'}
         loading={list.isFetching}

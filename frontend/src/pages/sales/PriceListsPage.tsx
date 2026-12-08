@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Tag, Typography } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -8,6 +8,7 @@ import { optionsUrl, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, applyFormErrors, fmtNumber } from '@/components/common';
 import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
+import DataTable from '@/components/DataTable';
 
 interface PriceListRow {
   id: number;
@@ -110,7 +111,7 @@ export default function PriceListsPage() {
         Giá bán áp dụng theo thứ tự: bảng giá gán riêng cho khách hàng → bảng giá theo loại khách hàng → giá niêm yết của SKU.
         Giá trong bảng giá là giá chưa VAT.
       </Typography.Paragraph>
-      <Table<PriceListRow>
+      <DataTable<PriceListRow> tableKey="price-lists"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

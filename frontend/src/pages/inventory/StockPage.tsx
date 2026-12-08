@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, DatePicker, Drawer, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { Card, DatePicker, Drawer, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
@@ -7,6 +7,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, fmtDateTime, fmtNumber } from '@/components/common';
 import { DocTypeLabel } from './StockDocumentsPage';
+import DataTable from '@/components/DataTable';
 
 interface BalanceRow {
   id: number;
@@ -117,7 +118,7 @@ function StockCardDrawer({ target, onClose }: {
           {d.truncated && <Typography.Text type="warning"> (chỉ hiện 2.000 dòng đầu, hãy thu hẹp khoảng ngày)</Typography.Text>}
         </Typography.Paragraph>
       )}
-      <Table<CardLine>
+      <DataTable<CardLine> tableKey="stock-card"
         rowKey="id"
         size="small"
         loading={card.isFetching}
@@ -176,7 +177,7 @@ export default function StockPage() {
           <span>Hiện dòng tồn 0</span>
         </Space>
       </FilterBar>
-      <Table<BalanceRow>
+      <DataTable<BalanceRow> tableKey="stock-balances"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

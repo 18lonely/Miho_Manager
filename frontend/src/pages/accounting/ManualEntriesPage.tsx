@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space,
-  Table, Tag, Typography,
+  Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 type State = 'DRAFT' | 'PENDING' | 'REJECTED' | 'POSTED' | 'REVERSED';
 const STATE: Record<State, JSX.Element> = {
@@ -189,7 +190,7 @@ export default function ManualEntriesPage() {
             { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'REVERSED', label: 'Đã huỷ' },
           ]} />
       </FilterBar>
-      <Table<EntryRow>
+      <DataTable<EntryRow> tableKey="manual-entries"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

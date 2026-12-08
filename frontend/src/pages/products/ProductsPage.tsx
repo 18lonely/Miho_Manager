@@ -10,6 +10,7 @@ import { useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import FileUpload from '@/components/FileUpload';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface ProductListItem {
   id: number;
@@ -177,7 +178,7 @@ export default function ProductsPage() {
         <Select allowClear placeholder="Ảnh" style={{ width: 130 }} onChange={(v) => setFilter('has_image', v)}
           options={[{ value: true, label: 'Có ảnh' }, { value: false, label: 'Chưa có ảnh' }]} />
       </FilterBar>
-      <Table<ProductListItem>
+      <DataTable<ProductListItem> tableKey="products"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

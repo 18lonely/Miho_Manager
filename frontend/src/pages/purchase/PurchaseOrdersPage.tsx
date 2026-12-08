@@ -11,6 +11,7 @@ import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import DataTable from '@/components/DataTable';
 
 interface PoRow {
   id: number;
@@ -371,7 +372,7 @@ export default function PurchaseOrdersPage() {
         <Select mode="multiple" allowClear placeholder="Trạng thái" style={{ minWidth: 200 }} options={statusOptions}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
       </FilterBar>
-      <Table<PoRow>
+      <DataTable<PoRow> tableKey="purchase-orders"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

@@ -12,6 +12,7 @@ import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import DataTable from '@/components/DataTable';
 
 type Kind = 'receipt' | 'issue';
 
@@ -344,7 +345,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             setPage(1);
           }} />
       </FilterBar>
-      <Table<DocRow>
+      <DataTable<DocRow> tableKey={`stock-documents-${kind}`}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

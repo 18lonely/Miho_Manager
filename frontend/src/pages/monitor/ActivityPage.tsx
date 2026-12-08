@@ -3,6 +3,7 @@ import { Card, DatePicker, Descriptions, Select, Table, Tag, Typography } from '
 import type { Dayjs } from 'dayjs';
 import { usePaged } from '@/api/hooks';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface Row {
   id: number;
@@ -84,7 +85,7 @@ export default function ActivityPage() {
         <Select allowClear placeholder="Hành động" style={{ width: 170 }}
           options={Object.entries(ACTIONS).map(([value, a]) => ({ value, label: a.label }))} onChange={(v) => set('action', v)} />
       </FilterBar>
-      <Table<Row>
+      <DataTable<Row> tableKey="activity-logs"
         rowKey="id"
         size="middle"
         loading={list.isFetching}

@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'CONFIRMED' | 'RECEIVED' | 'CANCELLED';
 const STATUS: Record<Status, JSX.Element> = {
@@ -252,7 +253,7 @@ export default function CodSettlementsPage() {
           options={Object.keys(STATUS).map((k) => ({ value: k, label: STATUS[k as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
-      <Table<Row>
+      <DataTable<Row> tableKey="cod-settlements"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
