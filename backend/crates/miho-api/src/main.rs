@@ -52,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         redis,
         rate: Arc::new(RwLock::new(RateLimitSettings::default())),
+        ip_rules: Arc::new(RwLock::new(Vec::new())),
         storage,
         notify: tokio::sync::broadcast::channel(256).0,
     };

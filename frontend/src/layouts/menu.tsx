@@ -129,6 +129,7 @@ export const MENU: MenuNode[] = [
       { key: '/monitor/activity', label: 'Nhật ký hoạt động', permission: 'monitor.activity.view' },
       { key: '/monitor/tech', label: 'Nhật ký kỹ thuật', permission: 'monitor.tech.view' },
       { key: '/monitor/backups', label: 'Sao lưu', permission: 'monitor.backup.view' },
+      { key: '/monitor/ip-rules', label: 'Quy tắc IP', permission: 'monitor.ip.view' },
     ],
   },
 ];

@@ -19,6 +19,7 @@ pub mod debts;
 pub mod expenses;
 pub mod files;
 pub mod inventory;
+pub mod ip_rules;
 pub mod landed_costs;
 pub mod lookups;
 pub mod manual_journal;
@@ -74,6 +75,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/settings", settings::router())
         .nest("/monitor/activity", activity::router())
         .nest("/monitor/backups", backups::router())
+        .nest("/monitor/ip-rules", ip_rules::router())
 }
 
 /// Kiểm tra sống: MySQL bắt buộc (503 nếu lỗi), Redis & MinIO báo trạng thái.

@@ -31,6 +31,7 @@ import CountsPage from '@/pages/inventory/CountsPage';
 import WarehousesPage from '@/pages/inventory/WarehousesPage';
 import ActivityPage from '@/pages/monitor/ActivityPage';
 import BackupsPage from '@/pages/monitor/BackupsPage';
+import IpRulesPage from '@/pages/monitor/IpRulesPage';
 import PartnersPage from '@/pages/partners/PartnersPage';
 import ProductsPage from '@/pages/products/ProductsPage';
 import PurchaseOrdersPage from '@/pages/purchase/PurchaseOrdersPage';
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="/reports/reconciliation" element={<ReconciliationPage />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
         <Route path="/monitor/backups" element={<BackupsPage />} />
+        <Route path="/monitor/ip-rules" element={<IpRulesPage />} />
         {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
           <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />
         ))}
