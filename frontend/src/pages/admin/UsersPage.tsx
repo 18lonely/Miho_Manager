@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, RefSelect, applyFormErrors, fmtDateTime } from '@/components/common';
+import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, useOpenParam } from '@/components/common';
 import FileUpload from '@/components/FileUpload';
 
 interface UserRow {
@@ -56,6 +56,10 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [resetFor, setResetFor] = useState<UserRow | null>(null);
   const [sessionsFor, setSessionsFor] = useState<UserRow | null>(null);
+  // Liên kết từ thông báo "Yêu cầu đặt lại mật khẩu" (`?open=<id>`): mở sẵn hộp đặt lại mật khẩu.
+  useOpenParam(async (id) => {
+    if (can('admin.user.reset_password')) setResetFor((await api.get<UserRow>(`/admin/users/${id}`)).data);
+  });
   const avatarUrl = Form.useWatch('avatar_url', form);
 
   const list = usePaged<UserRow>('/admin/users', { ...filters, page, page_size: pageSize });

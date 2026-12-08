@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::auth::{AuthUser, Authz, DataScope, RequestCtx};
 use crate::error::ApiResult;
 use crate::middleware::hit;
+use crate::notify::{self, Note, Scope};
 use crate::routes::files::signed_url;
 use crate::routes::settings;
 use crate::state::AppState;
@@ -29,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/logout", post(logout))
         .route("/me", get(me))
         .route("/change-password", post(change_password))
+        .route("/forgot-password", post(forgot_password))
 }
 
 #[derive(Deserialize)]
@@ -253,6 +255,78 @@ async fn refresh(
         .await?;
     let a = Actor { user_id: Some(user.id), ..actor };
     issue_tokens(&state, jar, &user, &a).await
+}
+
+#[derive(Deserialize)]
+struct ForgotReq {
+    username: String,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+const FORGOT_SENT: &str = "Đã gửi yêu cầu tới quản trị. Quản trị sẽ đặt mật khẩu tạm và báo lại cho bạn.";
+
+/// Quên mật khẩu: không gửi email; báo trong app cho người có quyền `admin.user.reset_password` (và ADMIN) để
+/// đặt lại mật khẩu tạm trên màn Người dùng. Tài khoản quản trị chỉ báo cho ADMIN (chỉ ADMIN đặt lại được).
+/// Luôn trả cùng một câu (không lộ tài khoản có tồn tại hay không); mỗi tài khoản chỉ báo 1 lần / 15 phút.
+async fn forgot_password(
+    State(state): State<AppState>,
+    RequestCtx(actor): RequestCtx,
+    Json(req): Json<ForgotReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let ip = actor.ip.clone().unwrap_or_default();
+    hit(&state, &format!("rl:forgot:{ip}"), 5, 15 * 60_000).await?;
+    let note = req.note.map(|n| n.trim().chars().take(255).collect::<String>()).filter(|n| !n.is_empty());
+    let username = req.username.trim().to_lowercase();
+    let done = Json(json!({ "ok": true, "message": FORGOT_SENT }));
+    let Some(user) = find_user(&state, "username", &username).await? else {
+        return Ok(done);
+    };
+    if hit(&state, &format!("rl:forgot:user:{}", user.id), 1, 15 * 60_000).await.is_err() {
+        return Ok(done);
+    }
+    let mut tx = state.db.begin().await?;
+    let (is_admin,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.code = 'ADMIN')",
+    )
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let users = if is_admin {
+        let rows: Vec<(u64,)> = sqlx::query_as(
+            "SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+              WHERE r.code = 'ADMIN' AND u.status = 'ACTIVE' AND u.id <> ?",
+        )
+        .bind(user.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        rows.into_iter().map(|(id,)| id).collect()
+    } else {
+        notify::recipients(&mut tx, "admin.user.reset_password", Scope::Company, true, Some(user.id)).await?
+    };
+    let mut body = format!("Gửi từ IP {ip}.");
+    if user.status != "ACTIVE" {
+        body.push_str(" Tài khoản đang bị khoá.");
+    }
+    if let Some(n) = &note {
+        body.push_str(&format!(" Ghi chú: {n}"));
+    }
+    let note_msg = Note {
+        kind: "PASSWORD_RESET_REQUEST",
+        title: format!("Yêu cầu đặt lại mật khẩu: {} ({})", user.username, user.full_name),
+        body: Some(body),
+        link: Some(format!("/admin/users?open={}", user.id)),
+    };
+    let sent = notify::send(&mut tx, users, &note_msg).await?;
+    let a = Actor { user_id: Some(user.id), ..actor };
+    audit::log(&mut *tx, &a, ActivityEntry {
+        action: "FORGOT_PASSWORD", module: "auth", entity_type: Some("user"), entity_id: Some(user.id),
+        entity_code: Some(&user.username), before: None, after: Some(json!({ "note": note, "notified": sent.len() })),
+    })
+    .await?;
+    tx.commit().await?;
+    notify::publish(&state, &sent).await;
+    Ok(done)
 }
 
 async fn logout(State(state): State<AppState>, RequestCtx(actor): RequestCtx, jar: CookieJar) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
