@@ -11,6 +11,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use miho_core::inventory::Direction;
 use miho_core::sequence::next_number;
 use miho_core::stock::{post_document, reverse_document, sequence_for, vn_date};
+use miho_core::text::amount_in_words;
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -244,6 +245,8 @@ struct Detail {
     kind: &'static str,
     #[serde(flatten)]
     header: HeaderRow,
+    /// Tổng giá trị bằng chữ, dùng cho mẫu in 01-VT / 02-VT; không có khi bị ẩn giá trị.
+    total_in_words: Option<String>,
     lines: Vec<LineOut>,
 }
 
@@ -294,7 +297,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
             l.total_cost = None;
         });
     }
-    Ok(Detail { kind: kind_of(dir), header, lines })
+    let total_in_words = header.total_value.map(|v| amount_in_words(v.round().try_into().unwrap_or(0)));
+    Ok(Detail { kind: kind_of(dir), header, total_in_words, lines })
 }
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
