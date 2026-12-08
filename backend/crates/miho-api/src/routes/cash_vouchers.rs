@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cod_settlements::refresh_received;
@@ -95,8 +95,45 @@ struct ListRow {
     created_by_name: Option<String>,
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
+/// Phạm vi dữ liệu: Sales (OWN) chỉ thấy phiếu của đối tác mình phụ trách hoặc do mình lập. Phiếu không gắn kho nên
+/// phạm vi WAREHOUSE không lọc. Câu truy vấn phải có `v` (phiếu) và `p` (đối tác, LEFT JOIN).
+fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+    if user.authz.data_scope == DataScope::Own {
+        qb.push(" AND (p.owner_user_id = ").push_bind(user.id).push(" OR v.created_by = ").push_bind(user.id).push(")");
+    }
+}
+
+/// Chặn xem / thao tác phiếu ngoài phạm vi dữ liệu.
+async fn ensure_scope(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<()> {
+    if user.authz.data_scope != DataScope::Own {
+        return Ok(());
+    }
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT COUNT(*) FROM cash_vouchers v LEFT JOIN partners p ON p.id = v.partner_id WHERE v.id = ",
+    );
+    qb.push_bind(id);
+    push_scope(&mut qb, user);
+    let (n,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
+    if n == 0 {
+        return Err(AppError::Forbidden.into());
+    }
+    Ok(())
+}
+
+/// Phạm vi OWN chỉ lập / sửa phiếu cho đối tác mình phụ trách (phiếu lập từ đơn bán, chi phí… không qua đây).
+async fn check_partner_scope(state: &AppState, user: &AuthUser, partner_id: Option<u64>) -> ApiResult<()> {
+    let (Some(p), DataScope::Own) = (partner_id, user.authz.data_scope) else { return Ok(()) };
+    let owner: Option<(Option<u64>,)> =
+        sqlx::query_as("SELECT owner_user_id FROM partners WHERE id = ?").bind(p).fetch_optional(&state.db).await?;
+    if owner.is_some_and(|(o,)| o != Some(user.id)) {
+        return Err(AppError::field("partner_id", "Đối tượng không thuộc khách hàng bạn phụ trách").into());
+    }
+    Ok(())
+}
+
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
     qb.push(" WHERE 1 = 1");
+    push_scope(qb, user);
     if let Some(s) = non_empty(q.q.as_deref()) {
         let p = like_pattern(s);
         qb.push(" AND (v.code LIKE ").push_bind(p.clone()).push(" OR v.reason LIKE ").push_bind(p.clone())
@@ -132,14 +169,14 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
                  LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
                  LEFT JOIN users u ON u.id = v.created_by";
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
-    push_filters(&mut c, &q);
+    push_filters(&mut c, &q, &user);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT v.id, v.code, v.voucher_type, v.posting_date, a.name AS cash_account_name, ta.name AS to_cash_account_name,
                 v.category_id, p.name AS partner_name, v.payer_receiver_name, v.reason, v.amount, v.payment_method, v.status,
                 u.full_name AS created_by_name{from}"
     ));
-    push_filters(&mut qb, &q);
+    push_filters(&mut qb, &q, &user);
     qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
     let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &pq)))
@@ -245,7 +282,9 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     user.require("cash.voucher.view")?;
-    Ok(Json(load_detail(&state, id).await?))
+    let detail = load_detail(&state, id).await?;
+    ensure_scope(&state, &user, id).await?;
+    Ok(Json(detail))
 }
 
 // ---------------------------------------------------------------- thêm / sửa nháp
@@ -509,6 +548,7 @@ pub async fn create_in_tx(tx: &mut Tx<'_>, user: &AuthUser, mut req: VoucherReq)
 }
 
 async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<VoucherReq>) -> ApiResult<Json<Detail>> {
+    check_partner_scope(&state, &user, req.partner_id).await?;
     let mut tx = state.db.begin().await?;
     let id = create_in_tx(&mut tx, &user, req).await?;
     tx.commit().await?;
@@ -522,6 +562,8 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     }
     validate(&mut req)?;
     let before = load_detail(&state, id).await?;
+    ensure_scope(&state, &user, id).await?;
+    check_partner_scope(&state, &user, req.partner_id).await?;
     let mut tx = state.db.begin().await?;
     let n = sqlx::query("UPDATE cash_vouchers SET version = version + 1 WHERE id = ? AND status = 'DRAFT' AND version = ?")
         .bind(id)
@@ -548,6 +590,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("cash.voucher.delete")?;
     let before = load_detail(&state, id).await?;
+    ensure_scope(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
     let n = sqlx::query("DELETE FROM cash_vouchers WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
     if n == 0 {
@@ -720,6 +763,7 @@ async fn check_prepayment(tx: &mut Tx<'_>, order: u64, partner: u64, amount: Dec
 
 async fn post_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     user.require("cash.voucher.post")?;
+    ensure_scope(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
     post_voucher(&mut tx, &user, id).await?;
     tx.commit().await?;
@@ -735,6 +779,7 @@ struct CancelReq {
 async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Detail>> {
     user.require("cash.voucher.cancel")?;
     let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
+    ensure_scope(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
     let (order,): (Option<String>,) = sqlx::query_as(
         "SELECT MIN(so.code) FROM sales_order_costs c JOIN sales_orders so ON so.id = c.order_id

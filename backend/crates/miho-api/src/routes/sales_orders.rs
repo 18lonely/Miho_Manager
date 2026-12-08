@@ -61,7 +61,7 @@ fn require_view(user: &AuthUser) -> ApiResult<()> {
 }
 
 /// Phạm vi dữ liệu: Sales (OWN) chỉ thấy đơn mình phụ trách, thủ kho (WAREHOUSE) chỉ thấy kho được gán.
-fn can_access(user: &AuthUser, warehouse_id: u64, salesperson_id: u64) -> bool {
+pub fn can_access(user: &AuthUser, warehouse_id: u64, salesperson_id: u64) -> bool {
     warehouse_allowed(user, warehouse_id) && (user.authz.data_scope != DataScope::Own || salesperson_id == user.id)
 }
 
