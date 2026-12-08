@@ -16,6 +16,7 @@ pub mod damage_reports;
 pub mod debts;
 pub mod files;
 pub mod inventory;
+pub mod landed_costs;
 pub mod lookups;
 pub mod options;
 pub mod partners;
@@ -47,6 +48,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/damage-reports", damage_reports::router())
         .nest("/stock-counts", stock_counts::router())
         .nest("/purchase-orders", purchase_orders::router())
+        .nest("/landed-costs", landed_costs::router())
         .nest("/sales-orders", sales_orders::router())
         .nest("/returns", returns::router())
         .nest("/cash-accounts", cash_accounts::router())

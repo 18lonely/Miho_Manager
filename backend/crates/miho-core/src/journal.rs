@@ -52,6 +52,9 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("SALE_VAT", "Đơn đã giao — thuế GTGT đầu ra"),
     ("SALE_SHIPPING_FEE", "Đơn đã giao — phí vận chuyển thu khách"),
     ("SALE_COGS", "Đơn đã giao — giá vốn"),
+    ("LANDED_COST", "Chi phí mua hàng"),
+    ("LANDED_COST_VAT", "Chi phí mua hàng — thuế GTGT đầu vào"),
+    ("LANDED_COST_SOLD", "Chi phí mua của hàng đã xuất"),
 ];
 
 /// Khoá điều kiện của quy tắc ánh xạ mà ngữ cảnh chứng từ cung cấp.
@@ -62,6 +65,7 @@ pub const SRC_STOCK: &str = "STOCK_DOC";
 pub const SRC_SALES_ORDER: &str = "SALES_ORDER";
 pub const SRC_CASH: &str = "CASH_VOUCHER";
 pub const SRC_RETURN: &str = "RETURN_ORDER";
+pub const SRC_LANDED: &str = "LANDED_COST";
 
 /// Một quy tắc ánh xạ (đang dùng).
 #[derive(Debug, Clone)]
@@ -573,6 +577,49 @@ pub async fn cancel_cash_voucher(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user
     reverse_source(tx, SRC_CASH, id, SRC_CASH, id, &code, date, desc, user).await
 }
 
+/// Bút toán phiếu chi phí mua hàng đã ghi sổ: từng khoản Nợ 1562 (số tiền), 1331 (VAT) / Có 331 NCC dịch vụ;
+/// phần chi phí của hàng đã xuất trước khi ghi sổ chuyển Nợ 632 / Có 1562.
+pub async fn post_landed_cost(tx: &mut Tx<'_>, id: u64, user: Option<u64>) -> AppResult<()> {
+    let (code, date): (String, NaiveDate) =
+        sqlx::query_as("SELECT code, cost_date FROM landed_costs WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let items: Vec<(Option<u64>, Decimal, Decimal)> =
+        sqlx::query_as("SELECT partner_id, amount, vat_amount FROM landed_cost_items WHERE landed_cost_id = ? ORDER BY id")
+            .bind(id)
+            .fetch_all(&mut **tx)
+            .await?;
+    let (sold,): (Decimal,) =
+        sqlx::query_as("SELECT COALESCE(SUM(amount_to_cogs), 0) FROM landed_cost_allocations WHERE landed_cost_id = ?")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    let mut postings = Vec::new();
+    for (partner, amount, vat) in items {
+        postings.push(Posting { credit_partner: partner, ..Posting::new("LANDED_COST", amount) });
+        postings.push(Posting { credit_partner: partner, ..Posting::new("LANDED_COST_VAT", vat) });
+    }
+    postings.push(Posting::new("LANDED_COST_SOLD", sold));
+    let head = Head {
+        date,
+        source_type: SRC_LANDED,
+        source_id: id,
+        source_code: &code,
+        event_code: "LANDED_COST",
+        description: format!("Chi phí mua hàng {code}"),
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    post_mapped(tx, head, &postings, &BTreeMap::new()).await.map(|_| ())
+}
+
+/// Huỷ phiếu chi phí mua hàng: bút toán đảo ghi ngày huỷ.
+pub async fn cancel_landed_cost(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code, reason): (String, Option<String>) =
+        sqlx::query_as("SELECT code, cancel_reason FROM landed_costs WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let desc = format!("Huỷ chi phí mua hàng {code}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
+    reverse_source(tx, SRC_LANDED, id, SRC_LANDED, id, &code, date, desc, user).await
+}
+
 // ---------------------------------------------------------------- dựng lại sổ
 
 enum Source {
@@ -581,6 +628,8 @@ enum Source {
     CashPost(u64),
     CashCancel(u64, NaiveDate),
     CustomerReturn(u64),
+    LandedPost(u64),
+    LandedCancel(u64, NaiveDate),
 }
 
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
@@ -647,6 +696,21 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(returns.into_iter().filter(|(_, at)| in_open(vn_date(*at))).map(|(id, at)| (at, 4, id, Source::CustomerReturn(id))));
+    let landed: Vec<(u64, DateTime<Utc>, NaiveDate)> =
+        sqlx::query_as("SELECT id, posted_at, cost_date FROM landed_costs WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL")
+            .fetch_all(&mut **tx)
+            .await?;
+    sources.extend(landed.into_iter().filter(|(_, _, d)| in_open(*d)).map(|(id, at, _)| (at, 5, id, Source::LandedPost(id))));
+    let landed_cancelled: Vec<(u64, DateTime<Utc>)> =
+        sqlx::query_as("SELECT id, cancelled_at FROM landed_costs WHERE status = 'CANCELLED' AND cancelled_at IS NOT NULL")
+            .fetch_all(&mut **tx)
+            .await?;
+    sources.extend(
+        landed_cancelled
+            .into_iter()
+            .filter(|(_, at)| in_open(vn_date(*at)))
+            .map(|(id, at)| (at, 6, id, Source::LandedCancel(id, vn_date(at)))),
+    );
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -656,6 +720,8 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::CashPost(id) => post_cash_voucher(tx, id, user).await?,
             Source::CashCancel(id, date) => cancel_cash_voucher(tx, id, date, user).await?,
             Source::CustomerReturn(id) => post_customer_return(tx, id, user).await?,
+            Source::LandedPost(id) => post_landed_cost(tx, id, user).await?,
+            Source::LandedCancel(id, date) => cancel_landed_cost(tx, id, date, user).await?,
         }
     }
     let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))

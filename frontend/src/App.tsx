@@ -28,6 +28,7 @@ import ActivityPage from '@/pages/monitor/ActivityPage';
 import PartnersPage from '@/pages/partners/PartnersPage';
 import ProductsPage from '@/pages/products/ProductsPage';
 import PurchaseOrdersPage from '@/pages/purchase/PurchaseOrdersPage';
+import LandedCostsPage from '@/pages/purchase/LandedCostsPage';
 import PriceListsPage from '@/pages/sales/PriceListsPage';
 import SalesOrdersPage from '@/pages/sales/SalesOrdersPage';
 import ReturnsPage from '@/pages/sales/ReturnsPage';
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="/inventory/counts" element={<CountsPage />} />
         <Route path="/products/list" element={<ProductsPage />} />
         <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
+        <Route path="/purchase/landed-costs" element={<LandedCostsPage />} />
         <Route path="/sales/orders" element={<SalesOrdersPage />} />
         <Route path="/sales/returns" element={<ReturnsPage key="customer" kind="customer" />} />
         <Route path="/sales/exchanges" element={<ReturnsPage key="exchange" kind="exchange" />} />

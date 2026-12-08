@@ -15,6 +15,8 @@
 //! - Đổi tình trạng Tốt ↔ Lỗi trong cùng kho (`post_status_change`) cũng chỉ dời tồn; xuất huỷ hàng lỗi là phiếu DAMAGE.
 //! - Khách trả hàng (`post_return_in`) trả hàng về đúng lớp giá đã xuất; trả hàng NCC (RETURN_OUT gốc RETURN) lấy đúng lớp
 //!   giá của dòng nhập gốc.
+//! - Chi phí mua hàng (`apply_landed` / `remove_landed`): phần của hàng còn tồn cộng vào đơn giá chi phí mua của lớp giá dòng
+//!   nhập và `avg_costs.landed_value`; phần của hàng đã xuất đi thẳng vào giá vốn (bút toán ở `journal`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -25,6 +27,7 @@ use sqlx::{MySql, MySqlExecutor, QueryBuilder, Transaction};
 
 use crate::journal;
 use crate::inventory::{fifo_allocate, money, split_value, unit_cost, AvgState, CostMethod, Direction};
+use crate::purchase::split_by_remaining;
 use crate::sequence::{next_number_at, vn_offset};
 use crate::{AppError, AppResult};
 
@@ -730,6 +733,20 @@ pub async fn reverse_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>
     let mut avg = lock_avg(tx, &variants).await?;
 
     if dir == Direction::In && !lines.is_empty() {
+        let (landed,): (Option<String>,) = sqlx::query_as(
+            "SELECT MIN(c.code) FROM landed_cost_allocations a JOIN landed_costs c ON c.id = a.landed_cost_id
+               JOIN stock_document_lines l ON l.id = a.receipt_line_id
+              WHERE l.document_id = ? AND c.status = 'POSTED'",
+        )
+        .bind(doc_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if let Some(code) = landed {
+            return Err(AppError::business(
+                "DOC_HAS_LANDED_COST",
+                format!("Phiếu nhập đã được phân bổ chi phí mua hàng {code}, hãy huỷ phiếu chi phí mua trước"),
+            ));
+        }
         // Có phiếu xuất còn hiệu lực ghi sau phiếu nhập này → hàng (và giá vốn) đã bị dùng.
         let mut qb = QueryBuilder::<MySql>::new(
             "SELECT v.sku FROM stock_moves m
@@ -1185,4 +1202,72 @@ pub async fn reverse_transfer_out(tx: &mut Tx<'_>, doc_id: u64, to_wh: u64, user
         .execute(&mut **tx)
         .await?;
     Ok((new_id, code))
+}
+
+/// Kết quả phân bổ chi phí mua cho một dòng nhập.
+#[derive(Debug, Clone, Copy)]
+pub struct LandedApplied {
+    pub layer_id: u64,
+    pub layer_qty_remaining: Decimal,
+    pub to_inventory: Decimal,
+    pub to_cogs: Decimal,
+}
+
+/// Lớp giá của dòng nhập (khoá): (id, SKU, SL nhập, SL còn lại, đơn giá chi phí mua).
+async fn receipt_layer(tx: &mut Tx<'_>, receipt_line_id: u64) -> AppResult<(u64, u64, Decimal, Decimal, Decimal)> {
+    let row: Option<(u64, u64)> = sqlx::query_as("SELECT id, variant_id FROM cost_layers WHERE receipt_line_id = ? ORDER BY id LIMIT 1")
+        .bind(receipt_line_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let (layer, variant) = row.ok_or_else(|| AppError::Internal(anyhow::anyhow!("dòng nhập {receipt_line_id} không có lớp giá")))?;
+    // Khoá theo thứ tự của engine: số dư giá trị SKU rồi lớp giá.
+    lock_variants(tx, &BTreeSet::from([variant])).await?;
+    let (qty_in, remaining, ul): (Decimal, Decimal, Decimal) =
+        sqlx::query_as("SELECT qty_in, qty_remaining, unit_landed_cost FROM cost_layers WHERE id = ? FOR UPDATE")
+            .bind(layer)
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok((layer, variant, qty_in, remaining, ul))
+}
+
+/// Cộng (`sign` = 1) hoặc gỡ (−1) phần chi phí mua vào tồn: đơn giá chi phí mua của lớp và số dư giá trị SKU.
+async fn shift_landed(tx: &mut Tx<'_>, layer: u64, variant: u64, remaining: Decimal, ul: Decimal, amount: Decimal) -> AppResult<()> {
+    if remaining > Decimal::ZERO && !amount.is_zero() {
+        // Làm tròn phần chênh đơn giá trước để gỡ (số âm) đúng bằng phần đã cộng.
+        let new_ul = (ul + (amount / remaining).round_dp(4)).max(Decimal::ZERO);
+        sqlx::query("UPDATE cost_layers SET unit_landed_cost = ?, unit_cost = unit_purchase_cost + ? WHERE id = ?")
+            .bind(new_ul)
+            .bind(new_ul)
+            .bind(layer)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let mut avg = lock_avg(tx, &BTreeSet::from([variant])).await?;
+    if let Some(s) = avg.get_mut(&variant) {
+        s.landed_value = (s.landed_value + amount).max(Decimal::ZERO);
+    }
+    save_avg(tx, &avg).await
+}
+
+/// Phân bổ `allocated` (chi phí mua của dòng nhập) theo SL còn lại của lớp giá: phần còn tồn vào giá trị tồn kho,
+/// phần hàng đã xuất trả về `to_cogs` để ghi giá vốn kỳ hiện tại.
+pub async fn apply_landed(tx: &mut Tx<'_>, receipt_line_id: u64, allocated: Decimal) -> AppResult<LandedApplied> {
+    let (layer, variant, qty_in, remaining, ul) = receipt_layer(tx, receipt_line_id).await?;
+    let (to_inventory, to_cogs) = split_by_remaining(allocated, qty_in, remaining);
+    shift_landed(tx, layer, variant, remaining, ul, to_inventory).await?;
+    Ok(LandedApplied { layer_id: layer, layer_qty_remaining: remaining, to_inventory, to_cogs })
+}
+
+/// Gỡ phần chi phí mua đã cộng vào tồn khi huỷ phiếu chi phí mua. Chỉ được khi lớp giá chưa biến động từ lúc ghi sổ
+/// (SL còn lại không đổi), để không làm lệch giá vốn đã chốt của các phiếu xuất sau đó.
+pub async fn remove_landed(tx: &mut Tx<'_>, receipt_line_id: u64, applied: LandedApplied) -> AppResult<()> {
+    let (layer, variant, _, remaining, ul) = receipt_layer(tx, receipt_line_id).await?;
+    if layer != applied.layer_id || remaining != applied.layer_qty_remaining {
+        let (sku,): (String,) = sqlx::query_as("SELECT sku FROM product_variants WHERE id = ?").bind(variant).fetch_one(&mut **tx).await?;
+        return Err(AppError::business(
+            "LANDED_LAYER_CHANGED",
+            format!("Hàng SKU {sku} của phiếu nhập đã phát sinh xuất / nhập lại sau khi ghi chi phí mua, không huỷ được"),
+        ));
+    }
+    shift_landed(tx, layer, variant, remaining, ul, -applied.to_inventory).await
 }
