@@ -1,6 +1,7 @@
 //! Danh mục quyền (module.feature.action) khai báo trong code, đồng bộ vào bảng
 //! `permissions` khi API khởi động. Vai trò ADMIN luôn được gán toàn bộ quyền.
-//! Quyền của các vai trò khác do Admin tích chọn trên màn hình phân quyền.
+//! Các vai trò dựng sẵn khác được gán quyền mặc định một lần (`DEFAULT_ROLES`), sau đó do Admin
+//! tích chọn trên màn hình phân quyền.
 
 use sqlx::MySqlPool;
 
@@ -186,8 +187,157 @@ pub async fn sync(pool: &MySqlPool) -> anyhow::Result<usize> {
     Ok(defs.len())
 }
 
+/// Quyền mặc định của các vai trò dựng sẵn, theo bảng tác nhân và use case của đặc tả (§4, §6).
+/// Mẫu dạng `module.feature.action`, `*` thay cho cả một đoạn. Chỉ gán một lần (`seed_default_roles`);
+/// sau đó Admin sửa trên ma trận quyền.
+pub const DEFAULT_ROLES: &[(&str, &[&str])] = &[
+    // Giám đốc: duyệt đơn / PO / huỷ hàng lỗi / chênh lệch kiểm kê / bút toán tay, xem toàn bộ báo cáo
+    ("DIRECTOR", &[
+        "sales.*.view", "partner.*.view", "purchase.*.view", "product.*.view", "inventory.*.view", "cash.*.view",
+        "expense.*.view", "debt.*.view", "accounting.*.view", "report.*.*", "monitor.activity.view",
+        "sales.order.view_cost", "product.product.view_cost", "inventory.stock.view_value",
+        "sales.order.approve", "purchase.order.approve", "inventory.damage.approve", "inventory.count.approve",
+        "accounting.journal.approve",
+    ]),
+    // Quản lý bán hàng: toàn bộ phân hệ bán hàng (gồm duyệt đơn, bảng giá), khách hàng, công nợ phải thu
+    ("SALES_MGR", &[
+        "sales.*.*", "partner.customer.*", "partner.collector.view", "debt.receivable.*",
+        "cash.voucher.view", "cash.voucher.create", "cash.voucher.print",
+        "inventory.stock.view", "product.*.view", "report.dashboard.view", "report.sales.*", "report.debt.*",
+    ]),
+    // Nhân viên kinh doanh: đơn của mình từ tạo đến giao, chi phí đơn, khách trả / đổi hàng, lập phiếu thu
+    ("SALES", &[
+        "sales.order.view", "sales.order.create", "sales.order.update", "sales.order.delete", "sales.order.confirm",
+        "sales.order.ship", "sales.order.deliver", "sales.order.cancel", "sales.order.print", "sales.order.export",
+        "sales.order_cost.view", "sales.order_cost.create", "sales.order_cost.update", "sales.order_cost.delete",
+        "sales.return.view", "sales.return.create", "sales.return.update", "sales.return.delete", "sales.return.print",
+        "sales.price_list.view",
+        "partner.customer.view", "partner.customer.create", "partner.customer.update", "partner.customer.export",
+        "debt.receivable.view", "cash.voucher.view", "cash.voucher.create", "cash.voucher.print",
+        "inventory.stock.view", "product.*.view", "report.dashboard.view",
+    ]),
+    // Mua hàng: NCC, sản phẩm, PO (không tự duyệt), trả hàng NCC
+    ("PURCHASER", &[
+        "purchase.order.view", "purchase.order.create", "purchase.order.update", "purchase.order.delete",
+        "purchase.order.close", "purchase.order.cancel", "purchase.order.print", "purchase.order.export",
+        "purchase.return.view", "purchase.return.create", "purchase.return.update", "purchase.return.delete",
+        "purchase.return.cancel", "purchase.return.print", "purchase.return.export", "purchase.landed_cost.view",
+        "partner.supplier.*",
+        "product.product.view", "product.product.create", "product.product.update", "product.product.view_cost",
+        "product.product.export", "product.product.print_label", "product.category.view",
+        "debt.payable.view", "inventory.stock.view", "inventory.receipt.view",
+        "report.dashboard.view", "report.inventory.view",
+    ]),
+    // Thủ kho: nhập / xuất / chuyển kho, hàng lỗi, kiểm kê (không tự duyệt), xuất hàng cho đơn, nhập theo PO, nhận hàng trả
+    ("WAREHOUSE", &[
+        "inventory.stock.view", "inventory.stock.export", "inventory.receipt.*", "inventory.issue.*", "inventory.transfer.*",
+        "inventory.damage.view", "inventory.damage.create", "inventory.damage.update", "inventory.damage.delete",
+        "inventory.damage.post", "inventory.damage.cancel", "inventory.damage.print", "inventory.damage.export",
+        "inventory.count.view", "inventory.count.create", "inventory.count.update", "inventory.count.delete",
+        "inventory.count.cancel", "inventory.count.print", "inventory.count.export", "inventory.warehouse.view",
+        "sales.order.view", "sales.order.pack", "sales.order.ship", "sales.order.print",
+        "sales.return.view", "sales.return.update", "sales.return.post", "sales.return.print",
+        "purchase.order.view", "purchase.order.print",
+        "purchase.return.view", "purchase.return.update", "purchase.return.post", "purchase.return.print",
+        "product.*.view", "product.product.print_label", "report.dashboard.view",
+    ]),
+    // Thủ quỹ: phiếu thu / chi / chuyển quỹ, sổ quỹ, trả chi phí
+    ("CASHIER", &[
+        "cash.voucher.*", "cash.book.*", "cash.account.view", "debt.receivable.view", "debt.payable.view",
+        "sales.order.view", "expense.expense.view", "report.dashboard.view", "report.cash.*",
+    ]),
+    // Kế toán: quỹ, chi phí, công nợ, đối soát, chi phí mua hàng, kỳ kế toán, sổ sách, báo cáo
+    ("ACCOUNTANT", &[
+        "cash.*.*", "expense.*.*", "debt.*.*", "accounting.*.*", "report.*.*",
+        "purchase.landed_cost.*", "sales.cod.*", "sales.order_cost.*",
+        "sales.order.view", "sales.order.view_cost", "sales.order.print", "sales.order.export", "sales.return.view",
+        "purchase.order.view", "purchase.order.print", "purchase.order.export", "purchase.return.view",
+        "partner.*.view", "partner.collector.*", "inventory.*.view", "inventory.stock.view_value", "inventory.stock.export",
+        "product.*.view", "product.product.view_cost", "catalog.expense_category.*",
+    ]),
+];
+
+/// Mẫu quyền khớp mã quyền: cùng số đoạn, `*` khớp mọi đoạn.
+fn pattern_matches(pattern: &str, code: &str) -> bool {
+    let (p, c): (Vec<_>, Vec<_>) = (pattern.split('.').collect(), code.split('.').collect());
+    p.len() == c.len() && p.iter().zip(&c).all(|(p, c)| *p == "*" || p == c)
+}
+
+/// Mã quyền mặc định của một vai trò (theo thứ tự danh mục quyền).
+pub fn default_codes(patterns: &[&str]) -> Vec<String> {
+    all().into_iter().map(|p| p.code).filter(|c| patterns.iter().any(|p| pattern_matches(p, c))).collect()
+}
+
+/// Gán quyền mặc định cho các vai trò dựng sẵn, một lần duy nhất (đánh dấu bằng khoá
+/// `system_settings.default_role_permissions`). Chỉ thêm, không gỡ quyền đã tích; vai trò đã bị xoá thì bỏ qua.
+/// Người dùng của vai trò được tăng `version` để nạp lại quyền. Trả về số quyền đã thêm.
+pub async fn seed_default_roles(pool: &MySqlPool) -> anyhow::Result<u64> {
+    let mut tx = pool.begin().await?;
+    let done: Option<(String,)> =
+        sqlx::query_as("SELECT setting_key FROM system_settings WHERE setting_key = 'default_role_permissions' FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if done.is_some() {
+        return Ok(0);
+    }
+    let mut added = 0;
+    for (role, patterns) in DEFAULT_ROLES {
+        for code in default_codes(patterns) {
+            added += sqlx::query(
+                "INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                 SELECT r.id, p.id FROM roles r JOIN permissions p ON p.code = ? WHERE r.code = ?",
+            )
+            .bind(&code)
+            .bind(role)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        }
+        sqlx::query(
+            "UPDATE users SET version = version + 1
+              WHERE id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.code = ?)",
+        )
+        .bind(role)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("INSERT INTO system_settings (setting_key, setting_value) VALUES ('default_role_permissions', JSON_OBJECT('seeded_at', UTC_TIMESTAMP()))")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(added)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn default_role_patterns_valid() {
+        for (role, patterns) in super::DEFAULT_ROLES {
+            for p in *patterns {
+                assert!(!super::default_codes(&[p]).is_empty(), "{role}: mẫu {p} không khớp quyền nào");
+            }
+            let codes = super::default_codes(patterns);
+            assert!(!codes.iter().any(|c| c.starts_with("admin.")), "{role} không được có quyền quản trị");
+        }
+        assert!(super::pattern_matches("sales.*.view", "sales.order.view"));
+        assert!(!super::pattern_matches("sales.*.view", "sales.order.view_cost"));
+        assert!(!super::pattern_matches("inventory.*.view", "inventory.stock"));
+    }
+
+    #[test]
+    fn default_roles_respect_approval_split() {
+        let has = |role: &str, code: &str| {
+            let (_, p) = super::DEFAULT_ROLES.iter().find(|(r, _)| *r == role).unwrap();
+            super::default_codes(p).iter().any(|c| c == code)
+        };
+        assert!(has("SALES", "sales.order.create") && !has("SALES", "sales.order.approve"));
+        assert!(has("SALES_MGR", "sales.order.approve"));
+        assert!(has("PURCHASER", "purchase.order.create") && !has("PURCHASER", "purchase.order.approve"));
+        assert!(has("DIRECTOR", "purchase.order.approve"));
+        assert!(has("WAREHOUSE", "inventory.receipt.post") && !has("WAREHOUSE", "inventory.count.approve"));
+        assert!(has("ACCOUNTANT", "accounting.period.close"));
+    }
+
     #[test]
     fn codes_unique() {
         let all = super::all();

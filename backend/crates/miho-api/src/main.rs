@@ -41,6 +41,10 @@ async fn main() -> anyhow::Result<()> {
 
     let n = miho_core::permissions::sync(&db).await?;
     tracing::info!(permissions = n, "đã đồng bộ danh mục quyền");
+    let seeded = miho_core::permissions::seed_default_roles(&db).await?;
+    if seeded > 0 {
+        tracing::info!(added = seeded, "đã gán quyền mặc định cho các vai trò dựng sẵn");
+    }
     bootstrap::ensure_admin(&db, cfg.admin_initial_password.as_deref()).await?;
 
     let storage = Arc::new(storage::Storage::connect(&cfg).await?);
