@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Space,
-  Table, Typography,
+  Table, Tag, Typography,
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,6 +47,20 @@ interface Ledger {
   items: LedgerRow[];
 }
 
+interface OffsetAvailable { sources: LedgerRow[]; targets: LedgerRow[]; max: string }
+
+interface OffsetRow {
+  id: number;
+  code: string;
+  offset_date: string;
+  amount: string;
+  note: string | null;
+  status: 'POSTED' | 'CANCELLED';
+  cancel_reason: string | null;
+  created_by_name: string | null;
+  lines: { source_code: string; target_code: string; amount: string }[];
+}
+
 const TEXT: Record<Side, { title: string; perm: string; inc: string; dec: string; advance: string }> = {
   AR: { title: 'Công nợ phải thu', perm: 'debt.receivable', inc: 'Phát sinh tăng (bán hàng)', dec: 'Phát sinh giảm (thu tiền)', advance: 'Khách trả trước' },
   AP: { title: 'Công nợ phải trả', perm: 'debt.payable', inc: 'Phát sinh tăng (mua hàng)', dec: 'Phát sinh giảm (trả tiền)', advance: 'Đã trả trước' },
@@ -81,6 +95,10 @@ export default function DebtsPage({ side }: { side: Side }) {
   const [partner, setPartner] = useState<number | null>(null);
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null]>([null, null]);
   const [adding, setAdding] = useState(false);
+  const [offsetting, setOffsetting] = useState(false);
+  const [cancelling, setCancelling] = useState<OffsetRow | null>(null);
+  const [offsetForm] = Form.useForm();
+  const [cancelForm] = Form.useForm();
 
   const summary = useQuery({
     queryKey: ['debt-summary', side, q, onlyOpen, page],
@@ -96,9 +114,21 @@ export default function DebtsPage({ side }: { side: Side }) {
       params: { side, partner_id: partner, from: range[0]?.format('YYYY-MM-DD'), to: range[1]?.format('YYYY-MM-DD') },
     })).data,
   });
+  const offsets = useQuery({
+    queryKey: ['debt-offsets', side, partner],
+    enabled: partner !== null,
+    queryFn: async () => (await api.get<{ items: OffsetRow[] }>('/debts/offsets', { params: { side, partner_id: partner } })).data.items,
+  });
+  const available = useQuery({
+    queryKey: ['debt-offset-available', side, partner],
+    enabled: partner !== null && offsetting,
+    queryFn: async () => (await api.get<OffsetAvailable>('/debts/offsets/available', { params: { side, partner_id: partner } })).data,
+  });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['debt-summary', side] });
     qc.invalidateQueries({ queryKey: ['debt-ledger', side] });
+    qc.invalidateQueries({ queryKey: ['debt-offsets', side] });
+    qc.invalidateQueries({ queryKey: ['debt-offset-available', side] });
   };
 
   const addOpening = useMutation({
@@ -114,6 +144,19 @@ export default function DebtsPage({ side }: { side: Side }) {
     mutationFn: (id: number) => api.delete(`/debts/opening/${id}`),
     onSuccess: () => { message.success('Đã xoá số dư đầu kỳ'); refresh(); },
     onError: (e) => message.error(problemOf(e).title),
+  });
+
+  const createOffset = useMutation({
+    mutationFn: async (v: { amount?: number | null; note?: string }) => (await api.post<{ code: string; amount: string }>('/debts/offsets', {
+      side, partner_id: partner, amount: v.amount == null ? null : String(v.amount), note: v.note,
+    })).data,
+    onSuccess: (r) => { message.success(`Đã cấn trừ ${fmtNumber(r.amount)} (phiếu ${r.code})`); setOffsetting(false); refresh(); },
+    onError: (e) => message.error(applyFormErrors(offsetForm, e) ?? 'Dữ liệu chưa hợp lệ'),
+  });
+  const cancelOffset = useMutation({
+    mutationFn: (v: { reason: string }) => api.post(`/debts/offsets/${cancelling?.id}/cancel`, v),
+    onSuccess: () => { message.success('Đã huỷ phiếu cấn trừ'); setCancelling(null); refresh(); },
+    onError: (e) => message.error(applyFormErrors(cancelForm, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const bounds = summary.data?.aging_bounds ?? [0, 30, 60, 90];
@@ -163,6 +206,9 @@ export default function DebtsPage({ side }: { side: Side }) {
         title={l ? `Sổ chi tiết công nợ — ${l.partner.code} ${l.partner.name}` : 'Sổ chi tiết công nợ'}>
         <Space style={{ marginBottom: 12 }}>
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
+          {can('debt.offset.create') && (
+            <Button onClick={() => { offsetForm.resetFields(); setOffsetting(true); }}>Cấn trừ trả trước</Button>
+          )}
         </Space>
         {l && (
           <Descriptions size="small" bordered column={4} style={{ marginBottom: 12 }}>
@@ -193,7 +239,77 @@ export default function DebtsPage({ side }: { side: Side }) {
               ) },
           ]}
         />
+        {!!offsets.data?.length && (
+          <>
+            <Typography.Title level={5} style={{ marginTop: 16 }}>Phiếu cấn trừ trả trước</Typography.Title>
+            <Table<OffsetRow>
+              rowKey="id" size="small" pagination={false} dataSource={offsets.data}
+              columns={[
+                { title: 'Số phiếu', dataIndex: 'code', width: 130 },
+                { title: 'Ngày', dataIndex: 'offset_date', width: 100, render: fmtDate },
+                { title: 'Chi tiết', key: 'lines', render: (_, r) => r.lines.map((x, i) => (
+                  <div key={i}>{x.source_code} → {x.target_code}: {fmtNumber(x.amount)}</div>
+                )) },
+                { title: 'Ghi chú', dataIndex: 'note', render: (v, r) => (r.status === 'CANCELLED' ? `Huỷ: ${r.cancel_reason ?? ''}` : v) },
+                { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
+                { title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right', render: fmtNumber },
+                { title: 'Trạng thái', dataIndex: 'status', width: 100,
+                  render: (v) => (v === 'POSTED' ? <Tag color="green">Đã cấn trừ</Tag> : <Tag color="red">Đã huỷ</Tag>) },
+                { key: 'a', width: 70, render: (_, r) => r.status === 'POSTED' && can('debt.offset.cancel') && (
+                  <Button size="small" danger onClick={() => { cancelForm.resetFields(); setCancelling(r); }}>Huỷ</Button>
+                ) },
+              ]}
+            />
+          </>
+        )}
       </Drawer>
+
+      <Modal open={offsetting} title={`Cấn trừ trả trước — ${l?.partner.name ?? ''}`} onCancel={() => setOffsetting(false)}
+        confirmLoading={createOffset.isPending} destroyOnClose width={720}
+        okButtonProps={{ disabled: !Number(available.data?.max) }} okText="Cấn trừ"
+        onOk={() => offsetForm.validateFields().then((v) => createOffset.mutate(v)).catch(() => undefined)}>
+        <Typography.Paragraph type="secondary">
+          {t.advance} còn mở được cấn trừ vào các khoản nợ còn mở: trả trước cũ trước, khoản nợ hạn cũ trước.
+          Không lập phiếu thu / chi, không sinh bút toán. Tiền đặt cọc của đơn chưa giao và khoản đối soát COD / sàn không dùng ở đây.
+        </Typography.Paragraph>
+        <Row gutter={12}>
+          {([['sources', t.advance], ['targets', 'Khoản nợ còn mở']] as const).map(([key, title]) => (
+            <Col span={12} key={key}>
+              <Table<LedgerRow>
+                rowKey="id" size="small" pagination={false} loading={available.isFetching} title={() => <b>{title}</b>}
+                dataSource={available.data?.[key]} scroll={{ y: 200 }} locale={{ emptyText: 'Không có' }}
+                columns={[
+                  { title: 'Chứng từ', dataIndex: 'doc_code' },
+                  { title: key === 'sources' ? 'Ngày' : 'Hạn', key: 'd', width: 95,
+                    render: (_, r) => fmtDate(key === 'sources' ? r.doc_date : r.due_date) },
+                  { title: 'Còn mở', dataIndex: 'open_amount', width: 110, align: 'right', render: fmtNumber },
+                ]}
+              />
+            </Col>
+          ))}
+        </Row>
+        <Form form={offsetForm} layout="vertical" style={{ marginTop: 12 }}>
+          <Row gutter={12}>
+            <Col span={10}>
+              <Form.Item name="amount" label={`Số tiền (tối đa ${fmtNumber(available.data?.max ?? 0)})`}
+                tooltip="Bỏ trống = cấn trừ tối đa">
+                <InputNumber<number> style={{ width: '100%' }} min={1} max={Number(available.data?.max ?? 0)} {...money} />
+              </Form.Item>
+            </Col>
+            <Col span={14}>
+              <Form.Item name="note" label="Ghi chú"><Input /></Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      <Modal open={cancelling !== null} title={`Huỷ phiếu cấn trừ ${cancelling?.code ?? ''}`} onCancel={() => setCancelling(null)}
+        confirmLoading={cancelOffset.isPending} destroyOnClose okText="Huỷ phiếu" okButtonProps={{ danger: true }} cancelText="Đóng"
+        onOk={() => cancelForm.validateFields().then((v) => cancelOffset.mutate(v)).catch(() => undefined)}>
+        <Form form={cancelForm} layout="vertical">
+          <Form.Item name="reason" label="Lý do huỷ" rules={[{ required: true, message: 'Nhập lý do huỷ' }]}><Input /></Form.Item>
+        </Form>
+      </Modal>
 
       <Modal open={adding} title={`Nhập số dư đầu kỳ — ${t.title.toLowerCase()}`} onCancel={() => setAdding(false)}
         confirmLoading={addOpening.isPending} destroyOnClose

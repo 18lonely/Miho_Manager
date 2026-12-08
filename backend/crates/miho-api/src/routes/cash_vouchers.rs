@@ -779,6 +779,21 @@ pub async fn cancel_in_tx(tx: &mut Tx<'_>, user: &AuthUser, id: u64, reason: &st
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((entry, partner, side, debit, credit)) = entry {
+        let (offset,): (Option<String>,) = sqlx::query_as(
+            "SELECT MIN(o.code) FROM debt_offset_lines l JOIN debt_offsets o ON o.id = l.offset_id
+              WHERE o.status = 'POSTED' AND (l.source_entry_id = ? OR l.target_entry_id = ?)",
+        )
+        .bind(entry)
+        .bind(entry)
+        .fetch_one(&mut **tx)
+        .await?;
+        if let Some(code) = offset {
+            return Err(AppError::business(
+                "DEBT_OFFSET_EXISTS",
+                format!("Phiếu {} đã được cấn trừ công nợ ở phiếu {code}; huỷ phiếu cấn trừ trước", v.code),
+            )
+            .into());
+        }
         unsettle_all(tx, entry).await?;
         let rev = add_entry(tx, NewEntry {
             partner_id: partner,

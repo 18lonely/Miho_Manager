@@ -445,8 +445,15 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
         "SELECT v.id AS voucher_id, v.code, v.voucher_type, v.posting_date, a.amount, v.status, ca.name AS cash_account_name
            FROM cash_voucher_allocations a JOIN cash_vouchers v ON v.id = a.voucher_id
            JOIN cash_accounts ca ON ca.id = v.cash_account_id
-          WHERE a.doc_type = 'SALES_ORDER' AND a.doc_id = ? ORDER BY v.id",
+          WHERE a.doc_type = 'SALES_ORDER' AND a.doc_id = ?
+         UNION ALL
+         SELECT o.id, o.code, 'OFFSET', o.offset_date, SUM(l.amount), o.status, 'Cấn trừ trả trước'
+           FROM debt_offset_lines l JOIN debt_offsets o ON o.id = l.offset_id
+           JOIN debt_entries e ON e.id = l.target_entry_id
+          WHERE e.doc_type = 'SALES_ORDER' AND e.doc_id = ? GROUP BY o.id
+          ORDER BY posting_date, code",
     )
+    .bind(id)
     .bind(id)
     .fetch_all(&state.db)
     .await?;
@@ -1632,8 +1639,8 @@ async fn add_receivable(
     .await?))
 }
 
-/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn và số ĐVVC / sàn đã thu hộ trên các phiếu đối soát
-/// đã nhận tiền; cập nhật trạng thái thanh toán
+/// Tính lại số đã thu của đơn từ các phiếu thu / chi đã ghi sổ gắn đơn, số ĐVVC / sàn đã thu hộ trên các phiếu đối soát
+/// đã nhận tiền và tiền trả trước cấn trừ vào đơn (phiếu cấn trừ công nợ); cập nhật trạng thái thanh toán
 /// (so với tổng đơn trừ phần hàng khách đã trả lại và phần hàng khách đổi cấn trừ vào đơn giao đổi).
 /// Đơn Đã giao thu đủ → Hoàn tất; đơn Hoàn tất mà số đã thu giảm (huỷ phiếu thu) → quay về Đã giao.
 pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<()> {
@@ -1653,7 +1660,16 @@ pub async fn refresh_payment(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiRe
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
-    let paid = received - refunded + settled;
+    // Khoản trả trước của khách cấn trừ vào khoản phải thu của đơn (phiếu cấn trừ công nợ).
+    let (offset,): (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(l.amount), 0) FROM debt_offset_lines l JOIN debt_offsets o ON o.id = l.offset_id
+           JOIN debt_entries e ON e.id = l.target_entry_id
+          WHERE o.status = 'POSTED' AND e.doc_type = 'SALES_ORDER' AND e.doc_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let paid = received - refunded + settled + offset;
     let o: Locked = sqlx::query_as(
         "SELECT code, status, customer_id, warehouse_id, salesperson_id, collection_method, receivable_partner_id, subtotal,
                 order_discount_amount, total_amount, cod_amount, paid_amount

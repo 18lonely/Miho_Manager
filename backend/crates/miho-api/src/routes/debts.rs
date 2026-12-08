@@ -1,5 +1,5 @@
 //! Công nợ phải thu (AR) / phải trả (AP) theo open item (§5.11): tổng hợp theo đối tác kèm tuổi nợ,
-//! sổ chi tiết có số dư luỹ kế, danh sách chứng từ còn mở để cấn trừ, nhập công nợ đầu kỳ.
+//! sổ chi tiết có số dư luỹ kế, danh sách chứng từ còn mở để cấn trừ, nhập công nợ đầu kỳ, cấn trừ tiền trả trước.
 //! Số dư phải thu = Σ Nợ − Σ Có; phải trả = Σ Có − Σ Nợ. Tuổi nợ tính trên các khoản tăng nợ còn mở theo hạn thanh toán.
 
 use std::collections::HashMap;
@@ -8,18 +8,20 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
-use miho_core::debt::{add_entry, aging_bucket, NewEntry};
+use miho_core::debt::{add_entry, aging_bucket, pair_oldest_first, settle, unsettle, NewEntry};
+use miho_core::sequence::next_number;
 use miho_core::stock::vn_date;
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
-use sqlx::{MySql, QueryBuilder};
+use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::sales_orders::refresh_payment;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -29,6 +31,9 @@ pub fn router() -> Router<AppState> {
         .route("/open-items", get(open_items))
         .route("/opening", post(create_opening))
         .route("/opening/{id}", delete(remove_opening))
+        .route("/offsets", get(list_offsets).post(create_offset))
+        .route("/offsets/available", get(offset_available))
+        .route("/offsets/{id}/cancel", post(cancel_offset))
 }
 
 /// Mốc ngày khi không lọc (trong phạm vi kiểu DATE của MySQL).
@@ -329,6 +334,235 @@ async fn remove_opening(State(state): State<AppState>, user: AuthUser, Path(id):
     sqlx::query("DELETE FROM debt_entries WHERE id = ?").bind(id).execute(&mut *tx).await?;
     log_change(&mut *tx, &user.actor, "DELETE", "debt", "debt_opening", id, Some(&code),
         Some(json!({ "partner_id": partner, "side": side, "debit": debit, "credit": credit })), None).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- cấn trừ tiền trả trước
+
+/// Khoản trả trước (giảm nợ còn mở) cấn trừ vào khoản nợ (tăng nợ còn mở) của cùng đối tác, cùng phía; không lập phiếu
+/// thu / chi, không sinh bút toán (cùng TK 131 / 331 của một đối tượng). Không dùng: dòng đối soát COD / sàn (trạng thái
+/// nhận tiền theo phiếu thu), tiền đặt cọc của đơn chưa giao và giá trị hàng đổi chờ đơn giao đổi (dành cho đơn đó).
+const OFFSET_EXCLUDE: &str = "e.doc_type <> 'COD_SETTLEMENT'
+   AND NOT (e.doc_type = 'CASH_VOUCHER' AND EXISTS (
+        SELECT 1 FROM cash_voucher_allocations a JOIN sales_orders so ON so.id = a.doc_id
+         WHERE a.voucher_id = e.doc_id AND a.doc_type = 'SALES_ORDER' AND so.status NOT IN ('DELIVERED', 'COMPLETED', 'CANCELLED')))
+   AND NOT (e.doc_type = 'EXCHANGE' AND EXISTS (
+        SELECT 1 FROM return_orders r JOIN sales_orders so ON so.id = r.exchange_order_id
+         WHERE r.id = e.doc_id AND so.status NOT IN ('DELIVERED', 'COMPLETED', 'CANCELLED')))";
+
+/// Câu lấy khoản trả trước (`source`) hoặc khoản nợ còn mở dùng được để cấn trừ, theo thứ tự cấn trừ (cũ trước).
+/// Tham số: đối tác, phía.
+fn offset_sql(side: &str, source: bool, select: &str) -> String {
+    // Phải thu: trả trước nằm bên Có, nợ bên Nợ; phải trả ngược lại.
+    let col = if (side == "AR") == source { "credit" } else { "debit" };
+    let order = if source { "e.doc_date, e.id" } else { "e.due_date IS NULL, e.due_date, e.doc_date, e.id" };
+    format!(
+        "SELECT {select} FROM debt_entries e WHERE e.partner_id = ? AND e.side = ? AND e.open_amount > 0 AND e.{col} > 0
+           AND {OFFSET_EXCLUDE} ORDER BY {order}"
+    )
+}
+
+const ENTRY_COLS: &str = "e.id, e.doc_type, e.doc_id, e.doc_code, e.doc_date, e.due_date, e.debit, e.credit, e.open_amount, e.description";
+
+#[derive(Deserialize)]
+struct PartnerQuery {
+    side: String,
+    partner_id: u64,
+}
+
+/// Khoản trả trước và khoản nợ còn mở dùng được để cấn trừ; `max` = số cấn trừ được tối đa.
+async fn offset_available(State(state): State<AppState>, user: AuthUser, Query(q): Query<PartnerQuery>) -> ApiResult<Json<Value>> {
+    let side = parse_side(&q.side)?;
+    require_side(&user, side)?;
+    partner_visible(&state, &user, side, q.partner_id).await?;
+    let mut lists = Vec::new();
+    for source in [true, false] {
+        let rows: Vec<LedgerRow> = sqlx::query_as(&offset_sql(side, source, ENTRY_COLS))
+            .bind(q.partner_id)
+            .bind(side)
+            .fetch_all(&state.db)
+            .await?;
+        lists.push(rows);
+    }
+    let total = |rows: &[LedgerRow]| rows.iter().map(|r| r.open_amount).sum::<Decimal>();
+    let max = total(&lists[0]).min(total(&lists[1]));
+    let targets = lists.pop();
+    Ok(Json(json!({ "sources": lists.pop(), "targets": targets, "max": max })))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct OffsetRow {
+    id: u64,
+    code: String,
+    offset_date: NaiveDate,
+    amount: Decimal,
+    note: Option<String>,
+    status: String,
+    cancel_reason: Option<String>,
+    created_by_name: Option<String>,
+    #[sqlx(skip)]
+    lines: Vec<OffsetLineRow>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct OffsetLineRow {
+    offset_id: u64,
+    source_code: String,
+    target_code: String,
+    amount: Decimal,
+}
+
+async fn list_offsets(State(state): State<AppState>, user: AuthUser, Query(q): Query<PartnerQuery>) -> ApiResult<Json<Value>> {
+    let side = parse_side(&q.side)?;
+    require_side(&user, side)?;
+    partner_visible(&state, &user, side, q.partner_id).await?;
+    let mut rows: Vec<OffsetRow> = sqlx::query_as(
+        "SELECT o.id, o.code, o.offset_date, o.amount, o.note, o.status, o.cancel_reason, u.full_name AS created_by_name
+           FROM debt_offsets o LEFT JOIN users u ON u.id = o.created_by
+          WHERE o.partner_id = ? AND o.side = ? ORDER BY o.id DESC",
+    )
+    .bind(q.partner_id)
+    .bind(side)
+    .fetch_all(&state.db)
+    .await?;
+    let lines: Vec<OffsetLineRow> = sqlx::query_as(
+        "SELECT l.offset_id, s.doc_code AS source_code, t.doc_code AS target_code, l.amount
+           FROM debt_offset_lines l JOIN debt_offsets o ON o.id = l.offset_id
+           JOIN debt_entries s ON s.id = l.source_entry_id JOIN debt_entries t ON t.id = l.target_entry_id
+          WHERE o.partner_id = ? AND o.side = ? ORDER BY l.id",
+    )
+    .bind(q.partner_id)
+    .bind(side)
+    .fetch_all(&state.db)
+    .await?;
+    let index: HashMap<u64, usize> = rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+    for l in lines {
+        rows[index[&l.offset_id]].lines.push(l);
+    }
+    Ok(Json(json!({ "items": rows })))
+}
+
+#[derive(Deserialize, Serialize)]
+struct OffsetReq {
+    side: String,
+    partner_id: u64,
+    /// Bỏ trống = cấn trừ tối đa.
+    amount: Option<Decimal>,
+    note: Option<String>,
+}
+
+/// Đơn bán có khoản phải thu nằm trong phiếu cấn trừ: tính lại số đã thu / trạng thái thanh toán.
+async fn refresh_offset_orders(tx: &mut Transaction<'_, MySql>, user: &AuthUser, id: u64) -> ApiResult<()> {
+    let orders: Vec<(u64,)> = sqlx::query_as(
+        "SELECT DISTINCT e.doc_id FROM debt_offset_lines l JOIN debt_entries e ON e.id = l.target_entry_id
+          WHERE l.offset_id = ? AND e.doc_type = 'SALES_ORDER'",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (o,) in orders {
+        refresh_payment(tx, user, o).await?;
+    }
+    Ok(())
+}
+
+/// Cấn trừ khoản trả trước vào khoản nợ: trả trước cũ trước vào khoản nợ hạn cũ trước, tới số tiền yêu cầu.
+async fn create_offset(State(state): State<AppState>, user: AuthUser, Json(req): Json<OffsetReq>) -> ApiResult<Json<Value>> {
+    user.require("debt.offset.create")?;
+    let side = parse_side(&req.side)?;
+    require_side(&user, side)?;
+    partner_visible(&state, &user, side, req.partner_id).await?;
+    if req.amount.is_some_and(|a| a <= Decimal::ZERO) {
+        return Err(AppError::field("amount", "Số tiền cấn trừ phải lớn hơn 0").into());
+    }
+    let mut tx = state.db.begin().await?;
+    // Khoá đối tác: hai lượt cấn trừ cùng đối tác chạy lần lượt.
+    sqlx::query("SELECT id FROM partners WHERE id = ? FOR UPDATE").bind(req.partner_id).execute(&mut *tx).await?;
+    let mut lists = Vec::new();
+    for source in [true, false] {
+        let rows: Vec<(u64, Decimal)> = sqlx::query_as(&format!("{} FOR UPDATE", offset_sql(side, source, "e.id, e.open_amount")))
+            .bind(req.partner_id)
+            .bind(side)
+            .fetch_all(&mut *tx)
+            .await?;
+        lists.push(rows);
+    }
+    let pairs = pair_oldest_first(&lists[0], &lists[1], req.amount.unwrap_or(Decimal::MAX));
+    let total: Decimal = pairs.iter().map(|p| p.2).sum();
+    if total.is_zero() {
+        return Err(AppError::business("DEBT_NOTHING_TO_OFFSET", "Đối tác không có cả khoản trả trước và khoản nợ còn mở để cấn trừ").into());
+    }
+    if let Some(a) = req.amount.filter(|a| *a > total) {
+        return Err(AppError::field("amount", format!("Chỉ cấn trừ được tối đa {} (yêu cầu {})", total.normalize(), a.normalize())).into());
+    }
+    let today = vn_date(Utc::now());
+    let code = next_number(&mut tx, "DEBT_OFFSET").await?;
+    let id = sqlx::query(
+        "INSERT INTO debt_offsets (code, partner_id, side, offset_date, amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&code)
+    .bind(req.partner_id)
+    .bind(side)
+    .bind(today)
+    .bind(total)
+    .bind(non_empty(req.note.as_deref()))
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
+    for (source, target, amount) in pairs {
+        let settlement = settle(&mut tx, source, target, amount, today).await?;
+        sqlx::query("INSERT INTO debt_offset_lines (offset_id, source_entry_id, target_entry_id, settlement_id, amount) VALUES (?, ?, ?, ?, ?)")
+            .bind(id)
+            .bind(source)
+            .bind(target)
+            .bind(settlement)
+            .bind(amount)
+            .execute(&mut *tx)
+            .await?;
+    }
+    refresh_offset_orders(&mut tx, &user, id).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "debt", "debt_offset", id, Some(&code), None,
+        Some(json!({ "side": side, "partner_id": req.partner_id, "amount": total, "note": req.note }))).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "id": id, "code": code, "amount": total })))
+}
+
+#[derive(Deserialize)]
+struct CancelReq {
+    reason: Option<String>,
+}
+
+/// Huỷ phiếu cấn trừ: bỏ đúng các lần cấn trừ của phiếu, khoản trả trước và khoản nợ mở lại.
+async fn cancel_offset(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Value>> {
+    user.require("debt.offset.cancel")?;
+    let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
+    let mut tx = state.db.begin().await?;
+    let row: Option<(String, String, String, u64)> =
+        sqlx::query_as("SELECT code, status, side, partner_id FROM debt_offsets WHERE id = ? FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let (code, status, side, partner) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu cấn trừ".into()))?;
+    require_side(&user, &side)?;
+    partner_visible(&state, &user, &side, partner).await?;
+    if status != "POSTED" {
+        return Err(AppError::Conflict(format!("Phiếu {code} đã huỷ")).into());
+    }
+    let settlements: Vec<(Option<u64>,)> =
+        sqlx::query_as("SELECT settlement_id FROM debt_offset_lines WHERE offset_id = ? ORDER BY id").bind(id).fetch_all(&mut *tx).await?;
+    for s in settlements.into_iter().filter_map(|(s,)| s) {
+        unsettle(&mut tx, s).await?;
+    }
+    sqlx::query("UPDATE debt_offset_lines SET settlement_id = NULL WHERE offset_id = ?").bind(id).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE debt_offsets SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = NOW(3) WHERE id = ?",
+    )
+    .bind(&reason)
+    .bind(user.id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    refresh_offset_orders(&mut tx, &user, id).await?;
+    log_change(&mut *tx, &user.actor, "CANCEL", "debt", "debt_offset", id, Some(&code), None, Some(json!({ "reason": reason }))).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

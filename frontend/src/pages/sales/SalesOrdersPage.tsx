@@ -111,7 +111,7 @@ interface SoDetail {
   version: number;
   lines: SoLine[];
   payments: {
-    voucher_id: number; code: string; voucher_type: 'RECEIPT' | 'PAYMENT'; posting_date: string; amount: string; status: string;
+    voucher_id: number; code: string; voucher_type: 'RECEIPT' | 'PAYMENT' | 'OFFSET'; posting_date: string; amount: string; status: string;
     cash_account_name: string;
   }[];
   reservations: { line_id: number; lot_id: number | null; lot_no: string | null; exp_date: string | null; qty: string }[];
@@ -864,11 +864,11 @@ export default function SalesOrdersPage() {
               {
                 key: 'payments', label: `Thanh toán (${detail.payments.length})`, children: (
                   <Table
-                    rowKey={(r) => `${r.voucher_id}`} size="small" pagination={false} dataSource={detail.payments}
+                    rowKey={(r) => `${r.voucher_type}-${r.voucher_id}`} size="small" pagination={false} dataSource={detail.payments}
                     locale={{ emptyText: 'Chưa thu tiền' }}
                     columns={[
                       { title: 'Số phiếu', dataIndex: 'code', width: 130 },
-                      { title: 'Loại', dataIndex: 'voucher_type', width: 120, render: (v) => (v === 'RECEIPT' ? 'Phiếu thu' : 'Phiếu chi hoàn') },
+                      { title: 'Loại', dataIndex: 'voucher_type', width: 120, render: (v) => ({ RECEIPT: 'Phiếu thu', PAYMENT: 'Phiếu chi hoàn', OFFSET: 'Cấn trừ trả trước' }[v as string]) },
                       { title: 'Ngày', dataIndex: 'posting_date', width: 110, render: fmtDate },
                       { title: 'Quỹ', dataIndex: 'cash_account_name' },
                       { title: 'Số tiền', dataIndex: 'amount', width: 130, align: 'right', render: fmtNumber },
