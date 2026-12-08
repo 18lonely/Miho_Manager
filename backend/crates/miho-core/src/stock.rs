@@ -608,6 +608,15 @@ fn variants_of(lines: &[LineRow]) -> BTreeSet<u64> {
     lines.iter().map(|l| l.variant_id).collect()
 }
 
+/// Thông báo khi chặn ghi lùi ngày: nêu phát sinh muộn nhất của SKU và ngày sớm nhất được phép ghi.
+fn backdated_message(sku: &str, code: &str, at: DateTime<Utc>) -> String {
+    let day = vn_date(at).format("%d/%m/%Y");
+    format!(
+        "SKU {sku} đã có phát sinh kho đến ngày {day} (phiếu {code}). Chưa hỗ trợ ghi lùi ngày trước phát sinh này: \
+         hãy đặt ngày chứng từ từ {day} trở đi (thường là ngày hôm nay) và ghi số / ngày chứng từ gốc vào diễn giải"
+    )
+}
+
 /// Ghi sổ chứng từ kho nháp: sinh sổ kho, cập nhật tồn, lớp giá và giá vốn từng dòng.
 pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -> AppResult<()> {
     let doc = load_doc(tx, doc_id).await?;
@@ -627,19 +636,18 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
     let mut avg = lock_avg(tx, &variants).await?;
     // Ghi lùi ngày sau khi SKU đã có phát sinh muộn hơn sẽ làm sai giá vốn đã chốt.
     let mut qb = QueryBuilder::<MySql>::new(
-        "SELECT v.sku FROM stock_moves m JOIN product_variants v ON v.id = m.variant_id WHERE m.move_date > ",
+        "SELECT v.sku, d.code, m.move_date FROM stock_moves m JOIN product_variants v ON v.id = m.variant_id
+           JOIN stock_document_lines dl ON dl.id = m.document_line_id JOIN stock_documents d ON d.id = dl.document_id
+          WHERE m.move_date > ",
     );
     qb.push_bind(doc.doc_date).push(" AND m.variant_id IN (");
     let mut sep = qb.separated(", ");
     for v in &variants {
         sep.push_bind(*v);
     }
-    qb.push(") LIMIT 1");
-    if let Some((sku,)) = qb.build_query_as::<(String,)>().fetch_optional(&mut **tx).await? {
-        return Err(AppError::business(
-            "STOCK_BACKDATED",
-            format!("SKU {sku} đã có phát sinh kho sau ngày chứng từ; chưa hỗ trợ ghi lùi ngày, hãy chọn ngày hiện tại"),
-        ));
+    qb.push(") ORDER BY m.move_date DESC LIMIT 1");
+    if let Some((sku, code, at)) = qb.build_query_as::<(String, String, DateTime<Utc>)>().fetch_optional(&mut **tx).await? {
+        return Err(AppError::business("STOCK_BACKDATED", backdated_message(&sku, &code, at)));
     }
 
     let today = vn_date(Utc::now());
@@ -1282,4 +1290,20 @@ pub async fn remove_landed(tx: &mut Tx<'_>, receipt_line_id: u64, applied: Lande
         ));
     }
     shift_landed(tx, layer, variant, remaining, ul, -applied.to_inventory).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn backdated_message_uses_vn_day_of_latest_move() {
+        // 18:30 UTC ngày 10/12 là 01:30 ngày 11/12 giờ VN.
+        let at = Utc.with_ymd_and_hms(2026, 12, 10, 18, 30, 0).unwrap();
+        let msg = backdated_message("SP001", "XK00012", at);
+        assert!(msg.contains("SKU SP001"));
+        assert!(msg.contains("đến ngày 11/12/2026 (phiếu XK00012)"));
+        assert!(msg.contains("từ 11/12/2026 trở đi"));
+    }
 }
