@@ -38,6 +38,7 @@ import ReturnsPage from '@/pages/sales/ReturnsPage';
 import CodSettlementsPage from '@/pages/sales/CodSettlementsPage';
 import DashboardPage from '@/pages/reports/DashboardPage';
 import ProfitPage from '@/pages/reports/ProfitPage';
+import ReconciliationPage from '@/pages/reports/ReconciliationPage';
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
 const CATALOG_ROUTES: Record<string, string> = {
@@ -102,6 +103,7 @@ export default function App() {
         <Route path="/accounting/periods" element={<PeriodsPage />} />
         <Route path="/reports/profit" element={<ProfitPage />} />
         <Route path="/reports/ledger" element={<LedgerPage />} />
+        <Route path="/reports/reconciliation" element={<ReconciliationPage />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
         <Route path="/monitor/backups" element={<BackupsPage />} />
         {Object.entries(CATALOG_ROUTES).map(([path, key]) => (

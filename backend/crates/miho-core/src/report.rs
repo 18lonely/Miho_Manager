@@ -138,6 +138,66 @@ pub fn build_pnl(accounts: &[PnlAccount], cells: &[PnlCell], cols: usize) -> Vec
     rows
 }
 
+// ---------------------------------------------------------------- đối chiếu sổ chi tiết với sổ cái
+
+/// Chênh lệch dưới 1 đồng (làm tròn giá vốn đơn vị) coi như khớp.
+const RECON_TOLERANCE: Decimal = Decimal::ONE;
+
+/// Một dòng đối chiếu: số theo sổ chi tiết (kho / công nợ / quỹ) với số dư TK trên sổ cái, cùng theo chiều số dư
+/// tự nhiên của TK. `unposted` là phần sổ chi tiết chưa có bút toán (số dư ban đầu: công nợ đầu kỳ, số dư đầu quỹ)
+/// nên giải thích được; `unexplained` = chênh lệch − phần đó, khác 0 là cần kiểm tra.
+#[derive(Debug, Serialize)]
+pub struct ReconLine {
+    pub key: String,
+    pub label: String,
+    pub account_id: Option<u64>,
+    pub book: Decimal,
+    pub gl: Decimal,
+    pub unposted: Decimal,
+    pub diff: Decimal,
+    pub unexplained: Decimal,
+    pub matched: bool,
+}
+
+impl ReconLine {
+    pub fn new(key: impl Into<String>, label: impl Into<String>, account_id: Option<u64>, book: Decimal, gl: Decimal, unposted: Decimal) -> Self {
+        let diff = book - gl;
+        let unexplained = diff - unposted;
+        ReconLine {
+            key: key.into(),
+            label: label.into(),
+            account_id,
+            book,
+            gl,
+            unposted,
+            diff,
+            unexplained,
+            matched: unexplained.abs() < RECON_TOLERANCE,
+        }
+    }
+}
+
+/// Ghép sổ chi tiết `(khoá, số dư, phần chưa có bút toán)` với số dư sổ cái `(khoá, số dư)` theo khoá (vd đối tượng),
+/// chỉ giữ khoá có chênh lệch; dòng cần kiểm tra lên trước, chênh lệch cần kiểm tra lớn hơn lên trước.
+pub fn recon_by_key(book: &[(u64, Decimal, Decimal)], gl: &[(u64, Decimal)], label: impl Fn(u64) -> String) -> Vec<ReconLine> {
+    let mut merged: std::collections::BTreeMap<u64, (Decimal, Decimal, Decimal)> = Default::default();
+    for (k, b, u) in book {
+        let m = merged.entry(*k).or_default();
+        m.0 += b;
+        m.2 += u;
+    }
+    for (k, g) in gl {
+        merged.entry(*k).or_default().1 += g;
+    }
+    let mut lines: Vec<ReconLine> = merged
+        .into_iter()
+        .map(|(k, (b, g, u))| ReconLine::new(k.to_string(), label(k), None, b, g, u))
+        .filter(|l| l.diff.abs() >= RECON_TOLERANCE)
+        .collect();
+    lines.sort_by(|a, b| a.matched.cmp(&b.matched).then(b.unexplained.abs().cmp(&a.unexplained.abs())));
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +262,32 @@ mod tests {
         assert_eq!(pos("net_revenue"), pos("acc:5212") + 1);
         assert_eq!(pos("gross_profit"), pos("cogs") + 1);
         assert_eq!(*keys.last().unwrap(), "profit_before_tax");
+    }
+
+    #[test]
+    fn doi_chieu_tach_phan_so_du_ban_dau() {
+        // Sổ quỹ 1.000 (gồm số dư đầu 300), sổ cái 700 → chênh 300 đã giải thích được.
+        let l = ReconLine::new("1111", "Tiền mặt", Some(1), dec(1000), dec(700), dec(300));
+        assert_eq!((l.diff, l.unexplained, l.matched), (dec(1000 - 700), dec(0), true));
+        // Lệch thêm 50 ngoài số dư đầu → cần kiểm tra.
+        let l = ReconLine::new("1111", "Tiền mặt", Some(1), dec(1050), dec(700), dec(300));
+        assert_eq!((l.unexplained, l.matched), (dec(50), false));
+        // Lệch dưới 1 đồng do làm tròn coi như khớp.
+        let l = ReconLine::new("1561", "Hàng hoá", None, Decimal::new(10_005, 1), dec(1000), dec(0));
+        assert!(l.matched);
+    }
+
+    #[test]
+    fn doi_chieu_theo_doi_tuong() {
+        let book = [(1, dec(500), dec(0)), (2, dec(200), dec(200)), (3, dec(100), dec(0)), (4, dec(80), dec(0))];
+        let gl = [(1, dec(500)), (3, dec(40)), (4, dec(0)), (0, dec(-30))];
+        let lines = recon_by_key(&book, &gl, |k| format!("ĐT {k}"));
+        // Đối tượng 1 khớp nên không hiện; 2 lệch đúng bằng công nợ đầu kỳ (khớp) xếp sau các dòng cần kiểm tra.
+        let keys: Vec<&str> = lines.iter().map(|l| l.key.as_str()).collect();
+        assert_eq!(keys, vec!["4", "3", "0", "2"]);
+        assert_eq!(lines[0].label, "ĐT 4");
+        assert_eq!((lines[2].book, lines[2].gl, lines[2].unexplained), (dec(0), dec(-30), dec(30)));
+        assert!(lines[3].matched && !lines[0].matched);
     }
 
     #[test]

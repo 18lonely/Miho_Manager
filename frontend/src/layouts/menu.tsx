@@ -105,6 +105,7 @@ export const MENU: MenuNode[] = [
       { key: '/reports/cash', label: 'Dòng tiền', permission: 'report.cash.view' },
       { key: '/reports/expense', label: 'Chi phí', permission: 'report.expense.view' },
       { key: '/reports/ledger', label: 'Sổ cái & CĐPS', permission: 'report.ledger.view' },
+      { key: '/reports/reconciliation', label: 'Đối chiếu sổ', permission: 'report.ledger.view' },
     ],
   },
   {

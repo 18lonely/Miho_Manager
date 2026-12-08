@@ -1,4 +1,4 @@
-//! Báo cáo quản trị (§5.13): Tổng quan và Lãi lỗ theo tháng.
+//! Báo cáo quản trị (§5.13): Tổng quan, Lãi lỗ theo tháng và Đối chiếu sổ chi tiết với sổ cái.
 //!
 //! - Doanh thu thuần, giá vốn, lãi gộp, lãi lỗ đọc từ bút toán đã ghi sổ (`miho_core::report::build_pnl`) nên khớp
 //!   Bảng cân đối phát sinh; bỏ qua bút toán nháp và bút toán kết chuyển (có dòng TK 911).
@@ -8,13 +8,14 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate, Utc};
-use miho_core::report::{build_pnl, pnl_prefixes, PnlAccount, PnlCell, PnlRow};
+use miho_core::report::{build_pnl, pnl_prefixes, recon_by_key, PnlAccount, PnlCell, PnlRow, ReconLine};
 use miho_core::stock::{cost_method_at, vn_date};
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{MySql, MySqlPool, QueryBuilder};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::auth::{AuthUser, DataScope};
 use crate::error::ApiResult;
@@ -24,7 +25,10 @@ use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/overview", get(overview)).route("/pnl", get(pnl))
+    Router::new()
+        .route("/overview", get(overview))
+        .route("/pnl", get(pnl))
+        .route("/reconciliation", get(reconciliation))
 }
 
 /// Phát sinh các TK của báo cáo lãi lỗ trong khoảng ngày; `monthly` thì cột = tháng − 1, không thì một cột.
@@ -229,4 +233,132 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query
     }
 
     Ok(Json(Value::Object(out)))
+}
+
+// ---------------------------------------------------------------- đối chiếu sổ chi tiết với sổ cái
+
+/// Điều kiện dòng bút toán đã ghi sổ (bỏ nháp; bút toán gốc đã đảo vẫn tính vì bút toán đảo triệt tiêu nó).
+const POSTED_LINES: &str = "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+    JOIN gl_accounts a ON a.id = l.gl_account_id WHERE e.status <> 'DRAFT'";
+
+/// Số dư Nợ − Có của TK (gồm TK con) trên mọi bút toán đã ghi sổ, kèm id TK.
+async fn gl_balance(db: &MySqlPool, code: &str) -> ApiResult<(Option<u64>, Decimal)> {
+    let (balance,): (Decimal,) = sqlx::query_as(&format!("SELECT COALESCE(SUM(l.debit - l.credit), 0) {POSTED_LINES} AND a.code LIKE ?"))
+        .bind(format!("{code}%"))
+        .fetch_one(db)
+        .await?;
+    let id: Option<(u64,)> = sqlx::query_as("SELECT id FROM gl_accounts WHERE code = ?").bind(code).fetch_optional(db).await?;
+    Ok((id.map(|r| r.0), balance))
+}
+
+/// Công nợ phải thu (AR ↔ 131) hoặc phải trả (AP ↔ 331): dòng tổng và các đối tượng có chênh lệch.
+/// Số dư theo chiều tự nhiên: phải thu Nợ − Có, phải trả Có − Nợ. Công nợ đầu kỳ chưa có bút toán.
+async fn recon_debt(db: &MySqlPool, side: &str) -> ApiResult<Value> {
+    let (code, label, sign) = if side == "AR" { ("131", "Phải thu khách hàng", Decimal::ONE) } else { ("331", "Phải trả người bán", -Decimal::ONE) };
+    let book: Vec<(u64, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT partner_id, SUM(debit - credit), SUM(CASE WHEN doc_type = 'OPENING' THEN debit - credit ELSE 0 END)
+           FROM debt_entries WHERE side = ? GROUP BY partner_id",
+    )
+    .bind(side)
+    .fetch_all(db)
+    .await?;
+    let book: Vec<(u64, Decimal, Decimal)> = book.into_iter().map(|(p, b, u)| (p, b * sign, u * sign)).collect();
+    let gl: Vec<(u64, Decimal)> = sqlx::query_as(&format!(
+        "SELECT CAST(COALESCE(l.partner_id, 0) AS UNSIGNED), SUM(l.debit - l.credit) {POSTED_LINES} AND a.code LIKE ? GROUP BY 1"
+    ))
+    .bind(format!("{code}%"))
+    .fetch_all(db)
+    .await?;
+    let gl: Vec<(u64, Decimal)> = gl.into_iter().map(|(p, g)| (p, g * sign)).collect();
+
+    let (account_id, _) = gl_balance(db, code).await?;
+    let total = ReconLine::new(
+        code,
+        format!("{code} - {label}"),
+        account_id,
+        book.iter().map(|r| r.1).sum(),
+        gl.iter().map(|r| r.1).sum(),
+        book.iter().map(|r| r.2).sum(),
+    );
+
+    let mut names: HashMap<u64, String> = HashMap::new();
+    let ids: Vec<u64> = book.iter().map(|r| r.0).chain(gl.iter().map(|r| r.0)).filter(|id| *id > 0).collect();
+    if !ids.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new("SELECT id, code, name FROM partners WHERE id IN (");
+        let mut sep = qb.separated(", ");
+        for id in &ids {
+            sep.push_bind(*id);
+        }
+        qb.push(")");
+        let rows: Vec<(u64, String, String)> = qb.build_query_as().fetch_all(db).await?;
+        names.extend(rows.into_iter().map(|(id, c, n)| (id, format!("{c} - {n}"))));
+    }
+    let partners = recon_by_key(&book, &gl, |id| {
+        names.get(&id).cloned().unwrap_or_else(|| if id == 0 { "(Không có đối tượng)".into() } else { format!("Đối tượng #{id}") })
+    });
+    Ok(json!({ "total": total, "partners": partners }))
+}
+
+/// Đối chiếu tại thời điểm hiện tại: sổ kho ↔ TK 1561 / 1562, công nợ ↔ TK 131 / 331, sổ quỹ ↔ TK của từng quỹ (111 / 112).
+async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    user.require("report.ledger.view")?;
+    let db = &state.db;
+
+    // Giá trị tồn theo sổ kho: avg_costs giữ phần giá mua (1561) và chi phí mua (1562) của hàng còn tồn ở mọi phương pháp
+    // (gồm hàng lỗi, hàng đang chuyển kho).
+    let (purchase, landed): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT CAST(COALESCE(SUM(purchase_value), 0) AS DECIMAL(19,2)), CAST(COALESCE(SUM(landed_value), 0) AS DECIMAL(19,2))
+           FROM avg_costs",
+    )
+    .fetch_one(db)
+    .await?;
+    let mut stock = Vec::new();
+    for (code, label, book) in [("1561", "Giá mua hàng hoá", purchase), ("1562", "Chi phí mua hàng", landed)] {
+        let (id, gl) = gl_balance(db, code).await?;
+        stock.push(ReconLine::new(code, format!("{code} - {label}"), id, book, gl, Decimal::ZERO));
+    }
+
+    // Sổ quỹ theo TK của quỹ (nhiều quỹ có thể chung một TK); TK 111 / 112 có số dư mà không gắn quỹ nào cũng hiện.
+    let funds: Vec<(u64, String, String, String, Decimal, Decimal)> = sqlx::query_as(&format!(
+        "SELECT g.id, g.code, g.name, a.name, a.opening_balance + {}, a.opening_balance
+           FROM cash_accounts a JOIN gl_accounts g ON g.id = a.gl_account_id ORDER BY a.code",
+        movement_sql(false)
+    ))
+    .fetch_all(db)
+    .await?;
+    let gl_cash: Vec<(u64, String, String, Decimal)> = sqlx::query_as(&format!(
+        "SELECT a.id, a.code, a.name, SUM(l.debit - l.credit) {POSTED_LINES}
+            AND (a.code LIKE '111%' OR a.code LIKE '112%' OR a.id IN (SELECT gl_account_id FROM cash_accounts))
+          GROUP BY a.id, a.code, a.name"
+    ))
+    .fetch_all(db)
+    .await?;
+    // id TK → (số hiệu, tên TK, tên các quỹ, sổ quỹ, số dư đầu quỹ, sổ cái)
+    let mut cash: BTreeMap<u64, (String, String, Vec<String>, Decimal, Decimal, Decimal)> = BTreeMap::new();
+    for (id, code, name, fund, balance, opening) in funds {
+        let e = cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO));
+        e.2.push(fund);
+        e.3 += balance;
+        e.4 += opening;
+    }
+    for (id, code, name, balance) in gl_cash {
+        cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)).5 += balance;
+    }
+    let mut cash: Vec<ReconLine> = cash
+        .into_iter()
+        .filter(|(_, e)| !e.2.is_empty() || !e.5.is_zero())
+        .map(|(id, (code, name, funds, book, opening, gl))| {
+            let label = if funds.is_empty() { format!("{code} - {name} (không gắn quỹ)") } else { format!("{code} - {name} ({})", funds.join(", ")) };
+            ReconLine::new(code, label, Some(id), book, gl, opening)
+        })
+        .collect();
+    cash.sort_by(|a, b| a.key.cmp(&b.key));
+
+    Ok(Json(json!({
+        "as_of": vn_date(Utc::now()),
+        "stock": stock,
+        "receivable": recon_debt(db, "AR").await?,
+        "payable": recon_debt(db, "AP").await?,
+        "cash": cash,
+    })))
 }
