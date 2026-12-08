@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Avatar, Dropdown, Layout, Menu, Result, Space, Typography, theme } from 'antd';
-import { KeyOutlined, LogoutOutlined, UserOutlined } from '@ant-design/icons';
+import { Avatar, Button, Dropdown, Layout, Menu, Result, Space, Tooltip, Typography, theme } from 'antd';
+import { KeyOutlined, LogoutOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { MENU, filterMenu, findPermission, type MenuNode } from './menu';
 import NotificationBell from './NotificationBell';
+import { useThemeMode } from '@/theme';
 
 const { Header, Sider, Content } = Layout;
 
@@ -23,6 +24,7 @@ export default function MainLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const { token } = theme.useToken();
+  const { mode, toggle } = useThemeMode();
 
   const menu = useMemo(() => filterMenu(MENU, can), [can]);
   const openKey = '/' + (location.pathname.split('/')[1] ?? '');
@@ -46,6 +48,9 @@ export default function MainLayout() {
       </Sider>
       <Layout>
         <Header style={{ background: token.colorBgContainer, padding: '0 24px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 16, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+          <Tooltip title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}>
+            <Button type="text" shape="circle" icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />} onClick={toggle} />
+          </Tooltip>
           <NotificationBell />
           <Dropdown
             menu={{

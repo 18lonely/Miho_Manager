@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Modal, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Modal, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import { DeleteOutlined, EditOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
@@ -20,6 +20,7 @@ interface LookupType {
 export default function LookupsPage() {
   const { can } = useAuth();
   const { message } = App.useApp();
+  const { token } = theme.useToken();
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [typeId, setTypeId] = useState<number | null>(null);
@@ -81,7 +82,7 @@ export default function LookupsPage() {
             renderItem={(t) => (
               <List.Item
                 onClick={() => setTypeId(t.id)}
-                style={{ cursor: 'pointer', padding: '10px 16px', background: t.id === current?.id ? '#e6f4ff' : undefined }}
+                style={{ cursor: 'pointer', padding: '10px 16px', background: t.id === current?.id ? token.controlItemBgActive : undefined }}
               >
                 <Space>
                   {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><LockOutlined style={{ color: '#999' }} /></Tooltip>}
