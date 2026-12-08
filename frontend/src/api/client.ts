@@ -46,8 +46,29 @@ export function applySession(res: TokenRes | null) {
 
 export const api = axios.create({ baseURL: '/api/v1', withCredentials: true, timeout: 30000 });
 
-api.interceptors.request.use((config) => {
+// Idempotency-Key cho POST: cùng đường dẫn + cùng nội dung dùng lại một khoá cho tới khi thành công,
+// nên bấm 2 lần hoặc gửi lại sau lỗi mạng / hết thời gian chờ không tạo trùng chứng từ (API trả lại kết quả lần đầu).
+const idemKeys = new Map<string, string>();
+type IdemConfig = InternalAxiosRequestConfig & { _idemSig?: string };
+
+function newKey() {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+
+api.interceptors.request.use((config: IdemConfig) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  const url = config.url ?? '';
+  if (config.method === 'post' && !url.startsWith('/auth/') && !(config.data instanceof FormData)) {
+    const sig = `${url}?${JSON.stringify(config.params ?? null)}#${JSON.stringify(config.data ?? null)}`;
+    let key = idemKeys.get(sig);
+    if (!key) {
+      key = newKey();
+      idemKeys.set(sig, key);
+    }
+    config._idemSig = sig;
+    config.headers['Idempotency-Key'] = key;
+  }
   return config;
 });
 
@@ -74,7 +95,11 @@ export function refreshSession(): Promise<TokenRes | null> {
 }
 
 api.interceptors.response.use(
-  (r) => r,
+  (r) => {
+    const sig = (r.config as IdemConfig)._idemSig;
+    if (sig) idemKeys.delete(sig);
+    return r;
+  },
   async (error: AxiosError) => {
     const original = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined;
     const url = original?.url ?? '';

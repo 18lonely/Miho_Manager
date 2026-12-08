@@ -16,6 +16,7 @@ mod auth;
 mod bootstrap;
 mod common;
 mod error;
+mod idempotency;
 mod middleware;
 mod notify;
 mod routes;
@@ -64,6 +65,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .nest("/api/v1", routes::api_router())
+        .layer(axum::middleware::from_fn_with_state(state.clone(), idempotency::idempotency))
         .layer(axum::middleware::from_fn_with_state(state.clone(), middleware::ip_rate_limit))
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(RequestBodyLimitLayer::new(cfg.max_upload_bytes + 64 * 1024))
