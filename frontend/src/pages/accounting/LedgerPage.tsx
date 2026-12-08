@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Select, Space, Table, Tabs } from 'antd';
+import { Button, Card, DatePicker, Select, Space, Tabs } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -7,6 +7,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
 import { useOptions } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface TbRow {
   id: number;
@@ -131,7 +132,7 @@ export default function LedgerPage() {
   });
 
   const tbTab = (
-    <Table<TbRow>
+    <DataTable<TbRow> tableKey="trial-balance"
       rowKey="id" size="small" bordered loading={tb.isFetching} dataSource={tb.data?.items} pagination={false}
       columns={[
         { title: 'Số hiệu TK', dataIndex: 'code', width: 110, render: (v, r) => (
@@ -142,14 +143,10 @@ export default function LedgerPage() {
         { title: 'Phát sinh trong kỳ', children: [amountCol('Nợ', 'debit'), amountCol('Có', 'credit')] },
         { title: 'Số dư cuối kỳ', children: [amountCol('Nợ', 'closing_debit'), amountCol('Có', 'closing_credit')] },
       ]}
-      summary={() => tb.data && (
-        <Table.Summary.Row>
-          <Table.Summary.Cell index={0} colSpan={2}><b>Tổng cộng</b></Table.Summary.Cell>
-          {AMOUNTS.map((k, i) => (
-            <Table.Summary.Cell key={k} index={i + 2} align="right"><b>{num(tb.data.total[k])}</b></Table.Summary.Cell>
-          ))}
-        </Table.Summary.Row>
-      )}
+      totals={tb.data && [{
+        label: 'Tổng cộng',
+        values: Object.fromEntries(AMOUNTS.map((k) => [k, num(tb.data!.total[k])])),
+      }]}
     />
   );
 
@@ -165,7 +162,7 @@ export default function LedgerPage() {
           value={account} onChange={setAccount}
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
       </Space>
-      <Table<LedgerLine>
+      <DataTable<LedgerLine> tableKey="ledger"
         rowKey={(l, i) => `${l.entry_id}-${i}`} size="small" bordered loading={ledger.isFetching} dataSource={d?.items}
         pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
         columns={[
@@ -182,29 +179,11 @@ export default function LedgerPage() {
           ...balCols,
           { title: 'Đối tượng', dataIndex: 'partner_name', width: 160, ellipsis: true },
         ]}
-        summary={() => d && (
-          <>
-            <Table.Summary.Row>
-              <Table.Summary.Cell index={0} colSpan={6}><b>Số dư đầu kỳ</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={6} colSpan={2} />
-              <Table.Summary.Cell index={8} align="right"><b>{num(side(d.opening)[0])}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={9} align="right"><b>{num(side(d.opening)[1])}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={10} />
-            </Table.Summary.Row>
-            <Table.Summary.Row>
-              <Table.Summary.Cell index={0} colSpan={6}><b>Cộng phát sinh ({d.items.length} dòng)</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={6} align="right"><b>{num(d.debit)}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={7} align="right"><b>{num(d.credit)}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={8} colSpan={3} />
-            </Table.Summary.Row>
-            <Table.Summary.Row>
-              <Table.Summary.Cell index={0} colSpan={8}><b>Số dư cuối kỳ</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={8} align="right"><b>{num(side(d.closing)[0])}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={9} align="right"><b>{num(side(d.closing)[1])}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={10} />
-            </Table.Summary.Row>
-          </>
-        )}
+        totals={d && [
+          { label: 'Số dư đầu kỳ', values: { bd: num(side(d.opening)[0]), bc: num(side(d.opening)[1]) } },
+          { label: `Cộng phát sinh (${d.items.length} dòng)`, values: { debit: num(d.debit), credit: num(d.credit) } },
+          { label: 'Số dư cuối kỳ', values: { bd: num(side(d.closing)[0]), bc: num(side(d.closing)[1]) } },
+        ]}
       />
     </>
   );

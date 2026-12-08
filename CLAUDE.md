@@ -60,7 +60,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - `App.tsx`: `RequireAuth` ép đổi mật khẩu. `CATALOG_ROUTES` ánh xạ đường dẫn sang khoá danh mục API, và `CatalogPage` dùng chung cho mọi danh mục đó (tự dựng form theo metadata từ API).
 - `layouts/menu.tsx`: cây menu theo các phân hệ trong kế hoạch, mỗi mục gắn mã quyền `*.view` để ẩn hoặc hiện.
 - `api/hooks.ts`: `useLookups`, `useOptions(key)` cho ô chọn.
-- `components/DataTable.tsx`: dùng thay `Table` cho bảng danh sách chính (prop `tableKey` dạng `a-z0-9-`); thêm cài đặt cột (ẩn / thứ tự / ghim / độ rộng / mật độ) lưu theo người dùng qua `/me/table-settings`. Mã cột lấy từ `key` hoặc `dataIndex`, nên đổi chúng sẽ làm mất cài đặt đã lưu của cột đó.
+- `components/DataTable.tsx`: dùng thay `Table` cho bảng danh sách chính (prop `tableKey` dạng `a-z0-9-`); thêm cài đặt cột (ẩn / thứ tự / ghim / độ rộng / mật độ) lưu theo người dùng qua `/me/table-settings`. Mã cột lấy từ `key` hoặc `dataIndex`, nên đổi chúng sẽ làm mất cài đặt đã lưu của cột đó. Dòng tổng truyền qua prop `totals` (giá trị theo mã cột), không dùng `summary` đặt ô theo vị trí.
 
 ## Triển khai
 

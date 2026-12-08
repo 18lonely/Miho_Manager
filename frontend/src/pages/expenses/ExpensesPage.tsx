@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space,
-  Table, Tag, Typography,
+  Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
 type Mode = 'PAY_NOW' | 'PAYABLE';
@@ -176,7 +177,7 @@ export default function ExpensesPage() {
         <Select allowClear placeholder="Trạng thái" style={{ width: 130 }} onChange={(v) => setFilter('status', v)}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
       </FilterBar>
-      <Table<ExpRow>
+      <DataTable<ExpRow> tableKey="expenses"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
@@ -194,15 +195,10 @@ export default function ExpensesPage() {
           { title: 'Thanh toán', key: 'pay', width: 130, render: (_, r) => payment(r) },
           { title: 'Trạng thái', dataIndex: 'status', width: 105, render: (s: Status) => STATUS[s] },
         ]}
-        summary={() => sums && (
-          <Table.Summary.Row>
-            <Table.Summary.Cell index={0} colSpan={6}><b>Cộng theo bộ lọc (trừ phiếu huỷ)</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={6} align="right"><b>{fmtNumber(sums.sum_amount)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={7} align="right"><b>{fmtNumber(sums.sum_vat)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={8} align="right"><b>{fmtNumber(sums.sum_total)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={9} colSpan={3} />
-          </Table.Summary.Row>
-        )}
+        totals={sums && [{
+          label: 'Cộng theo bộ lọc (trừ phiếu huỷ)',
+          values: { amount: fmtNumber(sums.sum_amount), vat_amount: fmtNumber(sums.sum_vat), total_amount: fmtNumber(sums.sum_total) },
+        }]}
       />
 
       <Drawer open={editing !== null} width={900} destroyOnClose onClose={close}

@@ -1,4 +1,4 @@
-import { useRef, useState, type ThHTMLAttributes } from 'react';
+import { useRef, useState, type ReactNode, type ThHTMLAttributes } from 'react';
 import { App, Button, Checkbox, Popover, Segmented, Select, Space, Table, Tooltip, Typography } from 'antd';
 import type { TableProps } from 'antd';
 import type { ColumnType } from 'antd/es/table';
@@ -16,6 +16,12 @@ export interface TableSettings {
   fixed?: Record<string, Pin>;
   widths?: Record<string, number>;
   size?: Density;
+}
+
+/** Một dòng tổng: giá trị theo mã cột; nhãn nằm ở dải cột trống đầu tiên. */
+export interface TotalRow {
+  label: ReactNode;
+  values: Record<string, ReactNode>;
 }
 
 const QKEY = ['table-settings'];
@@ -77,8 +83,9 @@ function ResizableTitle({ onResizeEnd, onResizing, ...rest }: ResizableProps) {
  * Bảng dữ liệu dùng chung: như `Table` của Ant Design, thêm nút cài đặt ở cuối dòng tiêu đề
  * (ẩn / hiện, sắp xếp, ghim cột, mật độ hiển thị) và kéo cạnh tiêu đề để đổi độ rộng cột.
  * Cài đặt lưu theo người dùng với khoá `tableKey`.
+ * `totals`: các dòng tổng cuối bảng, đặt giá trị theo mã cột nên ẩn / đổi thứ tự / ghim cột không làm lệch.
  */
-export default function DataTable<T extends object>({ tableKey, columns = [], ...props }: TableProps<T> & { tableKey: string }) {
+export default function DataTable<T extends object>({ tableKey, columns = [], totals, ...props }: TableProps<T> & { tableKey: string; totals?: TotalRow[] }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const all = useAllSettings();
@@ -124,6 +131,8 @@ export default function DataTable<T extends object>({ tableKey, columns = [], ..
   const shown: ColumnType<T>[] = visible.map(({ id, col }) => {
     const pin = pinOf(id, col);
     const width = dragging?.id === id ? dragging.w : saved.widths?.[id] ?? col.width;
+    // Cột nhóm (có cột con) không đổi độ rộng được: độ rộng theo các cột con.
+    if ('children' in col) return { ...col, key: id, fixed: pin === 'none' ? undefined : pin };
     return {
       ...col,
       key: id,
@@ -213,9 +222,41 @@ export default function DataTable<T extends object>({ tableKey, columns = [], ..
     render: () => null,
   };
 
+  // Cột lá theo đúng thứ tự hiển thị (cột nhóm trải ra các cột con), cộng cột chọn dòng nếu có.
+  const leaves = shown.flatMap((c) =>
+    'children' in c && Array.isArray(c.children)
+      ? (c.children as ColumnType<T>[]).map((ch, j) => ({ id: colId(ch, j), align: ch.align }))
+      : [{ id: String(c.key), align: c.align }],
+  );
+  const lead = props.rowSelection ? 1 : 0;
+  const summary = totals
+    ? () => totals.map((t, r) => {
+      const cells: ReactNode[] = lead ? [<Table.Summary.Cell key="sel" index={0} />] : [];
+      let labelled = false;
+      for (let i = 0; i < leaves.length;) {
+        const { id, align } = leaves[i];
+        if (t.values[id] !== undefined) {
+          cells.push(<Table.Summary.Cell key={id} index={lead + i} align={align}><b>{t.values[id]}</b></Table.Summary.Cell>);
+          i += 1;
+          continue;
+        }
+        let j = i;
+        while (j < leaves.length && t.values[leaves[j].id] === undefined) j += 1;
+        cells.push(
+          <Table.Summary.Cell key={id} index={lead + i} colSpan={j - i}>{!labelled && <b>{t.label}</b>}</Table.Summary.Cell>,
+        );
+        labelled = true;
+        i = j;
+      }
+      cells.push(<Table.Summary.Cell key="__settings" index={lead + leaves.length} />);
+      return <Table.Summary.Row key={r}>{cells}</Table.Summary.Row>;
+    })
+    : props.summary;
+
   return (
     <Table<T>
       {...props}
+      summary={summary}
       size={saved.size ?? props.size}
       scroll={anyPinned && !props.scroll?.x ? { ...props.scroll, x: 'max-content' } : props.scroll}
       components={{ ...props.components, header: { ...props.components?.header, cell: ResizableTitle } }}

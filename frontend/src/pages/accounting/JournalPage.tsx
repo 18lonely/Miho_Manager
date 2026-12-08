@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, DatePicker, Input, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { App, Button, Card, DatePicker, Input, Popconfirm, Select, Space, Tag } from 'antd';
 import { PrinterOutlined, SyncOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { api, problemOf } from '@/api/client';
 import { useOptions } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface JLine {
   account_code: string;
@@ -141,7 +142,7 @@ export default function JournalPage() {
         <Input.Search allowClear placeholder="Số bút toán, số chứng từ, diễn giải" style={{ width: 300 }}
           onSearch={(v) => { setQ(v); setPage(1); }} />
       </Space>
-      <Table<Row>
+      <DataTable<Row> tableKey="journal"
         rowKey="key" size="small" bordered loading={journal.isFetching} dataSource={rowsOf(d?.items ?? [])}
         pagination={false}
         columns={[
@@ -165,14 +166,10 @@ export default function JournalPage() {
           { title: 'Có', dataIndex: 'credit', width: 130, align: 'right', render: (v) => (Number(v) ? fmtNumber(v) : '') },
           { title: 'Đối tượng', dataIndex: 'partner_name', width: 180, ellipsis: true },
         ]}
-        summary={() => d && (
-          <Table.Summary.Row>
-            <Table.Summary.Cell index={0} colSpan={6}><b>Cộng phát sinh theo bộ lọc ({d.total} bút toán)</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={6} align="right"><b>{fmtNumber(d.total_debit)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={7} align="right"><b>{fmtNumber(d.total_credit)}</b></Table.Summary.Cell>
-            <Table.Summary.Cell index={8} />
-          </Table.Summary.Row>
-        )}
+        totals={d && [{
+          label: `Cộng phát sinh theo bộ lọc (${d.total} bút toán)`,
+          values: { debit: fmtNumber(d.total_debit), credit: fmtNumber(d.total_credit) },
+        }]}
       />
       {d && d.total > d.page_size && (
         <Space style={{ marginTop: 12, justifyContent: 'flex-end', width: '100%' }}>
