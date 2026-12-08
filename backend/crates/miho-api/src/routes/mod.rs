@@ -23,6 +23,7 @@ pub mod landed_costs;
 pub mod lookups;
 pub mod manual_journal;
 pub mod notifications;
+pub mod opening_balances;
 pub mod options;
 pub mod partners;
 pub mod periods;

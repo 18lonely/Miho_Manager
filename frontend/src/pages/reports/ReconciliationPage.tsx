@@ -29,6 +29,7 @@ interface ReconData {
   receivable: DebtRecon;
   payable: DebtRecon;
   cash: ReconLine[];
+  has_opening: boolean;
 }
 
 const num = (v: string) => (Number(v) ? fmtNumber(v) : '0');
@@ -89,7 +90,9 @@ export default function ReconciliationPage() {
             message={allMatched
               ? `Sổ kho, công nợ và sổ quỹ khớp sổ cái (số liệu ngày ${dayjs(data.as_of).format('DD/MM/YYYY')}).`
               : `Có chênh lệch cần kiểm tra (số liệu ngày ${dayjs(data.as_of).format('DD/MM/YYYY')}).`}
-            description="Số liệu tại thời điểm hiện tại, sổ cái tính mọi bút toán đã ghi sổ. Công nợ đầu kỳ và số dư đầu của quỹ chưa có bút toán (chưa nhập số dư đầu kỳ tài khoản) nên được tách riêng; chỉ phần chênh lệch còn lại mới cần kiểm tra. Bấm số dư sổ cái để mở Sổ cái của TK." />
+            description={data.has_opening
+              ? 'Số liệu tại thời điểm hiện tại, sổ cái tính mọi bút toán đã ghi sổ, gồm số dư đầu kỳ tài khoản. Công nợ đầu kỳ và số dư đầu của quỹ phải khớp số dư đầu kỳ đã nhập. Bấm số dư sổ cái để mở Sổ cái của TK.'
+              : 'Số liệu tại thời điểm hiện tại, sổ cái tính mọi bút toán đã ghi sổ. Công nợ đầu kỳ và số dư đầu của quỹ chưa có bút toán (chưa nhập số dư đầu kỳ tài khoản) nên được tách riêng; chỉ phần chênh lệch còn lại mới cần kiểm tra. Bấm số dư sổ cái để mở Sổ cái của TK.'} />
         )}
         <Card size="small" title="Sổ kho ↔ TK 156 (giá trị hàng còn tồn, gồm hàng lỗi và hàng đang chuyển kho)">
           {table(data?.stock, 'Sổ kho')}

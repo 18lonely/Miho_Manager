@@ -252,8 +252,9 @@ async fn gl_balance(db: &MySqlPool, code: &str) -> ApiResult<(Option<u64>, Decim
 }
 
 /// Công nợ phải thu (AR ↔ 131) hoặc phải trả (AP ↔ 331): dòng tổng và các đối tượng có chênh lệch.
-/// Số dư theo chiều tự nhiên: phải thu Nợ − Có, phải trả Có − Nợ. Công nợ đầu kỳ chưa có bút toán.
-async fn recon_debt(db: &MySqlPool, side: &str) -> ApiResult<Value> {
+/// Số dư theo chiều tự nhiên: phải thu Nợ − Có, phải trả Có − Nợ. Công nợ đầu kỳ tách riêng khi chưa nhập số dư đầu kỳ TK
+/// (`has_opening` = false); đã nhập thì coi như đã có bút toán.
+async fn recon_debt(db: &MySqlPool, side: &str, has_opening: bool) -> ApiResult<Value> {
     let (code, label, sign) = if side == "AR" { ("131", "Phải thu khách hàng", Decimal::ONE) } else { ("331", "Phải trả người bán", -Decimal::ONE) };
     let book: Vec<(u64, Decimal, Decimal)> = sqlx::query_as(
         "SELECT partner_id, SUM(debit - credit), SUM(CASE WHEN doc_type = 'OPENING' THEN debit - credit ELSE 0 END)
@@ -262,7 +263,8 @@ async fn recon_debt(db: &MySqlPool, side: &str) -> ApiResult<Value> {
     .bind(side)
     .fetch_all(db)
     .await?;
-    let book: Vec<(u64, Decimal, Decimal)> = book.into_iter().map(|(p, b, u)| (p, b * sign, u * sign)).collect();
+    let unposted_sign = if has_opening { Decimal::ZERO } else { sign };
+    let book: Vec<(u64, Decimal, Decimal)> = book.into_iter().map(|(p, b, u)| (p, b * sign, u * unposted_sign)).collect();
     let gl: Vec<(u64, Decimal)> = sqlx::query_as(&format!(
         "SELECT CAST(COALESCE(l.partner_id, 0) AS UNSIGNED), SUM(l.debit - l.credit) {POSTED_LINES} AND a.code LIKE ? GROUP BY 1"
     ))
@@ -303,6 +305,11 @@ async fn recon_debt(db: &MySqlPool, side: &str) -> ApiResult<Value> {
 async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require("report.ledger.view")?;
     let db = &state.db;
+    // Đã nhập số dư đầu kỳ TK: số dư đầu quỹ và công nợ đầu kỳ coi như đã vào sổ cái (lệch thì hiện ở chênh lệch).
+    let (has_opening,): (bool,) =
+        sqlx::query_as("SELECT EXISTS(SELECT 1 FROM journal_entries WHERE source_type = 'OPENING' AND status <> 'DRAFT')")
+            .fetch_one(db)
+            .await?;
 
     // Giá trị tồn theo sổ kho: avg_costs giữ phần giá mua (1561) và chi phí mua (1562) của hàng còn tồn ở mọi phương pháp
     // (gồm hàng lỗi, hàng đang chuyển kho).
@@ -339,7 +346,9 @@ async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiRes
         let e = cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO));
         e.2.push(fund);
         e.3 += balance;
-        e.4 += opening;
+        if !has_opening {
+            e.4 += opening;
+        }
     }
     for (id, code, name, balance) in gl_cash {
         cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)).5 += balance;
@@ -357,8 +366,9 @@ async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiRes
     Ok(Json(json!({
         "as_of": vn_date(Utc::now()),
         "stock": stock,
-        "receivable": recon_debt(db, "AR").await?,
-        "payable": recon_debt(db, "AP").await?,
+        "receivable": recon_debt(db, "AR", has_opening).await?,
+        "payable": recon_debt(db, "AP", has_opening).await?,
         "cash": cash,
+        "has_opening": has_opening,
     })))
 }

@@ -830,8 +830,11 @@ enum Source {
     ExpenseCancel(u64, NaiveDate),
 }
 
+/// Bút toán sinh tự động từ chứng từ (dựng lại sổ xoá và sinh lại): không phải bút toán tay, không phải số dư đầu kỳ.
+const AUTO_ENTRY: &str = "is_manual = 0 AND COALESCE(source_type, '') <> 'OPENING'";
+
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
-/// thời gian (bút toán đảo đọc bút toán gốc đã sinh trước). Bút toán thủ công và kỳ đã khoá giữ nguyên.
+/// thời gian (bút toán đảo đọc bút toán gốc đã sinh trước). Bút toán thủ công, số dư đầu kỳ và kỳ đã khoá giữ nguyên.
 /// Trả về (số bút toán đã xoá, số bút toán đã sinh).
 pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResult<(u64, u64)> {
     let periods: Vec<(u64, NaiveDate, NaiveDate)> =
@@ -845,10 +848,10 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     let ids = periods.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(",");
 
     // Gỡ liên kết đảo trước (khoá ngoại tự tham chiếu) rồi xoá; dòng bút toán xoá theo ON DELETE CASCADE.
-    sqlx::query(&format!("UPDATE journal_entries SET reversal_of_id = NULL WHERE is_manual = 0 AND period_id IN ({ids})"))
+    sqlx::query(&format!("UPDATE journal_entries SET reversal_of_id = NULL WHERE {AUTO_ENTRY} AND period_id IN ({ids})"))
         .execute(&mut **tx)
         .await?;
-    let deleted = sqlx::query(&format!("DELETE FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))
+    let deleted = sqlx::query(&format!("DELETE FROM journal_entries WHERE {AUTO_ENTRY} AND period_id IN ({ids})"))
         .execute(&mut **tx)
         .await?
         .rows_affected();
@@ -973,7 +976,7 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::ExpenseCancel(id, date) => cancel_expense(tx, id, date, user).await?,
         }
     }
-    let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))
+    let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE {AUTO_ENTRY} AND period_id IN ({ids})"))
         .fetch_one(&mut **tx)
         .await?;
     Ok((deleted, created as u64))
@@ -1018,6 +1021,37 @@ pub async fn reverse_manual(tx: &mut Tx<'_>, id: u64, code: &str, date: NaiveDat
     reverse_source(tx, SRC_MANUAL, id, SRC_MANUAL, id, code, date, description, user).await?;
     sqlx::query("UPDATE journal_entries SET is_manual = 1 WHERE reversal_of_id = ?").bind(id).execute(&mut **tx).await?;
     Ok(())
+}
+
+// ---------------------------------------------------------------- số dư đầu kỳ tài khoản
+// Số dư đầu kỳ là một bút toán duy nhất (`source_type` OPENING, nguồn = chính nó, `is_manual` = 0, ghi sổ ngay) ngày
+// số dư đầu; chỉ TK loại 1–4. Sổ cái / CĐPS coi nó là số dư đầu kỳ (không phải phát sinh); dựng lại sổ giữ nguyên.
+
+/// Loại chứng từ nguồn của bút toán số dư đầu kỳ.
+pub const SRC_OPENING: &str = "OPENING";
+
+/// TK được nhập số dư đầu kỳ: TK bảng cân đối (loại 1–4). TK doanh thu, chi phí (5–9) đầu kỳ luôn bằng 0.
+pub fn is_balance_sheet_account(code: &str) -> bool {
+    matches!(code.chars().next(), Some('1'..='4'))
+}
+
+/// Dòng số dư đầu gợi ý từ các số dư `(TK, đối tượng, Nợ − Có)`: gộp cùng TK + đối tượng theo thứ tự gặp đầu tiên,
+/// bỏ số dư 0, số dương ghi Nợ, số âm ghi Có. Không tự cân Nợ = Có (phần chênh do người nhập ghi vào TK vốn).
+pub fn opening_lines(balances: &[(u64, Option<u64>, Decimal)]) -> Vec<Line> {
+    let mut sums: Vec<(u64, Option<u64>, Decimal)> = Vec::new();
+    for &(account_id, partner_id, amount) in balances {
+        match sums.iter_mut().find(|s| s.0 == account_id && s.1 == partner_id) {
+            Some(s) => s.2 += amount,
+            None => sums.push((account_id, partner_id, amount)),
+        }
+    }
+    sums.into_iter()
+        .filter(|s| !s.2.is_zero())
+        .map(|(account_id, partner_id, b)| {
+            let (debit, credit) = if b > Decimal::ZERO { (b, Decimal::ZERO) } else { (Decimal::ZERO, -b) };
+            Line { account_id, debit, credit, partner_id }
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- kết chuyển cuối kỳ
@@ -1177,6 +1211,24 @@ mod tests {
 
     fn dec(v: i64) -> Decimal {
         Decimal::from(v)
+    }
+
+    #[test]
+    fn so_du_dau_ky_gop_va_tach_ben() {
+        let l = |account_id, partner_id, debit: i64, credit: i64| Line { account_id, debit: dec(debit), credit: dec(credit), partner_id };
+        // Quỹ 1111 hai quỹ chung TK; 131 hai khách (một khách trả trước → dư Có); 331 phải trả → dư Có; một khoản về 0 bị bỏ.
+        let lines = opening_lines(&[
+            (1, None, dec(500)),
+            (2, Some(10), dec(300)),
+            (1, None, dec(200)),
+            (2, Some(11), dec(-50)),
+            (3, Some(20), dec(-400)),
+            (2, Some(12), dec(100)),
+            (2, Some(12), dec(-100)),
+        ]);
+        assert_eq!(lines, vec![l(1, None, 700, 0), l(2, Some(10), 300, 0), l(2, Some(11), 0, 50), l(3, Some(20), 0, 400)]);
+        assert!(is_balance_sheet_account("1111") && is_balance_sheet_account("4111") && is_balance_sheet_account("331"));
+        assert!(!is_balance_sheet_account("5111") && !is_balance_sheet_account("911") && !is_balance_sheet_account(""));
     }
 
     #[test]

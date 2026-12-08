@@ -183,14 +183,14 @@ async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 // ---------------------------------------------------------------- thêm / sửa nháp
 
 #[derive(Deserialize, Serialize)]
-struct LineReq {
-    account_id: u64,
+pub(crate) struct LineReq {
+    pub(crate) account_id: u64,
     #[serde(default)]
-    debit: Decimal,
+    pub(crate) debit: Decimal,
     #[serde(default)]
-    credit: Decimal,
-    partner_id: Option<u64>,
-    description: Option<String>,
+    pub(crate) credit: Decimal,
+    pub(crate) partner_id: Option<u64>,
+    pub(crate) description: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -209,7 +209,7 @@ fn lines_error(msg: impl Into<String>) -> AppError {
 }
 
 /// Kiểm tra dòng theo hệ thống TK hiện tại: TK chi tiết đang dùng; đối tượng chỉ giữ trên TK theo dõi đối tượng.
-async fn check_lines(tx: &mut Tx<'_>, lines: &mut [LineReq]) -> ApiResult<()> {
+pub(crate) async fn check_lines(tx: &mut Tx<'_>, lines: &mut [LineReq]) -> ApiResult<()> {
     if lines.len() > MAX_LINES {
         return Err(lines_error(format!("Bút toán tối đa {MAX_LINES} dòng")).into());
     }

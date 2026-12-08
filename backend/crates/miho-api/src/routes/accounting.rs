@@ -37,6 +37,7 @@ pub fn router() -> Router<AppState> {
         .route("/journal", get(journal))
         .route("/journal/rebuild", post(rebuild))
         .nest("/manual-entries", crate::routes::manual_journal::router())
+        .nest("/opening", crate::routes::opening_balances::router())
         .route("/trial-balance", get(trial_balance))
         .route("/ledger", get(ledger))
         .nest("/periods", crate::routes::periods::router())
@@ -481,6 +482,7 @@ const LINK_SQL: &str = "CASE e.source_type
                   WHEN 'EXPENSE' THEN '/expenses/list'
                   WHEN 'FISCAL_PERIOD' THEN '/accounting/periods'
                   WHEN 'MANUAL' THEN '/accounting/manual-entries'
+                  WHEN 'OPENING' THEN '/accounting/opening'
                   WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
                                              FROM return_orders ro WHERE ro.id = e.source_id) END AS link";
 
@@ -571,7 +573,8 @@ async fn rebuild(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
 }
 
 // ---------------------------------------------------------------- sổ cái, bảng cân đối phát sinh
-// Số dư đầu kỳ tính từ bút toán trước ngày bắt đầu (chưa có số dư đầu kỳ TK). Bỏ qua bút toán nháp.
+// Số dư đầu kỳ = bút toán trước ngày bắt đầu + bút toán số dư đầu kỳ TK (OPENING) có ngày tới hết khoảng xem
+// (hệ thống bắt đầu trắng nên không có phát sinh trước ngày số dư đầu). Bỏ qua bút toán nháp.
 
 #[derive(Deserialize)]
 struct RangeQuery {
@@ -611,9 +614,9 @@ async fn trial_balance(State(state): State<AppState>, user: AuthUser, Query(q): 
             .await?;
     let sums: Vec<(u64, Decimal, Decimal, Decimal)> = sqlx::query_as(
         "SELECT l.gl_account_id,
-                COALESCE(SUM(CASE WHEN e.entry_date < ? THEN l.debit - l.credit ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? THEN l.debit ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? THEN l.credit ELSE 0 END), 0)
+                COALESCE(SUM(CASE WHEN e.entry_date < ? OR e.source_type = 'OPENING' THEN l.debit - l.credit ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.debit ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.credit ELSE 0 END), 0)
            FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
           WHERE e.status <> 'DRAFT' AND e.entry_date <= ?
           GROUP BY l.gl_account_id",
@@ -695,10 +698,11 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
     let (opening,): (Decimal,) = sqlx::query_as(
         "SELECT COALESCE(SUM(l.debit - l.credit), 0)
            FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
-          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date < ?",
+          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND (e.entry_date < ? OR (e.source_type = 'OPENING' AND e.entry_date <= ?))",
     )
     .bind(&prefix)
     .bind(q.from)
+    .bind(q.to)
     .fetch_one(&state.db)
     .await?;
     let mut lines: Vec<LedgerLine> = sqlx::query_as(&format!(
@@ -713,7 +717,7 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
            JOIN gl_accounts a ON a.id = l.gl_account_id
            LEFT JOIN partners p ON p.id = l.partner_id
            LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id
-          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ? AND ?
+          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ? AND ? AND COALESCE(e.source_type, '') <> 'OPENING'
           ORDER BY e.entry_date, e.id, l.id"
     ))
     .bind(&prefix)
