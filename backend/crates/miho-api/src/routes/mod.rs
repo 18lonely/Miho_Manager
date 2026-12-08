@@ -23,6 +23,7 @@ pub mod lookups;
 pub mod notifications;
 pub mod options;
 pub mod partners;
+pub mod periods;
 pub mod price_lists;
 pub mod products;
 pub mod purchase_orders;

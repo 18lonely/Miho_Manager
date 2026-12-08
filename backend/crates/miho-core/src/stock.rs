@@ -66,6 +66,18 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
     let find = "SELECT id, status, cost_method FROM fiscal_periods WHERE ? BETWEEN start_date AND end_date LIMIT 1";
     let mut row: Option<(u64, String, String)> = sqlx::query_as(find).bind(date).fetch_optional(&mut **tx).await?;
     if row.is_none() {
+        // Không mở kỳ mới nằm trước một kỳ đã đóng (các kỳ phải đóng theo thứ tự).
+        let (later_closed,): (bool,) =
+            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM fiscal_periods WHERE status <> 'OPEN' AND start_date > ?)")
+                .bind(date)
+                .fetch_one(&mut **tx)
+                .await?;
+        if later_closed {
+            return Err(AppError::business(
+                "PERIOD_CLOSED",
+                format!("Ngày {} nằm trước kỳ kế toán đã khoá", date.format("%d/%m/%Y")),
+            ));
+        }
         let method = cost_method_at(&mut **tx, date).await?;
         let start = date.with_day(1).expect("ngày 1 hợp lệ");
         let next = if start.month() == 12 {

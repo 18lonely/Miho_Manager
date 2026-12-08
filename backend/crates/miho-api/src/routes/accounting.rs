@@ -37,6 +37,7 @@ pub fn router() -> Router<AppState> {
         .route("/journal/rebuild", post(rebuild))
         .route("/trial-balance", get(trial_balance))
         .route("/ledger", get(ledger))
+        .nest("/periods", crate::routes::periods::router())
 }
 
 fn invalid(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String>) {
@@ -476,6 +477,7 @@ const LINK_SQL: &str = "CASE e.source_type
                   WHEN 'LANDED_COST' THEN '/purchase/landed-costs'
                   WHEN 'COD_SETTLEMENT' THEN '/sales/cod'
                   WHEN 'EXPENSE' THEN '/expenses/list'
+                  WHEN 'FISCAL_PERIOD' THEN '/accounting/periods'
                   WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
                                              FROM return_orders ro WHERE ro.id = e.source_id) END AS link";
 

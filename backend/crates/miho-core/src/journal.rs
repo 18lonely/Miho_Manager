@@ -979,6 +979,116 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     Ok((deleted, created as u64))
 }
 
+// ---------------------------------------------------------------- kết chuyển cuối kỳ
+// Bút toán kết chuyển không đi qua ánh xạ (không nằm trong EVENTS) và chỉ tồn tại ở kỳ đã đóng
+// (mở lại kỳ thì xoá), nên dựng lại sổ các kỳ đang mở không đụng tới.
+
+/// Dòng bút toán kết chuyển từ số dư (Nợ − Có) của các TK doanh thu, chi phí (loại 5–8):
+/// bút toán 1 đưa từng TK về 0, đối ứng TK 911 (Nợ 911 tổng chi phí, Có 911 tổng doanh thu);
+/// bút toán 2 kết chuyển chênh lệch trên 911 sang TK lợi nhuận (lãi: Nợ 911 / Có 421; lỗ: Nợ 421 / Có 911).
+/// Trả về (dòng bút toán 1, dòng bút toán 2, lãi (+) / lỗ (−)).
+pub fn closing_lines(balances: &[(u64, Decimal)], acc_911: u64, acc_profit: u64) -> (Vec<Line>, Vec<Line>, Decimal) {
+    let zero = Decimal::ZERO;
+    let (mut debits, mut credits) = (Vec::new(), Vec::new());
+    let (mut to_911_debit, mut to_911_credit) = (zero, zero);
+    for &(account_id, b) in balances.iter().filter(|(_, b)| !b.is_zero()) {
+        if b > zero {
+            credits.push(Line { account_id, debit: zero, credit: b, partner_id: None });
+            to_911_debit += b;
+        } else {
+            debits.push(Line { account_id, debit: -b, credit: zero, partner_id: None });
+            to_911_credit -= b;
+        }
+    }
+    if !to_911_debit.is_zero() {
+        debits.push(Line { account_id: acc_911, debit: to_911_debit, credit: zero, partner_id: None });
+    }
+    if !to_911_credit.is_zero() {
+        credits.insert(0, Line { account_id: acc_911, debit: zero, credit: to_911_credit, partner_id: None });
+    }
+    debits.extend(credits);
+    let profit = to_911_credit - to_911_debit;
+    let result = if profit > zero {
+        vec![
+            Line { account_id: acc_911, debit: profit, credit: zero, partner_id: None },
+            Line { account_id: acc_profit, debit: zero, credit: profit, partner_id: None },
+        ]
+    } else if profit < zero {
+        vec![
+            Line { account_id: acc_profit, debit: -profit, credit: zero, partner_id: None },
+            Line { account_id: acc_911, debit: zero, credit: -profit, partner_id: None },
+        ]
+    } else {
+        Vec::new()
+    };
+    (debits, result, profit)
+}
+
+/// Số dư (Nợ − Có) đến hết ngày `end` của các TK doanh thu, chi phí (loại 5–8), bỏ bút toán nháp.
+/// Các kỳ trước đã đóng (đã kết chuyển về 0) nên đây chính là số phát sinh của kỳ đang đóng.
+pub async fn pnl_balances<'e, E: sqlx::MySqlExecutor<'e>>(exec: E, end: NaiveDate) -> AppResult<Vec<(u64, Decimal)>> {
+    let rows: Vec<(u64, Decimal)> = sqlx::query_as(
+        "SELECT l.gl_account_id, SUM(l.debit - l.credit)
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
+          WHERE e.status <> 'DRAFT' AND e.entry_date <= ? AND LEFT(a.code, 1) IN ('5', '6', '7', '8')
+          GROUP BY l.gl_account_id HAVING SUM(l.debit - l.credit) <> 0 ORDER BY MIN(a.code)",
+    )
+    .bind(end)
+    .fetch_all(exec)
+    .await?;
+    Ok(rows)
+}
+
+/// TK 911 và TK nhận lãi / lỗ (4212 nếu có, không thì 421), phải là TK chi tiết đang dùng. Thiếu thì `None`.
+pub async fn closing_accounts<'e, E: sqlx::MySqlExecutor<'e>>(exec: E) -> AppResult<(Option<u64>, Option<(u64, String)>)> {
+    let rows: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT id, code FROM gl_accounts WHERE code IN ('911', '4212', '421') AND is_postable = 1 AND is_active = 1",
+    )
+    .fetch_all(exec)
+    .await?;
+    let find = |c: &str| rows.iter().find(|r| r.1 == c).cloned();
+    Ok((find("911").map(|r| r.0), find("4212").or_else(|| find("421"))))
+}
+
+/// Loại chứng từ nguồn của bút toán kết chuyển (nguồn = kỳ kế toán).
+pub const SRC_PERIOD: &str = "FISCAL_PERIOD";
+
+/// Ghi bút toán kết chuyển 911 của kỳ (ngày cuối kỳ), gọi khi đóng kỳ, TRƯỚC khi đổi trạng thái kỳ.
+/// Trả về lãi (+) / lỗ (−) của kỳ.
+pub async fn post_period_close(tx: &mut Tx<'_>, period_id: u64, code: &str, end: NaiveDate, user: Option<u64>) -> AppResult<Decimal> {
+    let (acc_911, profit_acc) = closing_accounts(&mut **tx).await?;
+    let (Some(acc_911), Some((acc_profit, _))) = (acc_911, profit_acc) else {
+        return Err(AppError::business("CLOSE_ACCOUNT_MISSING", "Thiếu TK 911 hoặc TK 421 / 4212 hạch toán được"));
+    };
+    let balances = pnl_balances(&mut **tx, end).await?;
+    let (lines, result, profit) = closing_lines(&balances, acc_911, acc_profit);
+    let head = |description: String| Head {
+        date: end,
+        source_type: SRC_PERIOD,
+        source_id: period_id,
+        source_code: code,
+        event_code: "PERIOD_CLOSE",
+        description,
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    insert_entry(tx, head(format!("Kết chuyển doanh thu, chi phí kỳ {code} sang TK 911")), &lines).await?;
+    let label = if profit >= Decimal::ZERO { "lãi" } else { "lỗ" };
+    insert_entry(tx, head(format!("Kết chuyển {label} kỳ {code}")), &result).await?;
+    Ok(profit)
+}
+
+/// Xoá bút toán kết chuyển của kỳ (khi mở lại kỳ). Trả về số bút toán đã xoá.
+pub async fn remove_period_close(tx: &mut Tx<'_>, period_id: u64) -> AppResult<u64> {
+    Ok(sqlx::query("DELETE FROM journal_entries WHERE source_type = ? AND source_id = ?")
+        .bind(SRC_PERIOD)
+        .bind(period_id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected())
+}
+
 /// Số liệu một TK trên Bảng cân đối phát sinh: số dư đầu kỳ (Nợ − Có), phát sinh Nợ, phát sinh Có.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TbAmounts {
@@ -1151,5 +1261,30 @@ mod tests {
         assert_eq!(sum(1), dec(50));
         assert_eq!(sum(2), dec(65));
         assert_eq!(out, vec![("A", 1, dec(50)), ("A", 2, dec(50)), ("B", 2, dec(10)), ("C", 2, dec(5))]);
+    }
+
+    fn l(account_id: u64, debit: i64, credit: i64) -> Line {
+        Line { account_id, debit: dec(debit), credit: dec(credit), partner_id: None }
+    }
+
+    #[test]
+    fn closing_lines_ket_chuyen_lai() {
+        // 5111 dư Có 230, 5212 dư Nợ 50, 632 dư Nợ 120, 6417 dư Nợ 25, 711 dư Có 3; TK 0 bỏ qua.
+        let bal = [(5111, dec(-230)), (5212, dec(50)), (632, dec(120)), (6417, dec(25)), (711, dec(-3)), (811, dec(0))];
+        let (lines, result, profit) = closing_lines(&bal, 911, 421);
+        assert_eq!(lines, vec![l(5111, 230, 0), l(711, 3, 0), l(911, 195, 0), l(911, 0, 233), l(5212, 0, 50), l(632, 0, 120), l(6417, 0, 25)]);
+        let sum = |f: fn(&Line) -> Decimal| lines.iter().map(f).sum::<Decimal>();
+        assert_eq!(sum(|x| x.debit), sum(|x| x.credit));
+        assert_eq!(profit, dec(38));
+        assert_eq!(result, vec![l(911, 38, 0), l(421, 0, 38)]);
+    }
+
+    #[test]
+    fn closing_lines_ket_chuyen_lo_va_ky_trong() {
+        let (lines, result, profit) = closing_lines(&[(5111, dec(-10)), (6428, dec(40))], 911, 4212);
+        assert_eq!(lines, vec![l(5111, 10, 0), l(911, 40, 0), l(911, 0, 10), l(6428, 0, 40)]);
+        assert_eq!(profit, dec(-30));
+        assert_eq!(result, vec![l(4212, 30, 0), l(911, 0, 30)]);
+        assert_eq!(closing_lines(&[], 911, 421), (vec![], vec![], Decimal::ZERO));
     }
 }

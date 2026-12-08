@@ -10,6 +10,7 @@ import AccountsPage from '@/pages/accounting/AccountsPage';
 import JournalPage from '@/pages/accounting/JournalPage';
 import LedgerPage from '@/pages/accounting/LedgerPage';
 import MappingsPage from '@/pages/accounting/MappingsPage';
+import PeriodsPage from '@/pages/accounting/PeriodsPage';
 import CatalogPage from '@/pages/admin/CatalogPage';
 import CashAccountsPage from '@/pages/cash/CashAccountsPage';
 import CashBookPage from '@/pages/cash/CashBookPage';
@@ -97,6 +98,7 @@ export default function App() {
         <Route path="/accounting/journal" element={<JournalPage />} />
         <Route path="/accounting/accounts" element={<AccountsPage />} />
         <Route path="/accounting/mappings" element={<MappingsPage />} />
+        <Route path="/accounting/periods" element={<PeriodsPage />} />
         <Route path="/reports/profit" element={<ProfitPage />} />
         <Route path="/reports/ledger" element={<LedgerPage />} />
         <Route path="/monitor/activity" element={<ActivityPage />} />
