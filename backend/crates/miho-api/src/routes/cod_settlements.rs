@@ -538,7 +538,8 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 /// Tính lại chi phí đơn hàng của đơn và ghi lịch sử đơn.
 async fn order_costs_changed(tx: &mut Tx<'_>, user: &AuthUser, order: u64, kind: &str, changes: Value) -> ApiResult<()> {
     sqlx::query(
-        "UPDATE sales_orders SET direct_cost_amount = (SELECT COALESCE(SUM(amount), 0) FROM sales_order_costs WHERE order_id = ?)
+        "UPDATE sales_orders SET direct_cost_amount = (SELECT COALESCE(SUM(amount), 0) FROM sales_order_costs
+                                                         WHERE order_id = ? AND status = 'POSTED')
           WHERE id = ?",
     )
     .bind(order)

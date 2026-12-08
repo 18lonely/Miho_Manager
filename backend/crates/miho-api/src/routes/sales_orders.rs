@@ -29,7 +29,7 @@ use sqlx::{Executor, MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
+use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -348,6 +348,11 @@ struct CostOut {
     note: Option<String>,
     /// Phiếu đối soát COD / sàn sinh ra chi phí này (không sửa / xoá trên đơn).
     cod_settlement_code: Option<String>,
+    /// Phiếu chi tự lập (chi phí không có đối tượng nhận).
+    cash_voucher_id: Option<u64>,
+    voucher_code: Option<String>,
+    /// Số đã trả / cấn trừ công nợ phải trả của chi phí có đối tượng nhận.
+    paid_amount: Option<Decimal>,
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
 }
@@ -460,12 +465,16 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     let costs: Vec<CostOut> = if user.can("sales.order_cost.view") {
         sqlx::query_as(
             "SELECT c.id, c.cost_type_id, t.name AS cost_type_name, c.partner_id, p.name AS partner_name, c.amount, c.vat_amount,
-                    c.note, cs.code AS cod_settlement_code, u.full_name AS created_by_name, c.created_at
+                    c.note, cs.code AS cod_settlement_code, c.cash_voucher_id, cv.code AS voucher_code,
+                    (SELECT SUM(d.credit - d.open_amount) FROM debt_entries d
+                      WHERE d.doc_type = 'ORDER_COST' AND d.doc_id = c.id AND d.credit > 0) AS paid_amount,
+                    u.full_name AS created_by_name, c.created_at
                FROM sales_order_costs c JOIN lookup_values t ON t.id = c.cost_type_id
                LEFT JOIN partners p ON p.id = c.partner_id LEFT JOIN users u ON u.id = c.created_by
                LEFT JOIN cod_settlement_lines csl ON csl.id = c.cod_settlement_line_id
                LEFT JOIN cod_settlements cs ON cs.id = csl.settlement_id
-              WHERE c.order_id = ? ORDER BY c.id",
+               LEFT JOIN cash_vouchers cv ON cv.id = c.cash_voucher_id
+              WHERE c.order_id = ? AND c.status = 'POSTED' ORDER BY c.id",
         )
         .bind(id)
         .fetch_all(&state.db)
@@ -1761,14 +1770,28 @@ async fn return_to_stock(State(state): State<AppState>, user: AuthUser, Path(id)
         )
         .fetch_one(&mut *tx)
         .await?;
-        sqlx::query("INSERT INTO sales_order_costs (order_id, cost_type_id, amount, note, created_by) VALUES (?, ?, ?, ?, ?)")
-            .bind(id)
-            .bind(cost_type)
-            .bind(fee)
-            .bind(non_empty(req.note.as_deref()))
-            .bind(user.id)
-            .execute(&mut *tx)
-            .await?;
+        // Phí ship chiều về phải trả ĐVVC của đơn (Có 331 đối tác của ĐVVC).
+        let (carrier_partner,): (Option<u64>,) = sqlx::query_as(
+            "SELECT sc.partner_id FROM sales_orders so LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id WHERE so.id = ?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let partner = carrier_partner.ok_or_else(|| {
+            AppError::business(
+                "CARRIER_NO_PARTNER",
+                "ĐVVC của đơn chưa gắn đối tác công nợ (danh mục ĐVVC) nên chưa ghi được phí ship chiều về; khai báo rồi thử lại",
+            )
+        })?;
+        let cost = CostReq {
+            cost_type_id: cost_type,
+            partner_id: Some(partner),
+            amount: fee,
+            vat_amount: Decimal::ZERO,
+            note: non_empty(req.note.as_deref()).map(str::to_string),
+            cash_account_id: None,
+        };
+        record_cost(&mut tx, &user, id, &o, &cost).await?;
     }
     set_status(&mut tx, &user, id, &o, "DELIVERY_FAILED",
         &format!(", cogs_amount = 0, direct_cost_amount = direct_cost_amount + {fee}"), "RETURN_TO_STOCK",
@@ -1874,11 +1897,13 @@ const ALL_STATUSES: &[&str] = &[
 #[derive(Deserialize, Serialize)]
 struct CostReq {
     cost_type_id: u64,
+    /// Có đối tượng nhận → ghi công nợ phải trả; không có → tự lập phiếu chi từ `cash_account_id` (bỏ trống = quỹ mặc định).
     partner_id: Option<u64>,
     amount: Decimal,
     #[serde(default)]
     vat_amount: Decimal,
     note: Option<String>,
+    cash_account_id: Option<u64>,
 }
 
 async fn check_cost(tx: &mut Tx<'_>, req: &mut CostReq, current_type: Option<u64>) -> ApiResult<()> {
@@ -1912,6 +1937,25 @@ async fn check_cost(tx: &mut Tx<'_>, req: &mut CostReq, current_type: Option<u64
         if !ok {
             err(&mut e, "partner_id", "Không tìm thấy đối tượng nhận");
         }
+        req.cash_account_id = None;
+    } else {
+        if req.cash_account_id.is_none() {
+            let row: Option<(u64,)> = sqlx::query_as("SELECT id FROM cash_accounts WHERE is_active = 1 AND is_default = 1 ORDER BY id LIMIT 1")
+                .fetch_optional(&mut **tx)
+                .await?;
+            req.cash_account_id = row.map(|(a,)| a);
+        }
+        let ok = match req.cash_account_id {
+            Some(a) => sqlx::query_as::<_, (bool,)>("SELECT EXISTS(SELECT 1 FROM cash_accounts WHERE id = ? AND is_active = 1)")
+                .bind(a)
+                .fetch_one(&mut **tx)
+                .await?
+                .0,
+            None => false,
+        };
+        if !ok {
+            err(&mut e, "cash_account_id", "Chi phí không có đối tượng nhận được chi ngay: chọn quỹ chi tiền");
+        }
     }
     if !e.is_empty() {
         return Err(AppError::Validation(e).into());
@@ -1932,7 +1976,8 @@ async fn cost_changed(
     after: Option<Value>,
 ) -> ApiResult<()> {
     sqlx::query(
-        "UPDATE sales_orders SET direct_cost_amount = (SELECT COALESCE(SUM(amount), 0) FROM sales_order_costs WHERE order_id = ?)
+        "UPDATE sales_orders SET direct_cost_amount = (SELECT COALESCE(SUM(amount), 0) FROM sales_order_costs
+                                                         WHERE order_id = ? AND status = 'POSTED')
           WHERE id = ?",
     )
     .bind(id)
@@ -1950,7 +1995,7 @@ type CostRow = (u64, Option<u64>, Decimal, Decimal, Option<String>, Option<u64>)
 async fn load_cost(tx: &mut Tx<'_>, id: u64, cost_id: u64) -> ApiResult<(u64, Value)> {
     let row: Option<CostRow> = sqlx::query_as(
         "SELECT cost_type_id, partner_id, amount, vat_amount, note, cod_settlement_line_id FROM sales_order_costs
-          WHERE id = ? AND order_id = ? FOR UPDATE",
+          WHERE id = ? AND order_id = ? AND status = 'POSTED' FOR UPDATE",
     )
     .bind(cost_id)
     .bind(id)
@@ -1968,19 +2013,7 @@ async fn add_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let mut tx = state.db.begin().await?;
     let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
     check_cost(&mut tx, &mut req, None).await?;
-    let cost_id = sqlx::query(
-        "INSERT INTO sales_order_costs (order_id, cost_type_id, partner_id, amount, vat_amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(id)
-    .bind(req.cost_type_id)
-    .bind(req.partner_id)
-    .bind(req.amount)
-    .bind(req.vat_amount)
-    .bind(&req.note)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await?
-    .last_insert_id();
+    let cost_id = record_cost(&mut tx, &user, id, &o, &req).await?;
     cost_changed(&mut tx, &user, id, &o, "COST_ADD", cost_id, None, Some(json!(req))).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
@@ -1997,16 +2030,10 @@ async fn update_cost(
     let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
     let (current_type, before) = load_cost(&mut tx, id, cost_id).await?;
     check_cost(&mut tx, &mut req, Some(current_type)).await?;
-    sqlx::query("UPDATE sales_order_costs SET cost_type_id = ?, partner_id = ?, amount = ?, vat_amount = ?, note = ? WHERE id = ?")
-        .bind(req.cost_type_id)
-        .bind(req.partner_id)
-        .bind(req.amount)
-        .bind(req.vat_amount)
-        .bind(&req.note)
-        .bind(cost_id)
-        .execute(&mut *tx)
-        .await?;
-    cost_changed(&mut tx, &user, id, &o, "COST_UPDATE", cost_id, Some(before), Some(json!(req))).await?;
+    // Chi phí đã hạch toán: sửa = huỷ dòng cũ (bút toán đảo) + ghi dòng mới.
+    cancel_cost(&mut tx, &user, &o, cost_id).await?;
+    let new_id = record_cost(&mut tx, &user, id, &o, &req).await?;
+    cost_changed(&mut tx, &user, id, &o, "COST_UPDATE", new_id, Some(before), Some(json!(req))).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -2016,8 +2043,118 @@ async fn remove_cost(State(state): State<AppState>, user: AuthUser, Path((id, co
     let mut tx = state.db.begin().await?;
     let o = lock(&mut tx, &user, id, ALL_STATUSES).await?;
     let (_, before) = load_cost(&mut tx, id, cost_id).await?;
-    sqlx::query("DELETE FROM sales_order_costs WHERE id = ?").bind(cost_id).execute(&mut *tx).await?;
+    cancel_cost(&mut tx, &user, &o, cost_id).await?;
     cost_changed(&mut tx, &user, id, &o, "COST_DELETE", cost_id, Some(before), None).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+/// Ghi một chi phí đơn đã hạch toán: có đối tượng nhận → công nợ phải trả (hạn theo số ngày được nợ NCC);
+/// không có → tự lập phiếu chi đã ghi sổ (số tiền gồm VAT, loại chi "Chi phí đơn hàng"); rồi sinh bút toán.
+async fn record_cost(tx: &mut Tx<'_>, user: &AuthUser, id: u64, o: &Locked, req: &CostReq) -> ApiResult<u64> {
+    let voucher = match (req.partner_id, req.cash_account_id) {
+        (None, Some(account)) => {
+            let (category,): (u64,) = sqlx::query_as(
+                "SELECT v.id FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
+                  WHERE t.code = 'CASH_OUT_TYPE' AND v.code = 'ORDER_COST'",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            Some(
+                create_in_tx(tx, user, VoucherReq {
+                    voucher_type: "PAYMENT".into(),
+                    cash_account_id: account,
+                    category_id: Some(category),
+                    reason: format!("Chi phí đơn hàng {}", o.code),
+                    amount: req.amount + req.vat_amount,
+                    post: true,
+                    ..Default::default()
+                })
+                .await?,
+            )
+        }
+        _ => None,
+    };
+    let cost_id = sqlx::query(
+        "INSERT INTO sales_order_costs (order_id, cost_type_id, partner_id, amount, vat_amount, note, cash_voucher_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(req.cost_type_id)
+    .bind(req.partner_id)
+    .bind(req.amount)
+    .bind(req.vat_amount)
+    .bind(&req.note)
+    .bind(voucher)
+    .bind(user.id)
+    .execute(&mut **tx)
+    .await?
+    .last_insert_id();
+    if let Some(partner) = req.partner_id {
+        let (days,): (i32,) =
+            sqlx::query_as("SELECT supplier_payment_term_days FROM partners WHERE id = ?").bind(partner).fetch_one(&mut **tx).await?;
+        let today = vn_date(Utc::now());
+        let (period_id, _) = open_period(tx, today).await?;
+        add_entry(tx, NewEntry {
+            partner_id: partner,
+            side: "AP",
+            doc_type: "ORDER_COST",
+            doc_id: cost_id,
+            doc_code: &o.code,
+            doc_date: today,
+            due_date: Some(today + Duration::days(days.max(0).into())),
+            debit: Decimal::ZERO,
+            credit: req.amount + req.vat_amount,
+            description: format!("Chi phí đơn hàng {}", o.code),
+            period_id: Some(period_id),
+        })
+        .await?;
+    }
+    journal::post_order_cost(tx, cost_id, Some(user.id)).await?;
+    Ok(cost_id)
+}
+
+/// Huỷ một chi phí đơn đã hạch toán: chặn khi công nợ đã trả / cấn trừ; đảo công nợ hoặc huỷ phiếu chi tự lập;
+/// giữ dòng ở trạng thái CANCELLED và sinh bút toán đảo.
+async fn cancel_cost(tx: &mut Tx<'_>, user: &AuthUser, o: &Locked, cost_id: u64) -> ApiResult<()> {
+    let (voucher,): (Option<u64>,) =
+        sqlx::query_as("SELECT cash_voucher_id FROM sales_order_costs WHERE id = ? FOR UPDATE").bind(cost_id).fetch_one(&mut **tx).await?;
+    let debts: Vec<(u64, u64, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT id, partner_id, credit, open_amount FROM debt_entries
+          WHERE side = 'AP' AND doc_type = 'ORDER_COST' AND doc_id = ? AND credit > 0 FOR UPDATE",
+    )
+    .bind(cost_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    if debts.iter().any(|(_, _, credit, open)| open < credit) {
+        return Err(AppError::business("DEBT_SETTLED", "Chi phí đã được trả / cấn trừ công nợ, không sửa / xoá được").into());
+    }
+    let today = vn_date(Utc::now());
+    let (period_id, _) = open_period(tx, today).await?;
+    for (entry, partner, credit, _) in debts {
+        let rev = add_entry(tx, NewEntry {
+            partner_id: partner,
+            side: "AP",
+            doc_type: "ORDER_COST",
+            doc_id: cost_id,
+            doc_code: &o.code,
+            doc_date: today,
+            due_date: None,
+            debit: credit,
+            credit: Decimal::ZERO,
+            description: format!("Huỷ chi phí đơn hàng {}", o.code),
+            period_id: Some(period_id),
+        })
+        .await?;
+        settle(tx, rev, entry, credit, today).await?;
+    }
+    if let Some(v) = voucher {
+        cancel_in_tx(tx, user, v, &format!("Huỷ chi phí đơn hàng {}", o.code)).await?;
+    }
+    sqlx::query("UPDATE sales_order_costs SET status = 'CANCELLED', cancelled_at = NOW(3) WHERE id = ?")
+        .bind(cost_id)
+        .execute(&mut **tx)
+        .await?;
+    journal::cancel_order_cost(tx, cost_id, today, Some(user.id)).await?;
+    Ok(())
 }

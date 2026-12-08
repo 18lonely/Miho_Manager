@@ -55,6 +55,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("LANDED_COST", "Chi phí mua hàng"),
     ("LANDED_COST_VAT", "Chi phí mua hàng — thuế GTGT đầu vào"),
     ("LANDED_COST_SOLD", "Chi phí mua của hàng đã xuất"),
+    ("ORDER_DIRECT_COST", "Chi phí đơn hàng"),
+    ("ORDER_DIRECT_COST_VAT", "Chi phí đơn hàng — thuế GTGT đầu vào"),
     ("COD_SETTLEMENT_FEES", "Đối soát COD / sàn — phí ĐVVC / sàn trừ"),
 ];
 
@@ -67,6 +69,7 @@ pub const SRC_SALES_ORDER: &str = "SALES_ORDER";
 pub const SRC_CASH: &str = "CASH_VOUCHER";
 pub const SRC_RETURN: &str = "RETURN_ORDER";
 pub const SRC_LANDED: &str = "LANDED_COST";
+pub const SRC_ORDER_COST: &str = "ORDER_COST";
 pub const SRC_COD: &str = "COD_SETTLEMENT";
 
 /// Một quy tắc ánh xạ (đang dùng).
@@ -652,6 +655,70 @@ pub async fn cancel_cod_settlement(tx: &mut Tx<'_>, id: u64, date: NaiveDate, us
     reverse_source(tx, SRC_COD, id, SRC_COD, id, &code, date, desc, user).await
 }
 
+/// Bút toán chi phí đơn hàng nhập tay (không gồm chi phí do phiếu đối soát COD / sàn ghi):
+/// - có đối tượng nhận: Nợ 6417 (số tiền), 1331 (VAT) / Có 331 của đối tượng;
+/// - trả bằng phiếu chi tự lập (Nợ 6417 cả VAT / Có quỹ do phiếu chi ghi): tách VAT Nợ 1331 / Có TK Nợ của phiếu chi.
+pub async fn post_order_cost(tx: &mut Tx<'_>, cost_id: u64, user: Option<u64>) -> AppResult<()> {
+    type Row = (String, u64, u64, Option<u64>, Decimal, Decimal, Option<u64>, DateTime<Utc>, String);
+    let (code, channel_id, warehouse_id, partner, amount, vat, voucher, created_at, type_name): Row = sqlx::query_as(
+        "SELECT so.code, so.channel_id, so.warehouse_id, c.partner_id, c.amount, c.vat_amount, c.cash_voucher_id, c.created_at, t.name
+           FROM sales_order_costs c JOIN sales_orders so ON so.id = c.order_id JOIN lookup_values t ON t.id = c.cost_type_id
+          WHERE c.id = ?",
+    )
+    .bind(cost_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let ctx = BTreeMap::from([
+        ("warehouse_id".to_string(), warehouse_id.to_string()),
+        ("channel_id".to_string(), channel_id.to_string()),
+    ]);
+    let head = Head {
+        date: vn_date(created_at),
+        source_type: SRC_ORDER_COST,
+        source_id: cost_id,
+        source_code: &code,
+        event_code: "ORDER_DIRECT_COST",
+        description: format!("Chi phí đơn hàng {code}: {type_name}"),
+        channel_id: Some(channel_id),
+        reversal_of: None,
+        user,
+    };
+    match voucher {
+        None => {
+            let postings = [
+                Posting { credit_partner: partner, ..Posting::new("ORDER_DIRECT_COST", amount) },
+                Posting { credit_partner: partner, ..Posting::new("ORDER_DIRECT_COST_VAT", vat) },
+            ];
+            post_mapped(tx, head, &postings, &ctx).await.map(|_| ())
+        }
+        Some(_) if vat.is_zero() => Ok(()),
+        Some(v) => {
+            let mappings = load_mappings(tx).await?;
+            let m = resolve(&mappings, "ORDER_DIRECT_COST_VAT", &ctx).ok_or_else(|| {
+                AppError::business("MAPPING_MISSING", "Chưa có ánh xạ tài khoản đang dùng cho nghiệp vụ \"Chi phí đơn hàng — thuế GTGT đầu vào\"")
+            })?;
+            let (expense,): (Option<u64>,) =
+                sqlx::query_as("SELECT debit_account_id FROM cash_vouchers WHERE id = ?").bind(v).fetch_one(&mut **tx).await?;
+            let expense = expense.ok_or_else(|| AppError::Internal(anyhow::anyhow!("phiếu chi {v} chưa có TK Nợ")))?;
+            let mut lines = Vec::new();
+            push_line(&mut lines, m.debit_account_id, vat, Decimal::ZERO, None);
+            push_line(&mut lines, expense, Decimal::ZERO, vat, None);
+            insert_entry(tx, head, &lines).await.map(|_| ())
+        }
+    }
+}
+
+/// Huỷ chi phí đơn hàng: bút toán đảo ghi ngày huỷ.
+pub async fn cancel_order_cost(tx: &mut Tx<'_>, cost_id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code,): (String,) = sqlx::query_as(
+        "SELECT so.code FROM sales_order_costs c JOIN sales_orders so ON so.id = c.order_id WHERE c.id = ?",
+    )
+    .bind(cost_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    reverse_source(tx, SRC_ORDER_COST, cost_id, SRC_ORDER_COST, cost_id, &code, date, format!("Huỷ chi phí đơn hàng {code}"), user).await
+}
+
 // ---------------------------------------------------------------- dựng lại sổ
 
 enum Source {
@@ -664,6 +731,8 @@ enum Source {
     LandedCancel(u64, NaiveDate),
     CodPost(u64),
     CodCancel(u64, NaiveDate),
+    OrderCostPost(u64),
+    OrderCostCancel(u64, NaiveDate),
 }
 
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
@@ -762,6 +831,20 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .filter(|(_, at)| in_open(vn_date(*at)))
             .map(|(id, at)| (at, 8, id, Source::CodCancel(id, vn_date(at)))),
     );
+    // Chi phí đơn nhập tay (chi phí do phiếu đối soát ghi đã nằm trong bút toán đối soát).
+    let costs: Vec<(u64, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT id, created_at, cancelled_at FROM sales_order_costs WHERE cod_settlement_line_id IS NULL",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, at, cancelled) in costs {
+        if in_open(vn_date(at)) {
+            sources.push((at, 9, id, Source::OrderCostPost(id)));
+        }
+        if let Some(c) = cancelled.filter(|c| in_open(vn_date(*c))) {
+            sources.push((c, 10, id, Source::OrderCostCancel(id, vn_date(c))));
+        }
+    }
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -774,6 +857,8 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::LandedPost(id) => post_landed_cost(tx, id, user).await?,
             Source::LandedCancel(id, date) => cancel_landed_cost(tx, id, date, user).await?,
             Source::CodPost(id) => post_cod_settlement(tx, id, user).await?,
+            Source::OrderCostPost(id) => post_order_cost(tx, id, user).await?,
+            Source::OrderCostCancel(id, date) => cancel_order_cost(tx, id, date, user).await?,
             Source::CodCancel(id, date) => cancel_cod_settlement(tx, id, date, user).await?,
         }
     }
