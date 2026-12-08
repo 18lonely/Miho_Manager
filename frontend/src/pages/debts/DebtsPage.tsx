@@ -53,7 +53,7 @@ const TEXT: Record<Side, { title: string; perm: string; inc: string; dec: string
 };
 const DOC_LABEL: Record<string, string> = {
   SALES_ORDER: 'Đơn bán', STOCK_RECEIPT: 'Phiếu nhập', CASH_VOUCHER: 'Phiếu thu/chi', CASH_VOUCHER_CANCEL: 'Huỷ phiếu thu/chi',
-  OPENING: 'Số dư đầu kỳ', COD_SETTLEMENT: 'Đối soát COD/sàn',
+  OPENING: 'Số dư đầu kỳ', COD_SETTLEMENT: 'Đối soát COD/sàn', EXPENSE: 'Chi phí hoạt động',
 };
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
 const money = {

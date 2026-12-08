@@ -58,6 +58,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("ORDER_DIRECT_COST", "Chi phí đơn hàng"),
     ("ORDER_DIRECT_COST_VAT", "Chi phí đơn hàng — thuế GTGT đầu vào"),
     ("COD_SETTLEMENT_FEES", "Đối soát COD / sàn — phí ĐVVC / sàn trừ"),
+    ("EXPENSE", "Chi phí vận hành (ghi nợ phải trả; TK Nợ mặc định khi danh mục chưa gắn TK)"),
+    ("EXPENSE_VAT", "Chi phí vận hành — thuế GTGT đầu vào"),
 ];
 
 /// Khoá điều kiện của quy tắc ánh xạ mà ngữ cảnh chứng từ cung cấp.
@@ -71,6 +73,7 @@ pub const SRC_RETURN: &str = "RETURN_ORDER";
 pub const SRC_LANDED: &str = "LANDED_COST";
 pub const SRC_ORDER_COST: &str = "ORDER_COST";
 pub const SRC_COD: &str = "COD_SETTLEMENT";
+pub const SRC_EXPENSE: &str = "EXPENSE";
 
 /// Một quy tắc ánh xạ (đang dùng).
 #[derive(Debug, Clone)]
@@ -719,6 +722,96 @@ pub async fn cancel_order_cost(tx: &mut Tx<'_>, cost_id: u64, date: NaiveDate, u
     reverse_source(tx, SRC_ORDER_COST, cost_id, SRC_ORDER_COST, cost_id, &code, date, format!("Huỷ chi phí đơn hàng {code}"), user).await
 }
 
+fn missing_mapping(event: &str) -> AppError {
+    let label = EVENTS.iter().find(|(c, _)| *c == event).map(|(_, l)| *l).unwrap_or(event);
+    AppError::business("MAPPING_MISSING", format!("Chưa có ánh xạ tài khoản đang dùng cho nghiệp vụ \"{label}\" ({event})"))
+}
+
+/// TK chi phí của danh mục chi phí vận hành; danh mục chưa gắn TK thì lấy TK Nợ của ánh xạ EXPENSE.
+pub async fn expense_account(tx: &mut Tx<'_>, category_id: u64) -> AppResult<u64> {
+    let (gl, postable): (Option<u64>, Option<u64>) = sqlx::query_as(
+        "SELECT c.gl_account_id, g.id FROM expense_categories c
+           LEFT JOIN gl_accounts g ON g.id = c.gl_account_id AND g.is_postable = 1 AND g.is_active = 1
+          WHERE c.id = ?",
+    )
+    .bind(category_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    match (gl, postable) {
+        (Some(_), Some(a)) => Ok(a),
+        (Some(_), None) => Err(AppError::business(
+            "EXPENSE_ACCOUNT_INVALID",
+            "TK hạch toán của danh mục chi phí phải là TK chi tiết đang dùng; sửa ở Danh mục chi phí",
+        )),
+        (None, _) => {
+            let mappings = load_mappings(tx).await?;
+            resolve(&mappings, "EXPENSE", &BTreeMap::new()).map(|m| m.debit_account_id).ok_or_else(|| missing_mapping("EXPENSE"))
+        }
+    }
+}
+
+/// Bút toán chi phí vận hành đã ghi sổ (ngày phát sinh):
+/// - ghi nợ phải trả: Nợ TK chi phí của danh mục (số tiền), 1331 (VAT) / Có 331 của NCC (theo ánh xạ EXPENSE / EXPENSE_VAT);
+/// - chi ngay (phiếu chi tự lập Nợ TK chi phí cả VAT / Có quỹ do phiếu chi ghi): tách VAT Nợ 1331 / Có TK Nợ của phiếu chi.
+pub async fn post_expense(tx: &mut Tx<'_>, id: u64, user: Option<u64>) -> AppResult<()> {
+    type Row = (String, NaiveDate, u64, Option<u64>, Decimal, Decimal, Option<u64>, String);
+    let (code, date, category, partner, amount, vat, voucher, description): Row = sqlx::query_as(
+        "SELECT code, expense_date, category_id, partner_id, amount, vat_amount, cash_voucher_id, description FROM expenses WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let mappings = load_mappings(tx).await?;
+    let ctx = BTreeMap::new();
+    let vat_mapping = || resolve(&mappings, "EXPENSE_VAT", &ctx).ok_or_else(|| missing_mapping("EXPENSE_VAT"));
+    let (mut debits, mut credits) = (Vec::new(), Vec::new());
+    match voucher {
+        None => {
+            let m = resolve(&mappings, "EXPENSE", &ctx).ok_or_else(|| missing_mapping("EXPENSE"))?;
+            let tracked = partner_accounts(tx).await?;
+            let of = |account: u64| partner.filter(|_| tracked.contains(&account));
+            let account = expense_account(tx, category).await?;
+            push_line(&mut debits, account, amount, Decimal::ZERO, None);
+            push_line(&mut credits, m.credit_account_id, Decimal::ZERO, amount, of(m.credit_account_id));
+            if !vat.is_zero() {
+                let v = vat_mapping()?;
+                push_line(&mut debits, v.debit_account_id, vat, Decimal::ZERO, of(v.debit_account_id));
+                push_line(&mut credits, v.credit_account_id, Decimal::ZERO, vat, of(v.credit_account_id));
+            }
+        }
+        Some(_) if vat.is_zero() => return Ok(()),
+        Some(v) => {
+            let m = vat_mapping()?;
+            let (expense,): (Option<u64>,) =
+                sqlx::query_as("SELECT debit_account_id FROM cash_vouchers WHERE id = ?").bind(v).fetch_one(&mut **tx).await?;
+            let expense = expense.ok_or_else(|| AppError::Internal(anyhow::anyhow!("phiếu chi {v} chưa có TK Nợ")))?;
+            push_line(&mut debits, m.debit_account_id, vat, Decimal::ZERO, None);
+            push_line(&mut credits, expense, Decimal::ZERO, vat, None);
+        }
+    }
+    debits.extend(credits);
+    let head = Head {
+        date,
+        source_type: SRC_EXPENSE,
+        source_id: id,
+        source_code: &code,
+        event_code: "EXPENSE",
+        description: format!("Chi phí {code}: {description}"),
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    insert_entry(tx, head, &debits).await.map(|_| ())
+}
+
+/// Huỷ chi phí vận hành: bút toán đảo ghi ngày huỷ.
+pub async fn cancel_expense(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code, reason): (String, Option<String>) =
+        sqlx::query_as("SELECT code, cancel_reason FROM expenses WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let desc = format!("Huỷ chi phí {code}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
+    reverse_source(tx, SRC_EXPENSE, id, SRC_EXPENSE, id, &code, date, desc, user).await
+}
+
 // ---------------------------------------------------------------- dựng lại sổ
 
 enum Source {
@@ -733,6 +826,8 @@ enum Source {
     CodCancel(u64, NaiveDate),
     OrderCostPost(u64),
     OrderCostCancel(u64, NaiveDate),
+    ExpensePost(u64),
+    ExpenseCancel(u64, NaiveDate),
 }
 
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
@@ -845,6 +940,20 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             sources.push((c, 10, id, Source::OrderCostCancel(id, vn_date(c))));
         }
     }
+    // Chi phí vận hành (phiếu chi tự lập khi chi ngay đã có trong phiếu thu / chi).
+    let expenses: Vec<(u64, DateTime<Utc>, NaiveDate, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT id, posted_at, expense_date, cancelled_at FROM expenses WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, at, date, cancelled) in expenses {
+        if in_open(date) {
+            sources.push((at, 11, id, Source::ExpensePost(id)));
+        }
+        if let Some(c) = cancelled.filter(|c| in_open(vn_date(*c))) {
+            sources.push((c, 12, id, Source::ExpenseCancel(id, vn_date(c))));
+        }
+    }
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -860,6 +969,8 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::OrderCostPost(id) => post_order_cost(tx, id, user).await?,
             Source::OrderCostCancel(id, date) => cancel_order_cost(tx, id, date, user).await?,
             Source::CodCancel(id, date) => cancel_cod_settlement(tx, id, date, user).await?,
+            Source::ExpensePost(id) => post_expense(tx, id, user).await?,
+            Source::ExpenseCancel(id, date) => cancel_expense(tx, id, date, user).await?,
         }
     }
     let (created,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM journal_entries WHERE is_manual = 0 AND period_id IN ({ids})"))

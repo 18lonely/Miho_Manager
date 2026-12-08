@@ -750,6 +750,15 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         )
         .into());
     }
+    let (expense,): (Option<String>,) =
+        sqlx::query_as("SELECT MIN(code) FROM expenses WHERE cash_voucher_id = ? AND status = 'POSTED'").bind(id).fetch_one(&mut *tx).await?;
+    if let Some(code) = expense {
+        return Err(AppError::business(
+            "VOUCHER_FROM_EXPENSE",
+            format!("Phiếu chi trả chi phí {code}; huỷ bằng cách huỷ phiếu chi phí"),
+        )
+        .into());
+    }
     cancel_in_tx(&mut tx, &user, id, &reason).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))

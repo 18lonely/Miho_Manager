@@ -15,6 +15,7 @@ import CashAccountsPage from '@/pages/cash/CashAccountsPage';
 import CashBookPage from '@/pages/cash/CashBookPage';
 import CashVouchersPage from '@/pages/cash/CashVouchersPage';
 import DebtsPage from '@/pages/debts/DebtsPage';
+import ExpensesPage from '@/pages/expenses/ExpensesPage';
 import LookupsPage from '@/pages/admin/LookupsPage';
 import RolesPage from '@/pages/admin/RolesPage';
 import UsersPage from '@/pages/admin/UsersPage';
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="/sales/exchanges" element={<ReturnsPage key="exchange" kind="exchange" />} />
         <Route path="/sales/cod" element={<CodSettlementsPage />} />
         <Route path="/purchase/returns" element={<ReturnsPage key="supplier" kind="supplier" />} />
+        <Route path="/expenses/list" element={<ExpensesPage />} />
         <Route path="/cash/vouchers" element={<CashVouchersPage />} />
         <Route path="/cash/book" element={<CashBookPage />} />
         <Route path="/cash/accounts" element={<CashAccountsPage />} />
