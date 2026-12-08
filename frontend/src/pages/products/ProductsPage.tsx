@@ -24,6 +24,7 @@ interface ProductListItem {
   min_price: string | null;
   max_price: string | null;
   image_url: string | null;
+  image_thumb_url: string | null;
 }
 
 type Tracking = 'NONE' | 'LOT' | 'SERIAL';
@@ -40,6 +41,7 @@ interface VariantForm {
 interface ImageItem {
   file_id: number;
   url: string;
+  thumb_url: string;
   is_primary: boolean;
 }
 
@@ -184,7 +186,7 @@ export default function ProductsPage() {
           onChange: (p, s) => { setPage(p); setPageSize(s); } }}
         onRow={(r) => ({ onDoubleClick: () => openEdit(r.id) })}
         columns={[
-          { key: 'img', width: 56, render: (_, r) => r.image_url && <Image src={r.image_url} width={40} height={40} style={{ objectFit: 'cover' }} /> },
+          { key: 'img', width: 56, render: (_, r) => r.image_url && <Image src={r.image_thumb_url ?? r.image_url} preview={{ src: r.image_url }} width={40} height={40} style={{ objectFit: 'cover' }} /> },
           { title: 'Mã', dataIndex: 'code', width: 110, render: (c, r) => <a onClick={() => openEdit(r.id)}>{c}</a> },
           { title: 'Tên sản phẩm', dataIndex: 'name' },
           { title: 'Danh mục', dataIndex: 'category_name', width: 150 },
@@ -364,7 +366,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
         <Space wrap align="start">
           {value.map((img, i) => (
             <div key={img.file_id} style={{ textAlign: 'center' }}>
-              <Image src={img.url} width={96} height={96} style={{ objectFit: 'cover' }} />
+              <Image src={img.thumb_url} preview={{ src: img.url }} width={96} height={96} style={{ objectFit: 'cover' }} />
               <div>
                 <Radio value={i}>Ảnh chính</Radio>
                 {!disabled && (
@@ -379,7 +381,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
       {!disabled && (
         <div style={{ marginTop: 8 }}>
           <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Thêm ảnh"
-            onUploaded={(f) => onChange?.([...value, { file_id: f.id, url: f.url, is_primary: value.length === 0 }])} />
+            onUploaded={(f) => onChange?.([...value, { file_id: f.id, url: f.url, thumb_url: f.thumb_url ?? f.url, is_primary: value.length === 0 }])} />
         </div>
       )}
     </div>

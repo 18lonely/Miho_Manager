@@ -14,6 +14,7 @@ axum = { version = "0.8", features = ["macros", "multipart"] }
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"
 hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 ipnet = "2"
 jsonwebtoken = "9"
 rand = "0.8"
@@ -30,6 +31,7 @@ tower-http = { version = "0.6", features = ["trace", "request-id", "util", "limi
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 unicode-normalization = "0.1"
+webp = { version = "0.3", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 time = "0.3"
 hmac = "0.12"

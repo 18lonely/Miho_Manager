@@ -22,7 +22,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
-use crate::routes::files::signed_url;
+use crate::routes::files::{signed_url, thumb_url};
 use crate::state::AppState;
 
 /// Giới hạn số tổ hợp biến thể của một SP.
@@ -79,6 +79,8 @@ struct ListItem {
     min_price: Option<Decimal>,
     max_price: Option<Decimal>,
     image_url: Option<String>,
+    /// Ảnh chính cỡ 200px cho ô ảnh trong danh sách.
+    image_thumb_url: Option<String>,
 }
 
 fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
@@ -146,6 +148,7 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
         .into_iter()
         .map(|r| ListItem {
             image_url: r.image_file_id.map(|f| signed_url(&state, f)),
+            image_thumb_url: r.image_file_id.map(|f| thumb_url(&state, f)),
             id: r.id,
             code: r.code,
             name: r.name,
@@ -216,6 +219,7 @@ struct ImageOut {
     file_id: u64,
     is_primary: bool,
     url: String,
+    thumb_url: String,
 }
 
 #[derive(Serialize)]
@@ -318,7 +322,7 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
             .collect(),
         images: images
             .into_iter()
-            .map(|(file_id, is_primary)| ImageOut { file_id, is_primary, url: signed_url(state, file_id) })
+            .map(|(file_id, is_primary)| ImageOut { file_id, is_primary, url: signed_url(state, file_id), thumb_url: thumb_url(state, file_id) })
             .collect(),
     })
 }

@@ -11,6 +11,7 @@ pub mod error;
 pub mod inventory;
 pub mod journal;
 pub mod permissions;
+pub mod photo;
 pub mod pricing;
 pub mod product;
 pub mod purchase;

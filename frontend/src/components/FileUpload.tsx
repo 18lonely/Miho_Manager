@@ -8,6 +8,8 @@ export interface UploadedFile {
   mime_type: string;
   size_bytes: number;
   url: string;
+  /** Ảnh: bản thu nhỏ 200px (WebP). */
+  thumb_url: string | null;
 }
 
 const MAX_BYTES = 10 * 1024 * 1024;

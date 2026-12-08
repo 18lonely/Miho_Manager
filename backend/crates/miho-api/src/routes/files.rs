@@ -1,5 +1,6 @@
 //! Upload / tải file đính kèm (ảnh sản phẩm, chứng từ PDF, Excel…), tối đa MAX_UPLOAD_BYTES.
 //! Quy trình: giới hạn tần suất → đọc file → kiểm tra kích thước → quét ClamAV → kiểm tra loại theo nội dung
+//! → ảnh thì chuyển WebP, xoá EXIF, tạo bản thu nhỏ 200 / 600px (`miho_core::photo`)
 //! → lưu MinIO → ghi bảng `files`. ClamAV chưa sẵn sàng thì từ chối (an toàn trước).
 
 use axum::body::Body;
@@ -9,7 +10,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Datelike, Utc};
-use miho_core::AppError;
+use miho_core::{photo, AppError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -39,6 +40,8 @@ struct FileRow {
     sha256: String,
     #[serde(skip)]
     object_key: String,
+    #[serde(skip)]
+    has_thumbs: bool,
 }
 
 #[derive(Serialize)]
@@ -46,11 +49,25 @@ struct FileRes {
     #[serde(flatten)]
     file: FileRow,
     url: String,
+    /// Bản thu nhỏ 200px (chỉ với ảnh).
+    thumb_url: Option<String>,
+}
+
+impl FileRes {
+    fn new(state: &AppState, file: FileRow) -> Self {
+        let thumb_url = file.mime_type.starts_with("image/").then(|| thumb_url(state, file.id));
+        Self { url: signed_url(state, file.id), thumb_url, file }
+    }
 }
 
 pub(crate) fn signed_url(state: &AppState, id: u64) -> String {
     let exp = Utc::now().timestamp() + LINK_TTL_SECONDS;
     format!("/api/v1/files/{id}/content?exp={exp}&sig={}", state.storage.sign(id, exp))
+}
+
+/// Link ảnh thu nhỏ 200px; file không có bản thu nhỏ (file cũ) thì trả bản gốc.
+pub(crate) fn thumb_url(state: &AppState, id: u64) -> String {
+    format!("{}&size=200", signed_url(state, id))
 }
 
 async fn allowed_mimes(state: &AppState) -> ApiResult<Vec<String>> {
@@ -113,14 +130,30 @@ async fn upload(State(state): State<AppState>, user: AuthUser, mut mp: Multipart
         return Err(AppError::field("file", "Loại file này đang bị tắt trong cấu hình upload").into());
     }
 
-    let sha = hex::encode(Sha256::digest(&data));
     let now = Utc::now();
     let key = format!("{:04}/{:02}/{}", now.year(), now.month(), uuid::Uuid::new_v4());
+    let (name, data, mime, has_thumbs) = if mime.starts_with("image/") {
+        let p = tokio::task::spawn_blocking(move || photo::process(&data))
+            .await
+            .map_err(|e| AppError::Internal(e.into()))?
+            .map_err(|e| {
+                tracing::info!(error = %e, file = %name, "không xử lý được ảnh");
+                AppError::field("file", "File ảnh bị lỗi hoặc quá lớn (tối đa 12.000px mỗi chiều)")
+            })?;
+        for (size, thumb) in &p.thumbs {
+            state.storage.put(&format!("{key}_{size}"), thumb, "image/webp").await.map_err(AppError::Internal)?;
+        }
+        (photo::webp_name(&name), p.original, "image/webp", true)
+    } else {
+        (name, data, mime, false)
+    };
+    let sha = hex::encode(Sha256::digest(&data));
     state.storage.put(&key, &data, mime).await.map_err(AppError::Internal)?;
 
     let mut tx = state.db.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO files (bucket, object_key, original_name, mime_type, size_bytes, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO files (bucket, object_key, original_name, mime_type, size_bytes, sha256, has_thumbs, uploaded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&state.storage.bucket_name)
     .bind(&key)
@@ -128,6 +161,7 @@ async fn upload(State(state): State<AppState>, user: AuthUser, mut mp: Multipart
     .bind(mime)
     .bind(data.len() as u64)
     .bind(&sha)
+    .bind(has_thumbs)
     .bind(user.id)
     .execute(&mut *tx)
     .await?
@@ -136,15 +170,15 @@ async fn upload(State(state): State<AppState>, user: AuthUser, mut mp: Multipart
         Some(json!({ "mime": mime, "size": data.len() }))).await?;
     tx.commit().await?;
 
-    Ok(Json(FileRes {
-        file: FileRow { id, original_name: name, mime_type: mime.into(), size_bytes: data.len() as u64, sha256: sha, object_key: key },
-        url: signed_url(&state, id),
-    }))
+    let file = FileRow {
+        id, original_name: name, mime_type: mime.into(), size_bytes: data.len() as u64, sha256: sha, object_key: key, has_thumbs,
+    };
+    Ok(Json(FileRes::new(&state, file)))
 }
 
 async fn load(state: &AppState, id: u64) -> ApiResult<FileRow> {
     Ok(sqlx::query_as::<_, FileRow>(
-        "SELECT id, original_name, mime_type, size_bytes, sha256, object_key FROM files WHERE id = ?",
+        "SELECT id, original_name, mime_type, size_bytes, sha256, object_key, has_thumbs FROM files WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -154,13 +188,15 @@ async fn load(state: &AppState, id: u64) -> ApiResult<FileRow> {
 /// Thông tin file + link tải mới (hạn 1 giờ).
 async fn info(State(state): State<AppState>, _user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<FileRes>> {
     let file = load(&state, id).await?;
-    Ok(Json(FileRes { url: signed_url(&state, id), file }))
+    Ok(Json(FileRes::new(&state, file)))
 }
 
 #[derive(Deserialize)]
 struct LinkQ {
     exp: i64,
     sig: String,
+    /// Cỡ ảnh thu nhỏ (200 / 600); bỏ trống hoặc file không có bản thu nhỏ thì trả bản gốc.
+    size: Option<u32>,
 }
 
 async fn content(State(state): State<AppState>, Path(id): Path<u64>, Query(q): Query<LinkQ>) -> Result<Response, ApiError> {
@@ -168,7 +204,11 @@ async fn content(State(state): State<AppState>, Path(id): Path<u64>, Query(q): Q
         return Err(AppError::Forbidden.into());
     }
     let file = load(&state, id).await?;
-    let data = state.storage.get(&file.object_key).await.map_err(AppError::Internal)?;
+    let key = match q.size {
+        Some(size) if file.has_thumbs && photo::THUMB_SIZES.contains(&size) => format!("{}_{size}", file.object_key),
+        _ => file.object_key.clone(),
+    };
+    let data = state.storage.get(&key).await.map_err(AppError::Internal)?;
     let inline = file.mime_type.starts_with("image/") || file.mime_type == "application/pdf";
     let encoded: String = file
         .original_name
