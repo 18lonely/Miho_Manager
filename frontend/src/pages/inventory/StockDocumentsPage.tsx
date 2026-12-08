@@ -7,7 +7,8 @@ import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } fr
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
-import { useLookups, usePaged } from '@/api/hooks';
+import { useCompany, useLookups, usePaged } from '@/api/hooks';
+import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
@@ -93,7 +94,7 @@ const TEXT: Record<Kind, { title: string; noun: string; reasonType: string; perm
 };
 
 /** In phiếu nhập kho (01-VT) / phiếu xuất kho (02-VT) qua hộp thoại in của trình duyệt. */
-function printDoc(d: DocDetail, reason: string) {
+function printDoc(d: DocDetail, reason: string, company?: CompanyInfo) {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
   const n = (v: string | number | null | undefined) => (v == null ? '' : esc(fmtNumber(v)));
   const receipt = d.kind === 'receipt';
@@ -114,7 +115,7 @@ function printDoc(d: DocDetail, reason: string) {
     .c{text-align:center}.r{text-align:right}.row{margin:4px 0}.s{font-size:12px;font-style:italic}
     table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #333;padding:4px 6px;vertical-align:top}
     .sign{display:flex;justify-content:space-between;margin-top:24px;text-align:center}.sign div{flex:1}</style></head><body>
-    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> Miho<br><b>Kho:</b> ${esc(d.warehouse_name)}</div>
+    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> ${esc(company?.name ?? 'Miho')}${company?.address ? `<br><b>Địa chỉ:</b> ${esc(company.address)}` : ''}<br><b>Kho:</b> ${esc(d.warehouse_name)}</div>
     <div class="c"><b>Mẫu số ${receipt ? '01-VT' : '02-VT'}</b></div></div>
     <h1>${receipt ? 'PHIẾU NHẬP KHO' : 'PHIẾU XUẤT KHO'}</h1>
     <div class="c">Ngày ${esc(fmtDate(d.doc_date))} — Số: <b>${esc(d.code)}</b></div>
@@ -218,6 +219,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const { data: lookups } = useLookups();
+  const { data: company } = useCompany();
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
@@ -375,7 +377,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
               <Button icon={<PrinterOutlined />} onClick={() => printDoc(detail, (
                 lookups?.[t.reasonType]?.find((x) => x.id === detail.reason_id)
                 ?? lookups?.STOCK_DOC_TYPE?.find((x) => x.code === detail.doc_type)
-              )?.name ?? '')}>In</Button>
+              )?.name ?? '', company)}>In</Button>
             )}
             {detail?.status === 'DRAFT' && can(`${t.perm}.delete`) && (
               <Popconfirm title={`Xoá ${t.noun} nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}

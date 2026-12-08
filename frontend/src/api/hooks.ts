@@ -81,3 +81,21 @@ export function usePaged<T>(url: string, params: Record<string, unknown>, enable
 function clean(params: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 }
+
+export interface CompanyInfo {
+  name: string;
+  tax_code: string;
+  address: string;
+  phone: string;
+  email: string;
+  logo_url: string | null;
+}
+
+/** Thông tin công ty (Cấu hình hệ thống) cho phần đầu chứng từ in, cache 5 phút. */
+export function useCompany() {
+  return useQuery({
+    queryKey: ['company'],
+    queryFn: async () => (await api.get<CompanyInfo>('/settings/company')).data,
+    staleTime: 5 * 60_000,
+  });
+}

@@ -34,6 +34,7 @@ pub mod reports;
 pub mod returns;
 pub mod roles;
 pub mod sales_orders;
+pub mod settings;
 pub mod stock_counts;
 pub mod stock_documents;
 pub mod stock_transfers;
@@ -70,6 +71,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())
+        .nest("/settings", settings::router())
         .nest("/monitor/activity", activity::router())
         .nest("/monitor/backups", backups::router())
 }

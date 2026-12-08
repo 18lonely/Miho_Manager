@@ -4,14 +4,14 @@ use ipnet::IpNet;
 use miho_core::config::Config;
 use miho_core::security::JwtKeys;
 use redis::aio::ConnectionManager;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 use tokio::sync::{broadcast, RwLock};
 
 use crate::storage::Storage;
 
 /// Ngưỡng giới hạn tần suất, đọc từ system_settings['rate_limit'] (Admin sửa được).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RateLimitSettings {
     pub ip_per_min: u64,
     pub user_per_min: u64,

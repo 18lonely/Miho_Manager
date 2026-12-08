@@ -3,7 +3,7 @@
 | Mục | Nội dung |
 |---|---|
 | Cập nhật | 08/12/2026 |
-| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng), phần lõi giai đoạn 5 (đơn bán hàng), phần P0 giai đoạn 7 (sổ quỹ, công nợ), phần P0 giai đoạn 9 (engine hạch toán, Sổ nhật ký chung), chuyển kho 2 bước, hàng lỗi / hỏng, kiểm kê, khách trả hàng, khách đổi hàng, trả hàng NCC, Sổ cái / Bảng cân đối phát sinh, tab Chi phí đơn hàng, chi phí mua hàng (landed cost), đối soát COD / sàn, báo cáo Tổng quan và Lãi lỗ theo tháng, chi phí hoạt động (chi phí vận hành), mẫu in phiếu nhập / xuất kho, thông báo trong app, kỳ kế toán (đóng / mở lại kỳ, kết chuyển 911), sao lưu (dịch vụ `backup`, màn hình Sao lưu, cảnh báo ổ đĩa), báo cáo đối chiếu sổ chi tiết với sổ cái, bút toán thủ công có duyệt, cấn trừ tiền trả trước vào công nợ, số dư đầu kỳ tài khoản |
+| Căn cứ đánh giá | Mã nguồn nhánh `main`, sau khi làm phần lõi giai đoạn 3 (engine kho & giá vốn), phần P0 giai đoạn 4 (đơn mua hàng), phần lõi giai đoạn 5 (đơn bán hàng), phần P0 giai đoạn 7 (sổ quỹ, công nợ), phần P0 giai đoạn 9 (engine hạch toán, Sổ nhật ký chung), chuyển kho 2 bước, hàng lỗi / hỏng, kiểm kê, khách trả hàng, khách đổi hàng, trả hàng NCC, Sổ cái / Bảng cân đối phát sinh, tab Chi phí đơn hàng, chi phí mua hàng (landed cost), đối soát COD / sàn, báo cáo Tổng quan và Lãi lỗ theo tháng, chi phí hoạt động (chi phí vận hành), mẫu in phiếu nhập / xuất kho, thông báo trong app, kỳ kế toán (đóng / mở lại kỳ, kết chuyển 911), sao lưu (dịch vụ `backup`, màn hình Sao lưu, cảnh báo ổ đĩa), báo cáo đối chiếu sổ chi tiết với sổ cái, bút toán thủ công có duyệt, cấn trừ tiền trả trước vào công nợ, số dư đầu kỳ tài khoản, màn hình Cấu hình hệ thống |
 | Đặc tả | [KE_HOACH_DU_AN.md](KE_HOACH_DU_AN.md) |
 | Go-live dự kiến | Cuối tuần 12–13/12/2026 |
 | Nguồn lực | 1 người phát triển |
@@ -19,7 +19,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | # | Giai đoạn | Mức | Xong | Một phần | Chưa làm | Trạng thái |
 |---|---|---|---|---|---|---|
 | 0 | Môi trường & hạ tầng | P0 | 6 | 1 | 4 | 🟡 Chạy được trên máy, còn phần vận hành VPS |
-| 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 28 | 3 | 9 | 🟡 Phần lõi xong |
+| 1 | Nền tảng (auth, phân quyền, danh mục, upload, nhật ký) | P0 | 29 | 3 | 8 | 🟡 Phần lõi xong, màn hình Cấu hình hệ thống xong |
 | 2 | Sản phẩm & đối tác | P0 | 6 | 0 | 3 | 🟡 Phần chính xong; còn tab chi tiết đối tác, ảnh theo biến thể, import Excel |
 | 3 | Engine kho & giá vốn | P0/P1 | 7 | 2 | 1 | 🟡 Engine ghi sổ, 3 phương pháp giá vốn, giữ hàng, phiếu nhập/xuất khác, tồn kho & thẻ kho, chuyển kho 2 bước, hàng lỗi (ghi nhận lỗi, sửa xong, huỷ có duyệt), kiểm kê không khoá kho xong; còn tính lại giá vốn, thanh lý hàng lỗi |
 | 4 | Mua hàng | P0/P1 | 7 | 0 | 0 | ✅ PO, duyệt, nhập kho theo PO, công nợ NCC, in PO, trả hàng NCC, chi phí mua hàng (phân bổ vào giá vốn, tách 1562) xong |
@@ -94,7 +94,7 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 - [x] Rate limit trên Redis theo IP, theo user, đăng nhập (IP + username), upload; trả `429` + `Retry-After`
 - [ ] 🟡 Rate limit còn thiếu: header `X-RateLimit-*`, giới hạn xuất file và MCP, danh sách IP whitelist/blacklist (bảng `ip_rules` đã có)
 - [x] Cấu hình chạy lúc runtime trong `system_settings` (JSON), tải lại mỗi 60 giây
-- [ ] Màn hình Cấu hình hệ thống (thông tin công ty, logo, phương pháp giá vốn, ngưỡng duyệt, % nhận vượt PO, rate limit, nhóm tuổi nợ)
+- [x] Màn hình Cấu hình hệ thống (thông tin công ty, logo, phương pháp giá vốn, ngưỡng duyệt, % nhận vượt PO, rate limit, nhóm tuổi nợ): màn "Cấu hình hệ thống" (menu Quản trị, quyền `admin.setting.view` / `update`, API `GET /settings`, `PUT /settings/{key}`). Mỗi nhóm một khoá `system_settings`, lưu riêng từng nhóm, ghi đè các trường của màn hình và giữ trường khác trong JSON, ghi nhật ký hoạt động trước / sau. Thông tin công ty: tên (bắt buộc), MST, địa chỉ, điện thoại, email, logo (file ảnh đã tải lên); `GET /settings/company` cho mọi người đăng nhập, phiếu thu / chi và phiếu nhập / xuất kho in tên + địa chỉ đơn vị từ đây. Phương pháp giá vốn: FIFO hoặc bình quân di động, chỉ áp cho kỳ tạo sau khi lưu (bình quân cuối kỳ chưa chọn được vì chưa có tính lại giá vốn khi đóng kỳ). Ngưỡng duyệt đơn bán (% chiết khấu 0–100, tổng đơn, bật / tắt kiểm hạn mức công nợ và giá dưới giá vốn; bỏ trống = không áp), % nhận vượt PO (bỏ trống = không giới hạn), mốc tuổi nợ (bắt đầu 0, tăng dần, tối đa 8 mốc, có unit test), rate limit (có ngưỡng tối thiểu để không tự khoá; lưu xong nạp lại ngay) (`routes/settings.rs`)
 - [x] Upload: giới hạn 10 MB ở nginx và API, đoán MIME từ nội dung, quét ClamAV, lưu MinIO, tải về qua URL ký HMAC
 - [ ] Ảnh sản phẩm: thumbnail 200/600px, chuyển webp, xoá EXIF
 - [x] Danh mục đơn giản dùng chung CRUD `/catalogs/{key}`: ĐVT, thuế suất, phòng ban, kho, vị trí kho, danh mục sản phẩm (cây), danh mục chi phí (cây), kênh bán, ĐVVC; xoá mềm
@@ -119,6 +119,8 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 - [ ] Giao diện sáng/tối
 
 **Kiểm tra:** `cargo test` qua; `npm run build` qua (kiểm kiểu); đăng nhập `admin` → bị buộc đổi mật khẩu → tạo vai trò, người dùng, sửa một danh mục → thấy đủ các dòng trong Nhật ký hoạt động; user không có quyền không thấy menu tương ứng và bị API trả `403`.
+
+Đã kiểm Cấu hình hệ thống 08/12 qua API tạm trên CSDL mới (MySQL / Redis / MinIO tạm, chạy đủ migration): đọc đủ 6 nhóm; tên công ty trống, email sai, logo là file PDF / không tồn tại đều bị chặn 400 theo trường; lưu công ty (cắt khoảng trắng) → `GET /settings/company` trả tên, địa chỉ, MST và link logo ký HMAC; chọn bình quân cuối kỳ bị chặn, đổi sang bình quân di động lưu được; % chiết khấu 150, % nhận vượt âm, mốc tuổi nợ [0, 60, 30], rate limit 10 request / phút / IP bị chặn; lưu ngưỡng duyệt 12,5% + bỏ ngưỡng tổng đơn giữ nguyên `approver_role`, câu SQL đọc ngưỡng của đơn bán / đơn mua đọc đúng 12,5 / không áp / 5%; mốc tuổi nợ [0, 15, 45] → Công nợ trả `aging_bounds` mới; mỗi lần lưu có một dòng Nhật ký hoạt động trước / sau; nhóm không có → 404. Lỗi tìm ra khi kiểm: `PUT /settings/company` trả 405 vì route `/company` (chỉ GET) khớp trước `/{key}`, đã sửa.
 
 ### Giai đoạn 2 — Sản phẩm & đối tác (P0)
 
@@ -372,7 +374,8 @@ Một hạng mục chỉ được đánh `[x]` khi đã có trong mã nguồn. P
 | Ngày chứng từ / ngày hạch toán phiếu thu chi | Hai ngày riêng | Một ngày (ngày hạch toán = ngày chứng từ) |
 | Tiền đặt cọc đơn | Có 131 chi tiết đơn | Phiếu thu gắn đơn chưa giao ghi Có 131 của khách (chưa cấn trừ), tự cấn trừ vào khoản phải thu khi đơn được giao. Huỷ đơn chọn "giữ làm trả trước" thì bỏ gắn phiếu khỏi đơn, tiền thành trả trước chung của khách |
 | Cấn trừ tiền trả trước vào công nợ | Số dư Có 131 của KH dùng cấn trừ đơn sau, không phát sinh thêm bút toán | Phiếu cấn trừ riêng (`debt_offsets`, số CTCN…) cho cả phải thu và phải trả, tự ghép trả trước cũ trước với khoản nợ hạn cũ trước (chưa chọn tay từng khoản), ngày cấn trừ = hôm nay; không kiểm kỳ mở vì không sinh bút toán. Bỏ qua tiền cọc của đơn chưa giao, giá trị hàng đổi chờ đơn giao đổi và dòng đối soát COD / sàn. Số cấn trừ vào khoản phải thu của đơn bán cộng vào `paid_amount` |
-| Nhóm tuổi nợ | Cấu hình được | Đọc từ `system_settings.aging_buckets` (mặc định [0, 30, 60, 90]); chưa có màn hình sửa |
+| Màn hình Cấu hình hệ thống | Thông tin công ty, logo, phương pháp giá vốn, ngưỡng duyệt, % nhận vượt PO, rate limit, nhóm tuổi nợ | Có đủ các nhóm trên; năm tài chính (`fiscal`) và loại file upload (`upload`) chưa sửa trên màn hình. Phương pháp giá vốn chỉ chọn FIFO / bình quân di động (bình quân cuối kỳ bị chặn tới khi có tính lại giá vốn cuối kỳ). Logo lưu trong cấu hình nhưng mẫu in chưa in logo (chỉ in tên, địa chỉ đơn vị) |
+| Nhóm tuổi nợ | Cấu hình được | Đọc từ `system_settings.aging_buckets` (mặc định [0, 30, 60, 90]); sửa trên màn Cấu hình hệ thống |
 | Thủ kho xem đơn bán | Thủ kho xuất hàng theo danh sách "Chờ xuất" | API cho người có `inventory.issue.post` xem đơn (theo kho được gán); menu "Đơn bán hàng" vẫn cần `sales.order.view`. Chưa có màn "Chờ xuất" riêng, lọc trạng thái Đã xác nhận trên danh sách đơn |
 | Dựng lại sổ | Job nền cho kỳ đang mở | Thao tác đồng bộ trên màn hình Sổ nhật ký chung (một giao dịch), chưa có worker. Số bút toán sinh lại lấy theo tháng hiện tại nên có thể nhảy số |
 | Giao thất bại, bút toán hàng về kho | Sự kiện SALE_GOODS_BACK (Nợ 1561 + 1562 / Có 157) | Bút toán đảo của bút toán xuất kho (đúng TK đã dùng lúc xuất); ánh xạ SALE_GOODS_BACK không dùng |

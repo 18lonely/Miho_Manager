@@ -7,7 +7,8 @@ import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
-import { useLookups, usePaged } from '@/api/hooks';
+import { useCompany, useLookups, usePaged } from '@/api/hooks';
+import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 
@@ -100,7 +101,7 @@ const money = {
 };
 
 /** In phiếu thu (01-TT) / phiếu chi (02-TT) rút gọn. */
-function printVoucher(v: Voucher) {
+function printVoucher(v: Voucher, company?: CompanyInfo) {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
   const receipt = v.voucher_type === 'RECEIPT';
   const who = receipt ? 'Họ tên người nộp tiền' : 'Họ tên người nhận tiền';
@@ -108,7 +109,7 @@ function printVoucher(v: Voucher) {
     body{font-family:'Times New Roman',serif;font-size:14px;margin:24px}h1{text-align:center;font-size:20px;margin:4px 0}
     .c{text-align:center}.row{margin:6px 0}.sign{display:flex;justify-content:space-between;margin-top:30px;text-align:center}
     .sign div{width:20%}</style></head><body>
-    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> Miho</div>
+    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> ${esc(company?.name ?? 'Miho')}${company?.address ? `<br><b>Địa chỉ:</b> ${esc(company.address)}` : ''}</div>
     <div class="c"><b>Mẫu số ${receipt ? '01-TT' : '02-TT'}</b></div></div>
     <h1>${receipt ? 'PHIẾU THU' : v.voucher_type === 'PAYMENT' ? 'PHIẾU CHI' : 'PHIẾU CHUYỂN QUỸ'}</h1>
     <div class="c">Ngày ${esc(fmtDate(v.doc_date))} — Số: <b>${esc(v.code)}</b></div>
@@ -131,6 +132,7 @@ function printVoucher(v: Voucher) {
 
 export default function CashVouchersPage() {
   const { can } = useAuth();
+  const { data: company } = useCompany();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
@@ -326,7 +328,7 @@ export default function CashVouchersPage() {
               <Button danger onClick={() => { cancelForm.resetFields(); setCancelling(true); }}>Huỷ phiếu</Button>
             )}
             {detail && detail.status !== 'DRAFT' && can('cash.voucher.print') && (
-              <Button icon={<PrinterOutlined />} onClick={() => printVoucher(detail)}>In</Button>
+              <Button icon={<PrinterOutlined />} onClick={() => printVoucher(detail, company)}>In</Button>
             )}
           </Space>
         )}

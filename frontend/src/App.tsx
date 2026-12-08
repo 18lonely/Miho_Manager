@@ -21,6 +21,7 @@ import DebtsPage from '@/pages/debts/DebtsPage';
 import ExpensesPage from '@/pages/expenses/ExpensesPage';
 import LookupsPage from '@/pages/admin/LookupsPage';
 import RolesPage from '@/pages/admin/RolesPage';
+import SettingsPage from '@/pages/admin/SettingsPage';
 import UsersPage from '@/pages/admin/UsersPage';
 import StockDocumentsPage from '@/pages/inventory/StockDocumentsPage';
 import StockPage from '@/pages/inventory/StockPage';
@@ -74,6 +75,7 @@ export default function App() {
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/roles" element={<RolesPage />} />
         <Route path="/admin/lookups" element={<LookupsPage />} />
+        <Route path="/admin/settings" element={<SettingsPage />} />
         <Route path="/inventory/warehouses" element={<WarehousesPage />} />
         <Route path="/inventory/stock" element={<StockPage />} />
         <Route path="/inventory/receipts" element={<StockDocumentsPage key="receipt" kind="receipt" />} />
