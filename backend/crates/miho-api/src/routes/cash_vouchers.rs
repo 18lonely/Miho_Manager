@@ -736,21 +736,42 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     user.require("cash.voucher.cancel")?;
     let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
     let mut tx = state.db.begin().await?;
-    let v = lock_voucher(&mut tx, id).await?;
+    let (order,): (Option<String>,) = sqlx::query_as(
+        "SELECT MIN(so.code) FROM sales_order_costs c JOIN sales_orders so ON so.id = c.order_id
+          WHERE c.cash_voucher_id = ? AND c.status = 'POSTED'",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(code) = order {
+        return Err(AppError::business(
+            "VOUCHER_FROM_ORDER_COST",
+            format!("Phiếu chi trả chi phí của đơn {code}; huỷ bằng cách xoá chi phí trên đơn"),
+        )
+        .into());
+    }
+    cancel_in_tx(&mut tx, &user, id, &reason).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, id).await?))
+}
+
+/// Huỷ phiếu đã ghi sổ trong giao dịch có sẵn: bỏ cấn trừ, ghi dòng công nợ đảo, bút toán đảo ngày huỷ.
+pub async fn cancel_in_tx(tx: &mut Tx<'_>, user: &AuthUser, id: u64, reason: &str) -> ApiResult<()> {
+    let v = lock_voucher(tx, id).await?;
     if v.status != "POSTED" {
         return Err(AppError::Conflict(format!("Phiếu {} chưa ghi sổ hoặc đã huỷ", v.code)).into());
     }
     let today = vn_date(Utc::now());
-    let (period_id, _) = open_period(&mut tx, today).await?;
+    let (period_id, _) = open_period(tx, today).await?;
     let entry: Option<(u64, u64, String, Decimal, Decimal)> = sqlx::query_as(
         "SELECT id, partner_id, side, debit, credit FROM debt_entries WHERE doc_type = 'CASH_VOUCHER' AND doc_id = ? FOR UPDATE",
     )
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     if let Some((entry, partner, side, debit, credit)) = entry {
-        unsettle_all(&mut tx, entry).await?;
-        let rev = add_entry(&mut tx, NewEntry {
+        unsettle_all(tx, entry).await?;
+        let rev = add_entry(tx, NewEntry {
             partner_id: partner,
             side: &side,
             doc_type: "CASH_VOUCHER_CANCEL",
@@ -764,33 +785,33 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
             period_id: Some(period_id),
         })
         .await?;
-        settle(&mut tx, entry, rev, v.amount, today).await?;
+        settle(tx, entry, rev, v.amount, today).await?;
     }
     sqlx::query(
         "UPDATE cash_vouchers SET status = 'CANCELLED', cancel_reason = ?, cancelled_at = NOW(3), version = version + 1 WHERE id = ?",
     )
     .bind(&reason)
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    journal::cancel_cash_voucher(&mut tx, id, today, Some(user.id)).await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "cash", "cash_voucher", id, Some(&v.code), None, Some(json!({ "reason": reason }))).await?;
+    journal::cancel_cash_voucher(tx, id, today, Some(user.id)).await?;
+    log_change(&mut **tx, &user.actor, "CANCEL", "cash", "cash_voucher", id, Some(&v.code), None, Some(json!({ "reason": reason }))).await?;
     let orders: Vec<(u64,)> =
         sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'SALES_ORDER'")
             .bind(id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?;
     for (o,) in orders {
-        refresh_payment(&mut tx, &user, o).await?;
+        refresh_payment(tx, &user, o).await?;
     }
     let settlements: Vec<(u64,)> =
         sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'COD_SETTLEMENT'")
             .bind(id)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?;
     for (s,) in settlements {
-        refresh_received(&mut tx, &user, s).await?;
+        refresh_received(tx, &user, s).await?;
     }
-    tx.commit().await?;
-    Ok(Json(load_detail(&state, id).await?))
+    Ok(())
 }
+

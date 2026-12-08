@@ -137,6 +137,11 @@ interface OrderCost {
   vat_amount: string;
   note: string | null;
   cod_settlement_code: string | null;
+  /** Phiếu chi tự lập khi chi phí không có đối tượng nhận. */
+  cash_voucher_id: number | null;
+  voucher_code: string | null;
+  /** Đã trả / cấn trừ công nợ (chi phí có đối tượng nhận). */
+  paid_amount: string | null;
   created_by_name: string | null;
   created_at: string;
 }
@@ -163,6 +168,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [editing, setEditing] = useState<OrderCost | 'new' | null>(null);
+  const partner = Form.useWatch('partner_id', form) as number | null | undefined;
   const save = useMutation({
     mutationFn: async ({ cost, body }: { cost?: OrderCost; body?: unknown }) => {
       const base = `/sales-orders/${detail.id}/costs`;
@@ -194,13 +200,22 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           { title: 'Đối tượng nhận', dataIndex: 'partner_name', width: 180 },
           { title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right', render: fmtNumber },
           { title: 'VAT', dataIndex: 'vat_amount', width: 100, align: 'right', render: fmtNumber },
+          { title: 'Thanh toán', key: 'pay', width: 170, render: (_, c) => {
+            if (c.cod_settlement_code) return <>Trừ khi đối soát {c.cod_settlement_code}</>;
+            if (c.voucher_code) return <>Đã chi: phiếu {c.voucher_code}</>;
+            const total = Number(c.amount) + Number(c.vat_amount);
+            const paid = Number(c.paid_amount ?? 0);
+            return paid >= total ? <Tag color="green">Đã trả</Tag>
+              : <>{paid > 0 ? <Tag color="gold">Trả một phần</Tag> : <Tag>Chưa trả</Tag>} còn nợ {fmtNumber(total - paid)}</>;
+          } },
           { title: 'Ghi chú', dataIndex: 'note' },
           { title: 'Người nhập', key: 'by', width: 170, render: (_, c) => <>{c.created_by_name} · {fmtDateTime(c.created_at)}</> },
           { title: '', key: 'act', width: 90, render: (_, c) => (c.cod_settlement_code ? null : (
             <Space size={4}>
               {can('sales.order_cost.update') && <Button size="small" type="link" onClick={() => open(c)}>Sửa</Button>}
               {can('sales.order_cost.delete') && (
-                <Popconfirm title="Xoá chi phí này?" okText="Xoá" cancelText="Không" onConfirm={() => save.mutateAsync({ cost: c })}>
+                <Popconfirm title="Xoá chi phí này?" description="Sinh bút toán đảo; công nợ (chưa trả) được đảo hoặc phiếu chi tự lập bị huỷ."
+                  okText="Xoá" cancelText="Không" onConfirm={() => save.mutateAsync({ cost: c })}>
                   <Button size="small" type="link" danger icon={<DeleteOutlined />} />
                 </Popconfirm>
               )}
@@ -230,9 +245,15 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           <Form.Item name="cost_type_id" label="Loại chi phí" rules={[{ required: true, message: 'Chọn loại chi phí' }]}>
             <LookupSelect type="ORDER_COST_TYPE" />
           </Form.Item>
-          <Form.Item name="partner_id" label="Đối tượng nhận (ĐVVC, sàn…)">
+          <Form.Item name="partner_id" label="Đối tượng nhận (ĐVVC, sàn…)"
+            extra={partner ? 'Ghi công nợ phải trả (Nợ 6417, 1331 / Có 331); trả bằng phiếu chi cấn trừ' : 'Không chọn đối tượng: tự lập phiếu chi từ quỹ'}>
             <RefSelect catalog="partners" />
           </Form.Item>
+          {!partner && (
+            <Form.Item name="cash_account_id" label="Quỹ chi tiền" extra="Bỏ trống = quỹ mặc định">
+              <RefSelect catalog="cash-accounts" />
+            </Form.Item>
+          )}
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="amount" label="Số tiền (chưa VAT)" rules={[{ required: true, message: 'Nhập số tiền' }]}>
