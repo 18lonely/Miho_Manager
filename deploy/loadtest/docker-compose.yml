@@ -1,0 +1,112 @@
+name: miho-loadtest
+
+# Stack tạm cho load test k6 (§3.5 đặc tả): cùng image và giới hạn RAM như stack thật,
+# CSDL mới, mạng / volume riêng, không publish cổng nào. Không đụng dữ liệu thật.
+#
+# Chạy (PowerShell, từ thư mục deploy/loadtest; cần build image ở deploy trước):
+#   docker compose up -d --wait
+#   docker compose run --rm k6
+#   docker compose down -v
+#
+# Chỉnh tải bằng biến môi trường cho k6: VUS (mặc định 1000), DURATION (mặc định 5m).
+
+networks:
+  lt:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+
+services:
+  mysql:
+    image: mysql:8.4
+    mem_limit: 3g
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --innodb-buffer-pool-size=2G
+      - --innodb-redo-log-capacity=512M
+      - --max-connections=200
+    environment:
+      MYSQL_ROOT_PASSWORD: loadtest-root
+      MYSQL_DATABASE: miho
+      MYSQL_USER: miho
+      MYSQL_PASSWORD: loadtest-mysql
+      TZ: UTC
+    networks: [lt]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -ploadtest-root --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 384m
+    command: redis-server --requirepass loadtest-redis --maxmemory 256mb --maxmemory-policy allkeys-lru
+    networks: [lt]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "loadtest-redis", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: miho-minio:2025-10-15
+    mem_limit: 512m
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: loadtest
+      MINIO_ROOT_PASSWORD: loadtest-minio
+    networks: [lt]
+
+  api:
+    image: miho-api:latest
+    mem_limit: 512m
+    environment:
+      RUST_LOG: warn
+      DATABASE_URL: mysql://miho:loadtest-mysql@mysql:3306/miho
+      REDIS_URL: redis://:loadtest-redis@redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: loadtest
+      S3_SECRET_KEY: loadtest-minio
+      S3_BUCKET: miho
+      CLAMAV_ADDR: clamav:3310
+      JWT_SECRET: loadtest-jwt-secret-0123456789abcdef
+      ADMIN_INITIAL_PASSWORD: LoadTest@2026
+      TRUSTED_PROXY_CIDR: 172.29.0.0/16
+      MAX_UPLOAD_BYTES: "10485760"
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+    networks: [lt]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:8000/api/v1/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  web:
+    image: miho-web:latest
+    mem_limit: 128m
+    volumes:
+      - ../nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [lt]
+
+  k6:
+    image: grafana/k6:latest
+    profiles: [run]
+    environment:
+      BASE_URL: http://web/api/v1
+      ADMIN_PASSWORD: LoadTest@2026
+      VUS: ${VUS:-1000}
+      DURATION: ${DURATION:-5m}
+    volumes:
+      - ./k6.js:/scripts/k6.js:ro
+    command: run /scripts/k6.js
+    networks: [lt]
