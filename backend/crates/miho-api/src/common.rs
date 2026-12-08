@@ -44,6 +44,16 @@ pub fn like_pattern(q: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// Tìm theo tiền tố (`x%`) cho mã / SĐT / mã vận đơn: dùng được index, khác `like_pattern` phải quét cả bảng.
+pub fn prefix_pattern(q: &str) -> String {
+    let escaped = q.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    format!("{escaped}%")
+}
+
+/// Trần đếm của danh sách chứng từ lớn (§3.5 đặc tả): đếm trên câu con `LIMIT COUNT_CAP + 1`,
+/// tổng trả về bằng `COUNT_CAP + 1` nghĩa là "hơn 10.000".
+pub const COUNT_CAP: u32 = 10_000;
+
 pub fn non_empty(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
 }
@@ -77,4 +87,15 @@ pub async fn log_change<'e, E: MySqlExecutor<'e>>(
 pub fn is_hex_color(s: &str) -> bool {
     let h = s.strip_prefix('#').unwrap_or("");
     (h.len() == 6 || h.len() == 3) && h.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefix_pattern_escapes() {
+        assert_eq!(prefix_pattern(" DH2612 "), "DH2612%");
+        assert_eq!(prefix_pattern("a%b_c\\"), "a\\%b\\_c\\\\%");
+    }
 }

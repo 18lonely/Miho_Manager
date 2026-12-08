@@ -148,6 +148,8 @@ interface OrderCost {
 }
 
 const DATE = 'YYYY-MM-DD';
+/** Trần đếm của máy chủ (`common::COUNT_CAP`): tổng lớn hơn số này nghĩa là "hơn 10.000". */
+const COUNT_CAP = 10_000;
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
 const round = (v: number) => Math.round(v);
 const money = {
@@ -463,6 +465,8 @@ export default function SalesOrdersPage() {
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [modalForm] = Form.useForm();
+  // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -480,7 +484,9 @@ export default function SalesOrdersPage() {
   const paidHandling = Form.useWatch('paid_handling', modalForm) as string | undefined;
   const canOverride = can('sales.order.price_override');
 
-  const list = usePaged<SoRow>('/sales-orders', { ...filters, page, page_size: 20 });
+  const list = usePaged<SoRow>('/sales-orders', {
+    ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
+  });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/sales-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
   const editable = (status === 'DRAFT' || status === 'PENDING_APPROVAL')
@@ -674,13 +680,18 @@ export default function SalesOrdersPage() {
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
         <Select mode="multiple" allowClear placeholder="Trạng thái" style={{ minWidth: 200 }} options={statusOptions}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
+          onChange={(v) => { setRange(v?.[0] && v[1] ? [v[0], v[1]] : null); setPage(1); }} />
       </FilterBar>
       <DataTable<SoRow> tableKey="sales-orders"
         rowKey="id"
         size="middle"
         loading={list.isFetching}
         dataSource={list.data?.items}
-        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
+        pagination={{
+          current: page, pageSize: 20, total: list.data?.total, onChange: setPage,
+          showTotal: (t) => (t > COUNT_CAP ? `Hơn ${fmtNumber(COUNT_CAP)} đơn` : `${fmtNumber(t)} đơn`),
+        }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Mã đơn', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },

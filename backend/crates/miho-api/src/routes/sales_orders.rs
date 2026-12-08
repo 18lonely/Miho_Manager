@@ -27,7 +27,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{Executor, MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
 use crate::error::{ApiError, ApiResult};
 use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
@@ -115,18 +115,28 @@ struct ListRow {
     tracking_no: Option<String>,
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+/// `customers`: id KH có tên khớp ô tìm (tra trước trên bảng đối tác, để MySQL gộp được các index khi lọc đơn).
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser, customers: &[u64]) {
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "so.warehouse_id");
     if user.authz.data_scope == DataScope::Own {
         qb.push(" AND so.salesperson_id = ").push_bind(user.id);
     }
     if let Some(s) = non_empty(q.q.as_deref()) {
-        let p = like_pattern(s);
+        // Mã / SĐT / mã vận đơn tìm theo tiền tố (dùng index).
+        let p = prefix_pattern(s);
         qb.push(" AND (so.code LIKE ").push_bind(p.clone())
-            .push(" OR c.name LIKE ").push_bind(p.clone())
             .push(" OR so.shipping_phone LIKE ").push_bind(p.clone())
-            .push(" OR so.tracking_no LIKE ").push_bind(p).push(")");
+            .push(" OR so.tracking_no LIKE ").push_bind(p);
+        if !customers.is_empty() {
+            qb.push(" OR so.customer_id IN (");
+            let mut sep = qb.separated(", ");
+            for id in customers {
+                sep.push_bind(*id);
+            }
+            qb.push(")");
+        }
+        qb.push(")");
     }
     for (col, v) in [
         ("so.customer_id", q.customer_id),
@@ -162,19 +172,34 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
 async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
     require_view(&user)?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let from = " FROM sales_orders so JOIN partners c ON c.id = so.customer_id JOIN sales_channels ch ON ch.id = so.channel_id
-                 JOIN warehouses w ON w.id = so.warehouse_id LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id
-                 LEFT JOIN users u ON u.id = so.salesperson_id";
-    let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
-    push_filters(&mut c, &q, &user);
+    // Tên KH tìm một phần trên bảng đối tác (nhỏ); để câu con trong OR thì MySQL quét cả bảng đơn.
+    let customers: Vec<u64> = match non_empty(q.q.as_deref()) {
+        Some(s) => sqlx::query_scalar("SELECT id FROM partners WHERE is_customer = 1 AND name LIKE ?")
+            .bind(like_pattern(s))
+            .fetch_all(&state.db)
+            .await?,
+        None => Vec::new(),
+    };
+    // Bộ lọc chỉ đụng cột của `sales_orders` nên câu đếm và câu lấy id trang không join bảng tên.
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM sales_orders so");
+    push_filters(&mut c, &q, &user, &customers);
+    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(format!(
+    // Deferred join: lấy id của trang theo index trước, rồi mới join tên cho đúng các dòng đó.
+    let mut qb = QueryBuilder::<MySql>::new(
         "SELECT so.id, so.code, so.order_date, c.name AS customer_name, so.shipping_phone, ch.name AS channel_name,
                 sc.name AS carrier_name, w.name AS warehouse_name, u.full_name AS salesperson_name, so.status,
-                so.payment_status, so.approval_status, so.collection_method, so.total_amount, so.paid_amount, so.tracking_no{from}"
-    ));
-    push_filters(&mut qb, &q, &user);
+                so.payment_status, so.approval_status, so.collection_method, so.total_amount, so.paid_amount, so.tracking_no
+         FROM (SELECT so.id FROM sales_orders so",
+    );
+    push_filters(&mut qb, &q, &user, &customers);
     qb.push(" ORDER BY so.order_date DESC, so.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(
+        ") p JOIN sales_orders so ON so.id = p.id JOIN partners c ON c.id = so.customer_id
+         JOIN sales_channels ch ON ch.id = so.channel_id JOIN warehouses w ON w.id = so.warehouse_id
+         LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id LEFT JOIN users u ON u.id = so.salesperson_id
+         ORDER BY so.order_date DESC, so.id DESC",
+    );
     let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &pq)))
 }
