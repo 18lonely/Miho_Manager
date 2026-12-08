@@ -112,7 +112,9 @@ async fn pending_documents(tx: &mut Tx<'_>, p: &Period) -> ApiResult<Vec<(String
                     WHERE status IN ('DRAFT', 'CONFIRMED', 'STOCKED') AND return_date BETWEEN ? AND ?
          UNION ALL SELECT 'Chi phí mua hàng nháp', COUNT(*) FROM landed_costs WHERE status = 'DRAFT' AND cost_date BETWEEN ? AND ?
          UNION ALL SELECT 'Phiếu đối soát COD / sàn nháp', COUNT(*) FROM cod_settlements WHERE status = 'DRAFT' AND doc_date BETWEEN ? AND ?
-         UNION ALL SELECT 'Chi phí hoạt động nháp', COUNT(*) FROM expenses WHERE status = 'DRAFT' AND expense_date BETWEEN ? AND ?",
+         UNION ALL SELECT 'Chi phí hoạt động nháp', COUNT(*) FROM expenses WHERE status = 'DRAFT' AND expense_date BETWEEN ? AND ?
+         UNION ALL SELECT 'Bút toán tay nháp / chờ duyệt', COUNT(*) FROM journal_entries
+                    WHERE is_manual = 1 AND status = 'DRAFT' AND entry_date BETWEEN ? AND ?",
     )
     .bind(from).bind(to)
     .bind(from).bind(to)
@@ -121,6 +123,7 @@ async fn pending_documents(tx: &mut Tx<'_>, p: &Period) -> ApiResult<Vec<(String
     .bind(at_from).bind(at_to)
     .bind(at_from).bind(at_to)
     .bind(at_from).bind(at_to)
+    .bind(from).bind(to)
     .bind(from).bind(to)
     .bind(from).bind(to)
     .bind(from).bind(to)

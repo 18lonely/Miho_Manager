@@ -66,14 +66,16 @@ async fn partners(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
 }
 
 async fn gl_accounts(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
-    let rows: Vec<(u64, String, String, bool)> = sqlx::query_as(
-        "SELECT id, code, name, is_postable FROM gl_accounts WHERE is_active = 1 ORDER BY code",
+    let rows: Vec<(u64, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT id, code, name, is_postable, track_partner FROM gl_accounts WHERE is_active = 1 ORDER BY code",
     )
     .fetch_all(&state.db)
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(id, code, name, postable)| json!({ "id": id, "code": code, "name": name, "is_postable": postable }))
+        .map(|(id, code, name, postable, track)| {
+            json!({ "id": id, "code": code, "name": name, "is_postable": postable, "track_partner": track })
+        })
         .collect();
     Ok(Json(json!({ "items": items })))
 }

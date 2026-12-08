@@ -8,6 +8,7 @@ import Login from '@/pages/Login';
 import Placeholder from '@/pages/Placeholder';
 import AccountsPage from '@/pages/accounting/AccountsPage';
 import JournalPage from '@/pages/accounting/JournalPage';
+import ManualEntriesPage from '@/pages/accounting/ManualEntriesPage';
 import LedgerPage from '@/pages/accounting/LedgerPage';
 import MappingsPage from '@/pages/accounting/MappingsPage';
 import PeriodsPage from '@/pages/accounting/PeriodsPage';
@@ -98,6 +99,7 @@ export default function App() {
         <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />
         <Route path="/partners/collectors" element={<PartnersPage key="collector" kind="collector" />} />
         <Route path="/accounting/journal" element={<JournalPage />} />
+        <Route path="/accounting/manual-entries" element={<ManualEntriesPage />} />
         <Route path="/accounting/accounts" element={<AccountsPage />} />
         <Route path="/accounting/mappings" element={<MappingsPage />} />
         <Route path="/accounting/periods" element={<PeriodsPage />} />

@@ -1,5 +1,6 @@
 //! Kế toán (§5.12): hệ thống tài khoản, ánh xạ tài khoản (định khoản tự động), sổ nhật ký chung, dựng lại sổ.
 //! Bút toán do engine `miho_core::journal` sinh khi ghi sổ chứng từ; ở đây chỉ đọc và dựng lại.
+//! Bút toán thủ công có duyệt ở `manual_journal.rs` (`/accounting/manual-entries`).
 //!
 //! - Chỉ TK không có TK con mới hạch toán được (`is_postable`): thêm TK con thì TK cha thôi hạch toán, nên TK cha
 //!   đang được dùng (bút toán, ánh xạ, quỹ, phiếu, danh mục chi phí) thì không thêm TK con được.
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route("/mappings/{id}", put(update_mapping).delete(remove_mapping))
         .route("/journal", get(journal))
         .route("/journal/rebuild", post(rebuild))
+        .nest("/manual-entries", crate::routes::manual_journal::router())
         .route("/trial-balance", get(trial_balance))
         .route("/ledger", get(ledger))
         .nest("/periods", crate::routes::periods::router())
@@ -478,11 +480,13 @@ const LINK_SQL: &str = "CASE e.source_type
                   WHEN 'COD_SETTLEMENT' THEN '/sales/cod'
                   WHEN 'EXPENSE' THEN '/expenses/list'
                   WHEN 'FISCAL_PERIOD' THEN '/accounting/periods'
+                  WHEN 'MANUAL' THEN '/accounting/manual-entries'
                   WHEN 'RETURN_ORDER' THEN (SELECT IF(ro.return_type = 'EXCHANGE', '/sales/exchanges', '/sales/returns')
                                              FROM return_orders ro WHERE ro.id = e.source_id) END AS link";
 
 fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
-    qb.push(" WHERE 1 = 1");
+    // Bút toán tay chưa duyệt (nháp / chờ duyệt / bị từ chối) chưa vào sổ.
+    qb.push(" WHERE NOT (e.is_manual = 1 AND e.status = 'DRAFT')");
     if let Some(from) = q.from {
         qb.push(" AND e.entry_date >= ").push_bind(from);
     }

@@ -90,6 +90,7 @@ export const MENU: MenuNode[] = [
   {
     key: '/accounting', label: 'Kế toán quản trị', icon: <AccountBookOutlined />, children: [
       { key: '/accounting/journal', label: 'Sổ nhật ký chung', permission: 'accounting.journal.view' },
+      { key: '/accounting/manual-entries', label: 'Bút toán thủ công', permission: 'accounting.journal.view' },
       { key: '/accounting/periods', label: 'Kỳ kế toán', permission: 'accounting.period.view' },
       { key: '/accounting/accounts', label: 'Hệ thống tài khoản', permission: 'accounting.account.view' },
       { key: '/accounting/mappings', label: 'Định khoản tự động', permission: 'accounting.mapping.view' },

@@ -979,6 +979,47 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     Ok((deleted, created as u64))
 }
 
+// ---------------------------------------------------------------- bút toán thủ công
+// Bút toán tay (`source_type` MANUAL, `is_manual` = 1, nguồn = chính nó): nháp / chờ duyệt giữ status DRAFT nên
+// không vào sổ; duyệt xong thành POSTED. Dựng lại sổ không đụng tới bút toán tay.
+
+/// Loại chứng từ nguồn của bút toán tay.
+pub const SRC_MANUAL: &str = "MANUAL";
+
+/// Kiểm tra (Nợ, Có) các dòng bút toán tay: ít nhất 2 dòng, mỗi dòng ghi đúng một bên số dương
+/// (tối đa 2 chữ số lẻ), tổng Nợ = tổng Có. Trả về tổng phát sinh.
+pub fn check_manual_lines(lines: &[(Decimal, Decimal)]) -> Result<Decimal, String> {
+    if lines.len() < 2 {
+        return Err("Bút toán cần ít nhất 2 dòng".into());
+    }
+    for (i, &(d, c)) in lines.iter().enumerate() {
+        let n = i + 1;
+        if d < Decimal::ZERO || c < Decimal::ZERO {
+            return Err(format!("Dòng {n}: số tiền không được âm"));
+        }
+        if d.is_zero() == c.is_zero() {
+            return Err(format!("Dòng {n}: ghi số tiền vào đúng một bên Nợ hoặc Có"));
+        }
+        if d.round_dp(2) != d || c.round_dp(2) != c {
+            return Err(format!("Dòng {n}: số tiền tối đa 2 chữ số thập phân"));
+        }
+    }
+    let debit: Decimal = lines.iter().map(|l| l.0).sum();
+    let credit: Decimal = lines.iter().map(|l| l.1).sum();
+    if debit != credit {
+        return Err(format!("Tổng Nợ ({debit}) phải bằng tổng Có ({credit})"));
+    }
+    Ok(debit)
+}
+
+/// Huỷ bút toán tay đã ghi sổ: bút toán đảo ngày `date` (cũng là bút toán tay, để dựng lại sổ giữ nguyên),
+/// bút toán gốc chuyển REVERSED.
+pub async fn reverse_manual(tx: &mut Tx<'_>, id: u64, code: &str, date: NaiveDate, description: String, user: Option<u64>) -> AppResult<()> {
+    reverse_source(tx, SRC_MANUAL, id, SRC_MANUAL, id, code, date, description, user).await?;
+    sqlx::query("UPDATE journal_entries SET is_manual = 1 WHERE reversal_of_id = ?").bind(id).execute(&mut **tx).await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------- kết chuyển cuối kỳ
 // Bút toán kết chuyển không đi qua ánh xạ (không nằm trong EVENTS) và chỉ tồn tại ở kỳ đã đóng
 // (mở lại kỳ thì xoá), nên dựng lại sổ các kỳ đang mở không đụng tới.
@@ -1286,5 +1327,19 @@ mod tests {
         assert_eq!(profit, dec(-30));
         assert_eq!(result, vec![l(4212, 30, 0), l(911, 0, 30)]);
         assert_eq!(closing_lines(&[], 911, 421), (vec![], vec![], Decimal::ZERO));
+    }
+
+    #[test]
+    fn check_manual_lines_can_doi() {
+        let z = Decimal::ZERO;
+        let half = Decimal::new(5, 1);
+        assert_eq!(check_manual_lines(&[(dec(100), z), (z, dec(60)), (z, dec(40))]), Ok(dec(100)));
+        assert_eq!(check_manual_lines(&[(half, z), (z, half)]), Ok(half));
+        assert!(check_manual_lines(&[(dec(100), z)]).is_err());
+        assert!(check_manual_lines(&[(dec(100), z), (z, dec(90))]).unwrap_err().contains("Tổng Nợ"));
+        assert!(check_manual_lines(&[(dec(100), dec(100)), (z, z)]).unwrap_err().starts_with("Dòng 1"));
+        assert!(check_manual_lines(&[(dec(100), z), (z, z)]).unwrap_err().starts_with("Dòng 2"));
+        assert!(check_manual_lines(&[(dec(-5), z), (z, dec(-5))]).unwrap_err().contains("âm"));
+        assert!(check_manual_lines(&[(Decimal::new(1001, 3), z), (z, Decimal::new(1001, 3))]).unwrap_err().contains("2 chữ số"));
     }
 }

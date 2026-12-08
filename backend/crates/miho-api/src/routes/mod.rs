@@ -21,6 +21,7 @@ pub mod files;
 pub mod inventory;
 pub mod landed_costs;
 pub mod lookups;
+pub mod manual_journal;
 pub mod notifications;
 pub mod options;
 pub mod partners;

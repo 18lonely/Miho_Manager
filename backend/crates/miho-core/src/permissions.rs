@@ -80,7 +80,10 @@ pub const FEATURES: &[FeatureDef] = &[
     ("accounting", "period", "Kỳ kế toán", &[("view", "Xem"), ("open", "Mở kỳ"), ("close", "Khoá kỳ"), ("reopen", "Mở lại kỳ")]),
     ("accounting", "account", "Hệ thống tài khoản", CRUD),
     ("accounting", "mapping", "Định khoản tự động", &[("view", "Xem"), ("update", "Sửa")]),
-    ("accounting", "journal", "Sổ nhật ký chung", &[("view", "Xem"), ("create", "Bút toán tay"), ("regenerate", "Sinh lại bút toán"), ("export", "Xuất Excel")]),
+    ("accounting", "journal", "Sổ nhật ký chung & bút toán tay", &[
+        ("view", "Xem"), ("create", "Bút toán tay: thêm / sửa / gửi duyệt"), ("approve", "Duyệt bút toán tay"),
+        ("cancel", "Huỷ bút toán tay"), ("regenerate", "Sinh lại bút toán"), ("export", "Xuất Excel"),
+    ]),
     ("accounting", "opening", "Số dư đầu kỳ", &[("view", "Xem"), ("update", "Nhập / sửa")]),
     // Báo cáo
     ("report", "sales", "Báo cáo bán hàng", VIEW_EXPORT),
