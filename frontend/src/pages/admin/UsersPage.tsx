@@ -30,11 +30,8 @@ interface RoleRow {
   data_scope: string;
 }
 
-const PASSWORD_RULES = [
-  { required: true, message: 'Nhập mật khẩu' },
-  { min: 8, message: 'Ít nhất 8 ký tự' },
-  { pattern: /(?=.*\p{L})(?=.*\d)/u, message: 'Phải có cả chữ và số' },
-];
+// Độ dài / loại ký tự do API kiểm theo chính sách mật khẩu trong Cấu hình hệ thống.
+const PASSWORD_RULES = [{ required: true, message: 'Nhập mật khẩu' }];
 
 export default function UsersPage() {
   const { can, user: me } = useAuth();

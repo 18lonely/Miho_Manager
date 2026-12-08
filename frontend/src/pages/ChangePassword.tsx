@@ -49,11 +49,7 @@ export default function ChangePassword() {
           <Form.Item
             name="next"
             label="Mật khẩu mới"
-            rules={[
-              { required: true, message: 'Nhập mật khẩu mới' },
-              { min: 8, message: 'Ít nhất 8 ký tự' },
-              { pattern: /(?=.*\p{L})(?=.*\d)/u, message: 'Phải có cả chữ và số' },
-            ]}
+            rules={[{ required: true, message: 'Nhập mật khẩu mới' }]}
           >
             <Input.Password autoComplete="new-password" />
           </Form.Item>

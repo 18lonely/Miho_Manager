@@ -28,6 +28,14 @@ interface RateLimit {
   lockout_minutes: number;
 }
 
+interface PasswordPolicy {
+  min_length: number;
+  require_letter: boolean;
+  require_upper: boolean;
+  require_digit: boolean;
+  require_special: boolean;
+}
+
 interface Settings {
   company: Company;
   costing: { method: string };
@@ -35,6 +43,7 @@ interface Settings {
   purchase: { over_receipt_percent: number | null };
   aging_buckets: number[];
   rate_limit: RateLimit;
+  password_policy: PasswordPolicy;
 }
 
 const money = {
@@ -171,6 +180,28 @@ export default function SettingsPage() {
               rules={[{ required: true, message: 'Nhập các mốc' }]}>
               <Input style={{ width: 260 }} />
             </Form.Item>
+          </SettingCard>
+        </Col>
+        <Col xs={24} lg={12}>
+          <SettingCard title="Chính sách mật khẩu" settingKey="password_policy" initial={data.password_policy} canEdit={canEdit}>
+            <Form.Item name="min_length" label="Độ dài tối thiểu" rules={[{ required: true, message: 'Nhập số ký tự' }]}>
+              <InputNumber min={8} max={64} precision={0} addonAfter="ký tự" style={{ width: 200 }} />
+            </Form.Item>
+            <Row gutter={12}>
+              {([
+                ['require_letter', 'Có chữ cái'],
+                ['require_upper', 'Có chữ hoa'],
+                ['require_digit', 'Có chữ số'],
+                ['require_special', 'Có ký tự đặc biệt'],
+              ] as const).map(([name, label]) => (
+                <Col key={name} span={12}>
+                  <Form.Item name={name} label={label} valuePropName="checked"><Switch /></Form.Item>
+                </Col>
+              ))}
+            </Row>
+            <Typography.Paragraph type="secondary">
+              Áp dụng khi tạo người dùng, đặt lại và đổi mật khẩu; mật khẩu đang dùng không bị bắt đổi.
+            </Typography.Paragraph>
           </SettingCard>
         </Col>
         <Col xs={24}>

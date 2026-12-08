@@ -1,5 +1,5 @@
 //! Cấu hình hệ thống (`system_settings`): thông tin công ty (kèm logo), phương pháp giá vốn, ngưỡng duyệt đơn bán,
-//! % nhận vượt PO, nhóm tuổi nợ, giới hạn tần suất.
+//! % nhận vượt PO, nhóm tuổi nợ, giới hạn tần suất, chính sách mật khẩu.
 //!
 //! - Mỗi nhóm là một khoá trong `system_settings`; lưu đè các trường của màn hình, giữ nguyên trường khác đang có
 //!   trong JSON (vd `sales_approval.approver_role`).
@@ -7,10 +7,12 @@
 //!   bình quân cuối kỳ vì chưa có tính lại giá vốn cuối kỳ (kỳ đó không đóng được).
 //! - Lưu rate limit thì nạp lại ngay vào bộ nhớ của API.
 //! - `GET /settings/company` cho mọi người đăng nhập (in chứng từ cần tên, địa chỉ đơn vị).
+//! - Chính sách mật khẩu áp khi tạo người dùng, đặt lại và đổi mật khẩu; mật khẩu đang dùng không bị bắt đổi.
 
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use miho_core::security::PasswordPolicy;
 use miho_core::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -64,7 +66,7 @@ struct Purchase {
     over_receipt_percent: Option<f64>,
 }
 
-const KEYS: &[&str] = &["company", "costing", "sales_approval", "purchase", "aging_buckets", "rate_limit"];
+const KEYS: &[&str] = &["company", "costing", "sales_approval", "purchase", "aging_buckets", "rate_limit", "password_policy"];
 
 async fn read(state: &AppState, key: &str) -> ApiResult<Value> {
     let row: Option<(Value,)> = sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = ?")
@@ -72,6 +74,11 @@ async fn read(state: &AppState, key: &str) -> ApiResult<Value> {
         .fetch_optional(&state.db)
         .await?;
     Ok(row.map(|(v,)| v).unwrap_or(Value::Null))
+}
+
+/// Chính sách mật khẩu hiện hành; chưa có hoặc hỏng thì dùng mặc định (≥ 8 ký tự, có chữ và số).
+pub async fn password_policy(state: &AppState) -> ApiResult<PasswordPolicy> {
+    Ok(serde_json::from_value(read(state, "password_policy").await?).unwrap_or_default())
 }
 
 /// Thông tin công ty kèm link logo (ký HMAC, hết hạn sau 1 giờ).
@@ -91,7 +98,11 @@ async fn get_all(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
     user.require("admin.setting.view")?;
     let mut out = Map::new();
     for key in KEYS {
-        let v = if *key == "company" { company_json(&state).await? } else { read(&state, key).await? };
+        let v = match *key {
+            "company" => company_json(&state).await?,
+            "password_policy" => to_value(&password_policy(&state).await?)?,
+            _ => read(&state, key).await?,
+        };
         out.insert(key.to_string(), v);
     }
     Ok(Json(Value::Object(out)))
@@ -207,6 +218,14 @@ async fn validate(state: &AppState, key: &str, body: Value) -> ApiResult<Value> 
             let r: RateLimitSettings = parse(body)?;
             check_rate(&r)?;
             to_value(&r)?
+        }
+        "password_policy" => {
+            let p: PasswordPolicy = parse(body)?;
+            if !(PasswordPolicy::MIN_LENGTH_FLOOR..=PasswordPolicy::MIN_LENGTH_CEIL).contains(&p.min_length) {
+                let msg = format!("Từ {} đến {} ký tự", PasswordPolicy::MIN_LENGTH_FLOOR, PasswordPolicy::MIN_LENGTH_CEIL);
+                return Err(bad("min_length", &msg).into());
+            }
+            to_value(&p)?
         }
         _ => return Err(AppError::NotFound("Không có nhóm cấu hình này".into()).into()),
     })

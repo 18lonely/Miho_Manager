@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use miho_core::security::{hash_password, validate_password_policy};
+use miho_core::security::hash_password;
 use miho_core::text::normalize_phone;
 use miho_core::AppError;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::settings;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -237,7 +238,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
         return Err(AppError::field("username", "Tên đăng nhập 3–64 ký tự, chỉ gồm chữ không dấu, số, '.', '_' hoặc '-'").into());
     }
     let password = req.password.as_deref().unwrap_or_default();
-    validate_password_policy(password)?;
+    settings::password_policy(&state).await?.check("password", password)?;
     if req.role_ids.contains(&admin_role_id(&state).await?) && !is_admin(&user) {
         return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được gán vai trò quản trị").into());
     }
@@ -369,9 +370,7 @@ async fn reset_password(
 ) -> ApiResult<Json<Value>> {
     user.require("admin.user.reset_password")?;
     guard_admin_target(&state, &user, id).await?;
-    validate_password_policy(&req.new_password).map_err(|_| {
-        AppError::field("new_password", "Mật khẩu phải có ít nhất 8 ký tự, gồm cả chữ và số")
-    })?;
+    settings::password_policy(&state).await?.check("new_password", &req.new_password)?;
     let hash = hash_password(&req.new_password)?;
     let (username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
     let mut tx = state.db.begin().await?;

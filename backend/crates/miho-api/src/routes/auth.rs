@@ -7,7 +7,7 @@ use axum_extra::extract::cookie::{Cookie, SameSite};
 use axum_extra::extract::CookieJar;
 use chrono::{Duration, NaiveDateTime, Utc};
 use miho_core::audit::{self, ActivityEntry, Actor};
-use miho_core::security::{self, hash_password, random_token, sha256_hex, verify_password};
+use miho_core::security::{hash_password, random_token, sha256_hex, verify_password};
 use miho_core::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::auth::{AuthUser, Authz, DataScope, RequestCtx};
 use crate::error::ApiResult;
 use crate::middleware::hit;
+use crate::routes::settings;
 use crate::state::AppState;
 
 const REFRESH_COOKIE: &str = "miho_rt";
@@ -312,7 +313,7 @@ async fn change_password(
     if req.current_password == req.new_password {
         return Err(AppError::field("new_password", "Mật khẩu mới phải khác mật khẩu hiện tại").into());
     }
-    security::validate_password_policy(&req.new_password)?;
+    settings::password_policy(&state).await?.check("new_password", &req.new_password)?;
     let hash = hash_password(&req.new_password)?;
 
     let mut tx = state.db.begin().await?;
