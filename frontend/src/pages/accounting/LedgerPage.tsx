@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, Card, DatePicker, Select, Space, Table, Tabs } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
 import { useOptions } from '@/api/hooks';
@@ -93,12 +93,19 @@ function printLedger(d: LedgerData, from: string, to: string) {
     <tr class="b"><td colspan="6">Số dư cuối kỳ</td>${bal(d.closing)}</tr></tfoot></table>`);
 }
 
-/** Bảng cân đối phát sinh và Sổ cái theo bút toán đã ghi sổ (số dư đầu kỳ = luỹ kế bút toán trước ngày bắt đầu). */
+/** Bảng cân đối phát sinh và Sổ cái theo bút toán đã ghi sổ (số dư đầu kỳ = luỹ kế bút toán trước ngày bắt đầu).
+ *  `?account=<id>&from=&to=` mở thẳng Sổ cái của TK (liên kết từ báo cáo Lãi lỗ). */
 export default function LedgerPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState('tb');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
-  const [account, setAccount] = useState<number>();
+  const [params] = useSearchParams();
+  const initAccount = Number(params.get('account')) || undefined;
+  const [tab, setTab] = useState(initAccount ? 'ledger' : 'tb');
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(
+    params.get('from') && params.get('to')
+      ? [dayjs(params.get('from')), dayjs(params.get('to'))]
+      : [dayjs().startOf('month'), dayjs()],
+  );
+  const [account, setAccount] = useState<number | undefined>(initAccount);
   const { data: accounts } = useOptions('gl-accounts');
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');

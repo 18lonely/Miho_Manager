@@ -90,7 +90,7 @@ struct BalanceItem {
 }
 
 /// Tồn hàng Tốt của SKU trong kho (cộng mọi lô) — so với tồn tối thiểu.
-const WH_GOOD: &str = "(SELECT SUM(b2.qty_on_hand) FROM stock_balances b2
+pub const WH_GOOD: &str = "(SELECT SUM(b2.qty_on_hand) FROM stock_balances b2
      WHERE b2.variant_id = b.variant_id AND b2.warehouse_id = b.warehouse_id AND b2.stock_status = 'GOOD')";
 
 fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user: &AuthUser, today: NaiveDate) {
@@ -126,6 +126,16 @@ fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user
     }
 }
 
+/// Đơn giá tồn của dòng số dư `b`: FIFO theo các lớp còn lại (của chính lô nếu có lô); bình quân theo số dư giá trị SKU.
+pub fn unit_cost_sql(method: CostMethod) -> &'static str {
+    if method == CostMethod::Fifo {
+        "(SELECT SUM(cl.qty_remaining * cl.unit_cost) / NULLIF(SUM(cl.qty_remaining), 0) FROM cost_layers cl
+           WHERE cl.variant_id = b.variant_id AND cl.qty_remaining > 0 AND (b.lot_id IS NULL OR cl.lot_id = b.lot_id))"
+    } else {
+        "(SELECT ac.unit_cost FROM avg_costs ac WHERE ac.variant_id = b.variant_id)"
+    }
+}
+
 const BALANCE_FROM: &str = " FROM stock_balances b
     JOIN product_variants v ON v.id = b.variant_id
     JOIN products p ON p.id = v.product_id
@@ -145,14 +155,10 @@ async fn balances(State(state): State<AppState>, user: AuthUser, Query(q): Query
     push_balance_filters(&mut c, &q, &user, today);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
-    // Đơn giá tồn: FIFO theo các lớp còn lại (của chính lô nếu có lô); bình quân theo số dư giá trị SKU.
     let cost_expr = if !user.can("inventory.stock.view_value") {
         "NULL"
-    } else if cost_method_at(&state.db, today).await? == CostMethod::Fifo {
-        "(SELECT SUM(cl.qty_remaining * cl.unit_cost) / NULLIF(SUM(cl.qty_remaining), 0) FROM cost_layers cl
-           WHERE cl.variant_id = b.variant_id AND cl.qty_remaining > 0 AND (b.lot_id IS NULL OR cl.lot_id = b.lot_id))"
     } else {
-        "(SELECT ac.unit_cost FROM avg_costs ac WHERE ac.variant_id = b.variant_id)"
+        unit_cost_sql(cost_method_at(&state.db, today).await?)
     };
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT b.id, b.variant_id, v.sku, v.name AS variant_name, u.name AS unit_name, b.warehouse_id,

@@ -24,6 +24,7 @@ pub mod partners;
 pub mod price_lists;
 pub mod products;
 pub mod purchase_orders;
+pub mod reports;
 pub mod returns;
 pub mod roles;
 pub mod sales_orders;
@@ -57,6 +58,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/cash-vouchers", cash_vouchers::router())
         .nest("/debts", debts::router())
         .nest("/accounting", accounting::router())
+        .nest("/reports", reports::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

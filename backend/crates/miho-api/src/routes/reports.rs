@@ -1,0 +1,232 @@
+//! Báo cáo quản trị (§5.13): Tổng quan và Lãi lỗ theo tháng.
+//!
+//! - Doanh thu thuần, giá vốn, lãi gộp, lãi lỗ đọc từ bút toán đã ghi sổ (`miho_core::report::build_pnl`) nên khớp
+//!   Bảng cân đối phát sinh; bỏ qua bút toán nháp và bút toán kết chuyển (có dòng TK 911).
+//! - Tổng quan chỉ trả phần người dùng có quyền xem; số đơn, tồn kho lọc theo phạm vi dữ liệu.
+
+use axum::extract::{Query, State};
+use axum::routing::get;
+use axum::{Json, Router};
+use chrono::{Duration, NaiveDate, Utc};
+use miho_core::report::{build_pnl, pnl_prefixes, PnlAccount, PnlCell, PnlRow};
+use miho_core::stock::{cost_method_at, vn_date};
+use miho_core::AppError;
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{MySql, MySqlPool, QueryBuilder};
+
+use crate::auth::{AuthUser, DataScope};
+use crate::error::ApiResult;
+use crate::routes::cash_accounts::movement_sql;
+use crate::routes::inventory::{unit_cost_sql, WH_GOOD};
+use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
+use crate::state::AppState;
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/overview", get(overview)).route("/pnl", get(pnl))
+}
+
+/// Phát sinh các TK của báo cáo lãi lỗ trong khoảng ngày; `monthly` thì cột = tháng − 1, không thì một cột.
+async fn pnl_cells(db: &MySqlPool, from: NaiveDate, to: NaiveDate, monthly: bool) -> ApiResult<Vec<PnlCell>> {
+    let col = if monthly { "MONTH(e.entry_date) - 1" } else { "0" };
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT a.code, CAST({col} AS UNSIGNED), SUM(l.debit), SUM(l.credit)
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
+          WHERE e.status <> 'DRAFT' AND e.entry_date BETWEEN "
+    ));
+    qb.push_bind(from).push(" AND ").push_bind(to).push(" AND (");
+    let mut sep = qb.separated(" OR ");
+    for p in pnl_prefixes() {
+        sep.push("a.code LIKE ").push_bind_unseparated(format!("{p}%"));
+    }
+    qb.push(
+        ") AND NOT EXISTS (SELECT 1 FROM journal_lines x JOIN gl_accounts xa ON xa.id = x.gl_account_id
+                            WHERE x.entry_id = e.id AND xa.code LIKE '911%')
+          GROUP BY a.code, 2",
+    );
+    let rows: Vec<(String, u64, Decimal, Decimal)> = qb.build_query_as().fetch_all(db).await?;
+    Ok(rows.into_iter().map(|(code, col, debit, credit)| PnlCell { code, col: col as usize, debit, credit }).collect())
+}
+
+async fn pnl_accounts(db: &MySqlPool) -> ApiResult<Vec<PnlAccount>> {
+    let rows: Vec<(u64, String, String, i8)> =
+        sqlx::query_as("SELECT id, code, name, level FROM gl_accounts ORDER BY code").fetch_all(db).await?;
+    Ok(rows.into_iter().map(|(id, code, name, level)| PnlAccount { id, code, name, level }).collect())
+}
+
+fn check_range(from: NaiveDate, to: NaiveDate) -> ApiResult<()> {
+    if from > to {
+        return Err(AppError::field("from", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc").into());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- lãi lỗ theo tháng
+
+#[derive(Deserialize)]
+struct PnlQuery {
+    year: i32,
+}
+
+/// Lãi lỗ 12 tháng của một năm (năm tài chính bắt đầu tháng 1) kèm cột cả năm.
+async fn pnl(State(state): State<AppState>, user: AuthUser, Query(q): Query<PnlQuery>) -> ApiResult<Json<Value>> {
+    user.require("report.profit.view")?;
+    let (Some(from), Some(to)) = (NaiveDate::from_ymd_opt(q.year, 1, 1), NaiveDate::from_ymd_opt(q.year, 12, 31)) else {
+        return Err(AppError::field("year", "Năm không hợp lệ").into());
+    };
+    let cells = pnl_cells(&state.db, from, to, true).await?;
+    let rows = build_pnl(&pnl_accounts(&state.db).await?, &cells, 12);
+    Ok(Json(json!({ "year": q.year, "items": rows })))
+}
+
+// ---------------------------------------------------------------- tổng quan
+
+#[derive(Deserialize)]
+struct OverviewQuery {
+    from: NaiveDate,
+    to: NaiveDate,
+}
+
+fn total_of(rows: &[PnlRow], key: &str) -> Decimal {
+    rows.iter().find(|r| r.key == key).and_then(|r| r.amounts.last().copied()).unwrap_or_default()
+}
+
+/// Tỷ lệ % làm tròn 2 chữ số; mẫu số 0 thì không có.
+fn percent(part: Decimal, whole: Decimal) -> Option<Decimal> {
+    (!whole.is_zero()).then(|| (part * Decimal::from(100) / whole).round_dp(2))
+}
+
+/// Lọc đơn bán theo phạm vi: kho được gán, Sales (OWN) chỉ đơn mình phụ trách.
+fn push_order_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+    push_warehouse_scope(qb, user, "so.warehouse_id");
+    if user.authz.data_scope == DataScope::Own {
+        qb.push(" AND so.salesperson_id = ").push_bind(user.id);
+    }
+}
+
+/// Số dư và phần quá hạn của công nợ phải thu (AR) / phải trả (AP); Sales (OWN) chỉ KH mình phụ trách.
+async fn debt_totals(state: &AppState, user: &AuthUser, side: &str, today: NaiveDate) -> ApiResult<Value> {
+    let (due_col, balance) = if side == "AR" { ("debit", "e.debit - e.credit") } else { ("credit", "e.credit - e.debit") };
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT COALESCE(SUM({balance}), 0),
+                COALESCE(SUM(CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
+    ));
+    qb.push_bind(today).push(format!(
+        " THEN e.open_amount ELSE 0 END), 0),
+                COUNT(DISTINCT CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
+    ));
+    qb.push_bind(today).push(" THEN e.partner_id END)
+           FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = ")
+        .push_bind(side.to_string());
+    if side == "AR" && user.authz.data_scope == DataScope::Own {
+        qb.push(" AND p.owner_user_id = ").push_bind(user.id);
+    }
+    let (balance, overdue, overdue_partners): (Decimal, Decimal, i64) = qb.build_query_as().fetch_one(&state.db).await?;
+    Ok(json!({ "balance": balance, "overdue": overdue, "overdue_partners": overdue_partners }))
+}
+
+/// Tổng quan trong khoảng ngày: doanh thu thuần, lãi gộp, đơn hàng; tiền quỹ, công nợ, giá trị tồn và các cảnh báo hiện tại.
+async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query<OverviewQuery>) -> ApiResult<Json<Value>> {
+    user.require("report.dashboard.view")?;
+    check_range(q.from, q.to)?;
+    let today = vn_date(Utc::now());
+    let mut out = serde_json::Map::new();
+
+    // Doanh thu thuần, giá vốn, lãi gộp theo sổ.
+    if user.can("report.profit.view") {
+        let rows = build_pnl(&pnl_accounts(&state.db).await?, &pnl_cells(&state.db, q.from, q.to, false).await?, 1);
+        let net_revenue = total_of(&rows, "net_revenue");
+        let gross_profit = total_of(&rows, "gross_profit");
+        out.insert("profit".into(), json!({
+            "net_revenue": net_revenue,
+            "cogs": total_of(&rows, "cogs"),
+            "gross_profit": gross_profit,
+            "gross_margin": percent(gross_profit, net_revenue),
+            "profit_before_tax": total_of(&rows, "profit_before_tax"),
+        }));
+    }
+
+    // Đơn bán theo ngày đơn (không tính đơn giao đổi).
+    if user.can("sales.order.view") {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT COALESCE(SUM(so.status NOT IN ('DRAFT', 'CANCELLED')), 0),
+                    COALESCE(SUM(CASE WHEN so.status NOT IN ('DRAFT', 'CANCELLED') THEN so.total_amount ELSE 0 END), 0),
+                    COALESCE(SUM(so.status = 'CANCELLED'), 0),
+                    COALESCE(SUM(so.status <> 'DRAFT'), 0),
+                    COALESCE(SUM(so.status NOT IN ('DRAFT', 'CANCELLED') AND EXISTS (
+                        SELECT 1 FROM return_orders r WHERE r.origin_type = 'SO' AND r.origin_id = so.id
+                           AND r.return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND r.status = 'COMPLETED')), 0)
+               FROM sales_orders so WHERE so.source_return_id IS NULL AND so.order_date >= ",
+        );
+        qb.push_bind(vn_day_start(q.from)).push(" AND so.order_date < ").push_bind(vn_day_start(q.to + Duration::days(1)));
+        push_order_scope(&mut qb, &user);
+        let (orders, value, cancelled, all, returned): (Decimal, Decimal, Decimal, Decimal, Decimal) =
+            qb.build_query_as().fetch_one(&state.db).await?;
+        out.insert("orders".into(), json!({
+            "count": orders,
+            "value": value,
+            "aov": (!orders.is_zero()).then(|| (value / orders).round_dp(0)),
+            "cancelled": cancelled,
+            "cancel_rate": percent(cancelled, all),
+            "returned": returned,
+            "return_rate": percent(returned, orders),
+        }));
+        let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM sales_orders so WHERE so.status = 'PENDING_APPROVAL'");
+        push_order_scope(&mut qb, &user);
+        let (pending,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
+        out.insert("pending_approval".into(), json!(pending));
+    }
+
+    // Tiền hiện có các quỹ đang dùng.
+    if user.can("cash.account.view") || user.can("cash.book.view") {
+        let rows: Vec<(u64, String, Decimal)> = sqlx::query_as(&format!(
+            "SELECT a.id, a.name, a.opening_balance + {} FROM cash_accounts a WHERE a.is_active = 1
+              ORDER BY a.is_default DESC, a.code",
+            movement_sql(false)
+        ))
+        .fetch_all(&state.db)
+        .await?;
+        let total: Decimal = rows.iter().map(|r| r.2).sum();
+        let accounts: Vec<Value> = rows.into_iter().map(|(id, name, balance)| json!({ "id": id, "name": name, "balance": balance })).collect();
+        out.insert("cash".into(), json!({ "total": total, "accounts": accounts }));
+    }
+
+    if user.can("debt.receivable.view") {
+        out.insert("receivable".into(), debt_totals(&state, &user, "AR", today).await?);
+    }
+    if user.can("debt.payable.view") {
+        out.insert("payable".into(), debt_totals(&state, &user, "AP", today).await?);
+    }
+
+    // Tồn kho: giá trị (theo quyền), số SKU × kho dưới tồn tối thiểu, số dòng tồn cận date / hết hạn.
+    if user.can("inventory.stock.view") {
+        if user.can("inventory.stock.view_value") {
+            let mut qb = QueryBuilder::<MySql>::new(format!(
+                "SELECT CAST(COALESCE(SUM(b.qty_on_hand * {}), 0) AS DECIMAL(19,2)) FROM stock_balances b WHERE b.qty_on_hand > 0",
+                unit_cost_sql(cost_method_at(&state.db, today).await?)
+            ));
+            push_warehouse_scope(&mut qb, &user, "b.warehouse_id");
+            let (value,): (Decimal,) = qb.build_query_as().fetch_one(&state.db).await?;
+            out.insert("stock_value".into(), json!(value.round_dp(0)));
+        }
+        let mut qb = QueryBuilder::<MySql>::new(format!(
+            "SELECT COUNT(DISTINCT b.variant_id, b.warehouse_id) FROM stock_balances b
+               JOIN variant_min_stocks ms ON ms.variant_id = b.variant_id AND ms.warehouse_id = b.warehouse_id
+              WHERE b.stock_status = 'GOOD' AND ms.min_qty IS NOT NULL AND COALESCE({WH_GOOD}, 0) < ms.min_qty"
+        ));
+        push_warehouse_scope(&mut qb, &user, "b.warehouse_id");
+        let (low,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
+        let mut qb = QueryBuilder::<MySql>::new("SELECT COALESCE(SUM(lo.exp_date >= ");
+        qb.push_bind(today).push(" AND lo.exp_date <= DATE_ADD(").push_bind(today)
+            .push(", INTERVAL COALESCE(p.expiry_warning_days, 0) DAY)), 0), COALESCE(SUM(lo.exp_date < ").push_bind(today)
+            .push("), 0) FROM stock_balances b JOIN lots lo ON lo.id = b.lot_id
+               JOIN product_variants v ON v.id = b.variant_id JOIN products p ON p.id = v.product_id
+              WHERE b.qty_on_hand > 0");
+        push_warehouse_scope(&mut qb, &user, "b.warehouse_id");
+        let (expiring, expired): (Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
+        out.insert("stock_alerts".into(), json!({ "low": low, "expiring": expiring, "expired": expired }));
+    }
+
+    Ok(Json(Value::Object(out)))
+}
