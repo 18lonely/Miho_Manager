@@ -20,6 +20,7 @@ pub mod files;
 pub mod inventory;
 pub mod landed_costs;
 pub mod lookups;
+pub mod notifications;
 pub mod options;
 pub mod partners;
 pub mod price_lists;
@@ -61,6 +62,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/expenses", expenses::router())
         .nest("/accounting", accounting::router())
         .nest("/reports", reports::router())
+        .nest("/notifications", notifications::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

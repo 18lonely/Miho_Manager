@@ -29,6 +29,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -576,7 +577,7 @@ struct ReasonReq {
 async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, perm: &str, reason: Option<String>) -> ApiResult<Detail> {
     user.require(perm)?;
     let mut tx = state.db.begin().await?;
-    let (code, status, ..) = lock(&mut tx, user, id).await?;
+    let (code, status, wh, ..) = lock(&mut tx, user, id).await?;
     let next = next_status(&status, action)?;
     if action == Action::Submit {
         let (left,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM stock_count_lines WHERE count_id = ? AND counted_qty IS NULL")
@@ -596,7 +597,19 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
     };
     log_change(&mut *tx, &user.actor, verb, "inventory", "stock_count", id, Some(&code), Some(json!({ "status": status })),
         Some(json!({ "status": next, "reason": reason }))).await?;
+    let notified = if action == Action::Submit {
+        let note = Note {
+            kind: "COUNT_PENDING_APPROVAL",
+            title: format!("Phiếu kiểm kê {code} chờ duyệt chênh lệch"),
+            body: None,
+            link: Some(format!("/inventory/counts?open={id}")),
+        };
+        notify::to_permission(&mut tx, "inventory.count.approve", Scope::Warehouse(wh), true, Some(user.id), &note).await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
+    notify::publish(state, &notified).await;
     load_detail(state, user, id).await
 }
 

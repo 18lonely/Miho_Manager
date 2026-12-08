@@ -1291,6 +1291,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "chrono",
+ "futures-util",
  "hex",
  "hmac",
  "ipnet",

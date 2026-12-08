@@ -23,6 +23,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{doc_datetime, insert_lines, push_warehouse_scope, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -527,7 +528,20 @@ async fn transition(
     }
     log_change(&mut *tx, &user.actor, action, "purchase", "purchase_order", id, Some(&before.header.code),
         Some(json!({ "status": before.header.status })), Some(json!({ "status": to }))).await?;
+    let notified = if to == "PENDING_APPROVAL" {
+        let note = Note {
+            kind: "PO_PENDING_APPROVAL",
+            title: format!("Đơn mua {} chờ duyệt", before.header.code),
+            body: None,
+            link: Some(format!("/purchase/orders?open={id}")),
+        };
+        notify::to_permission(&mut tx, "purchase.order.approve", Scope::Warehouse(before.header.warehouse_id), true, Some(user.id), &note)
+            .await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
+    notify::publish(state, &notified).await;
     Ok(Json(load_detail(state, user, id).await?))
 }
 

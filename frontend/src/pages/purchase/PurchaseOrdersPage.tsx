@@ -9,7 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 
 interface PoRow {
@@ -305,6 +305,7 @@ export default function PurchaseOrdersPage() {
   };
 
   const close = () => { setEditing(null); setDetail(null); };
+  useOpenParam(open);
 
   const save = useMutation({
     mutationFn: async ({ values, submit }: { values: Record<string, unknown>; submit: boolean }) => {

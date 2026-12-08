@@ -29,6 +29,7 @@ use sqlx::{Executor, MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::{ApiError, ApiResult};
+use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
@@ -1099,9 +1100,10 @@ async fn confirm(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     let mut tx = state.db.begin().await?;
     let o = lock(&mut tx, &user, id, &["DRAFT"]).await?;
     let reasons = check_approval(&mut tx, id, &o).await?;
-    if reasons.is_empty() {
+    let notified = if reasons.is_empty() {
         reserve_order(&mut tx, id, o.warehouse_id).await?;
         set_status(&mut tx, &user, id, &o, "CONFIRMED", ", confirmed_at = NOW(3)", "CONFIRM", None).await?;
+        notify_to_issue(&mut tx, &user, id, &o).await?
     } else {
         let list: Vec<Value> = reasons.iter().map(|(code, msg)| json!({ "rule": code, "message": msg })).collect();
         sqlx::query("INSERT INTO approval_requests (doc_type, doc_id, reasons, requested_by) VALUES ('SO', ?, ?, ?)")
@@ -1112,9 +1114,45 @@ async fn confirm(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
             .await?;
         set_status(&mut tx, &user, id, &o, "PENDING_APPROVAL", ", approval_status = 'PENDING'", "SUBMIT",
             Some(json!({ "reasons": list }))).await?;
-    }
+        let note = Note {
+            kind: "SO_PENDING_APPROVAL",
+            title: format!("Đơn {} chờ duyệt", o.code),
+            body: Some(reasons.iter().map(|(_, msg)| msg.as_str()).collect::<Vec<_>>().join("; ")),
+            link: Some(format!("/sales/orders?open={id}")),
+        };
+        notify::to_permission(&mut tx, "sales.order.approve", Scope::Warehouse(o.warehouse_id), true, Some(user.id), &note).await?
+    };
     tx.commit().await?;
+    notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+/// Đơn vừa xác nhận / duyệt: báo người xuất kho của kho xuất (không gửi ADMIN để tránh làm phiền).
+async fn notify_to_issue(tx: &mut Tx<'_>, user: &AuthUser, id: u64, o: &Locked) -> ApiResult<Vec<u64>> {
+    let note = Note {
+        kind: "SO_TO_ISSUE",
+        title: format!("Đơn {} chờ xuất kho", o.code),
+        body: None,
+        link: Some(format!("/sales/orders?open={id}")),
+    };
+    Ok(notify::to_permission(tx, "inventory.issue.post", Scope::Warehouse(o.warehouse_id), false, Some(user.id), &note).await?)
+}
+
+/// Báo người gửi duyệt kết quả duyệt / từ chối đơn.
+async fn notify_requester(tx: &mut Tx<'_>, user: &AuthUser, id: u64, o: &Locked, approved: bool, comment: Option<&str>) -> ApiResult<Vec<u64>> {
+    let requester: Option<(Option<u64>,)> =
+        sqlx::query_as("SELECT requested_by FROM approval_requests WHERE doc_type = 'SO' AND doc_id = ? ORDER BY id DESC LIMIT 1")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some(to) = requester.and_then(|r| r.0).filter(|&u| u != user.id) else { return Ok(Vec::new()) };
+    let note = Note {
+        kind: if approved { "SO_APPROVED" } else { "SO_REJECTED" },
+        title: format!("Đơn {} {}", o.code, if approved { "đã được duyệt" } else { "bị từ chối duyệt" }),
+        body: comment.map(str::to_string),
+        link: Some(format!("/sales/orders?open={id}")),
+    };
+    Ok(notify::send(tx, vec![to], &note).await?)
 }
 
 #[derive(Deserialize)]
@@ -1144,9 +1182,12 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     let o = lock(&mut tx, &user, id, &["PENDING_APPROVAL"]).await?;
     decide(&mut tx, id, "APPROVED", user.id, non_empty(comment.as_deref())).await?;
     reserve_order(&mut tx, id, o.warehouse_id).await?;
+    let mut notified = notify_requester(&mut tx, &user, id, &o, true, non_empty(comment.as_deref())).await?;
+    notified.extend(notify_to_issue(&mut tx, &user, id, &o).await?);
     set_status(&mut tx, &user, id, &o, "CONFIRMED", ", approval_status = 'APPROVED', confirmed_at = NOW(3)", "APPROVE",
         comment.map(|c| json!({ "comment": c }))).await?;
     tx.commit().await?;
+    notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
@@ -1156,9 +1197,11 @@ async fn reject(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let mut tx = state.db.begin().await?;
     let o = lock(&mut tx, &user, id, &["PENDING_APPROVAL"]).await?;
     decide(&mut tx, id, "REJECTED", user.id, non_empty(comment.as_deref())).await?;
+    let notified = notify_requester(&mut tx, &user, id, &o, false, non_empty(comment.as_deref())).await?;
     set_status(&mut tx, &user, id, &o, "DRAFT", ", approval_status = 'REJECTED'", "REJECT", comment.map(|c| json!({ "comment": c })))
         .await?;
     tx.commit().await?;
+    notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 

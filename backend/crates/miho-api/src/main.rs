@@ -17,6 +17,7 @@ mod bootstrap;
 mod common;
 mod error;
 mod middleware;
+mod notify;
 mod routes;
 mod state;
 mod storage;
@@ -52,9 +53,12 @@ async fn main() -> anyhow::Result<()> {
         redis,
         rate: Arc::new(RwLock::new(RateLimitSettings::default())),
         storage,
+        notify: tokio::sync::broadcast::channel(256).0,
     };
     state.reload_settings().await?;
     spawn_settings_reloader(state.clone());
+    notify::spawn_listener(cfg.redis_url.clone(), state.notify.clone());
+    notify::spawn_daily_alerts(state.clone());
 
     let app = Router::new()
         .nest("/api/v1", routes::api_router())

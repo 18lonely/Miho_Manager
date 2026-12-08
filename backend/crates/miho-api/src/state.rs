@@ -6,7 +6,7 @@ use miho_core::security::JwtKeys;
 use redis::aio::ConnectionManager;
 use serde::Deserialize;
 use sqlx::MySqlPool;
-use tokio::sync::RwLock;
+use tokio::sync::{broadcast, RwLock};
 
 use crate::storage::Storage;
 
@@ -46,6 +46,8 @@ pub struct AppState {
     pub trusted_proxy: IpNet,
     pub rate: Arc<RwLock<RateLimitSettings>>,
     pub storage: Arc<Storage>,
+    /// Mã người dùng vừa có thông báo mới (từ kênh Redis), cho các luồng SSE.
+    pub notify: broadcast::Sender<u64>,
 }
 
 impl AppState {

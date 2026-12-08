@@ -34,6 +34,10 @@ export function setSessionListener(fn: (res: TokenRes | null) => void) {
   onSessionChange = fn;
 }
 
+export function getAccessToken() {
+  return accessToken;
+}
+
 export function applySession(res: TokenRes | null) {
   accessToken = res?.access_token ?? null;
   onSessionChange?.(res);

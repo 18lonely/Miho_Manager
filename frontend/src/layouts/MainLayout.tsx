@@ -4,6 +4,7 @@ import { KeyOutlined, LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { MENU, filterMenu, findPermission, type MenuNode } from './menu';
+import NotificationBell from './NotificationBell';
 
 const { Header, Sider, Content } = Layout;
 
@@ -44,7 +45,8 @@ export default function MainLayout() {
         />
       </Sider>
       <Layout>
-        <Header style={{ background: token.colorBgContainer, padding: '0 24px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+        <Header style={{ background: token.colorBgContainer, padding: '0 24px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 16, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+          <NotificationBell />
           <Dropdown
             menu={{
               items: [

@@ -28,6 +28,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -494,7 +495,15 @@ async fn ship(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>
         .await?;
     log_change(&mut *tx, &user.actor, "SHIP", "inventory", "stock_transfer", id, Some(&code), None, Some(json!({ "out_document_id": doc })))
         .await?;
+    let note = Note {
+        kind: "TRANSFER_INCOMING",
+        title: format!("Phiếu chuyển kho {code} đang chuyển đến"),
+        body: None,
+        link: Some(format!("/inventory/transfers?open={id}")),
+    };
+    let notified = notify::to_permission(&mut tx, "inventory.transfer.receive", Scope::Warehouse(to), false, Some(user.id), &note).await?;
     tx.commit().await?;
+    notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
@@ -514,7 +523,7 @@ struct ReceiveReq {
 async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReceiveReq>) -> ApiResult<Json<Detail>> {
     user.require("inventory.transfer.receive")?;
     let mut tx = state.db.begin().await?;
-    let (code, status, _, to, ..) = lock(&mut tx, id).await?;
+    let (code, status, from, to, ..) = lock(&mut tx, id).await?;
     if status != "IN_TRANSIT" {
         return Err(AppError::Conflict(format!("Phiếu {code} không ở trạng thái đang chuyển")).into());
     }
@@ -575,7 +584,20 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     .await?;
     log_change(&mut *tx, &user.actor, "RECEIVE", "inventory", "stock_transfer", id, Some(&code), None,
         Some(json!({ "in_document_id": in_doc, "shortage_document_id": short_doc, "request": req }))).await?;
+    // Nhận thiếu: báo người xuất chuyển của kho nguồn và quản trị để xử lý hàng thiếu (Nợ 1381).
+    let notified = if short.is_empty() {
+        Vec::new()
+    } else {
+        let note = Note {
+            kind: "TRANSFER_SHORTAGE",
+            title: format!("Phiếu chuyển kho {code} nhận thiếu hàng"),
+            body: Some(format!("{} dòng hàng nhận thiếu, đã ghi hàng thiếu chờ xử lý", short.len())),
+            link: Some(format!("/inventory/transfers?open={id}")),
+        };
+        notify::to_permission(&mut tx, "inventory.transfer.ship", Scope::Warehouse(from), true, Some(user.id), &note).await?
+    };
     tx.commit().await?;
+    notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 

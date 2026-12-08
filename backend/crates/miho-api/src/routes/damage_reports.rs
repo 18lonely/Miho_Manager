@@ -28,6 +28,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::notify::{self, Note, Scope};
 use crate::routes::files::signed_url;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -402,7 +403,7 @@ struct ReasonReq {
 async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, perm: &str, body: ReasonReq) -> ApiResult<Detail> {
     user.require(perm)?;
     let mut tx = state.db.begin().await?;
-    let (code, disp, status, ..) = lock(&mut tx, user, id).await?;
+    let (code, disp, status, wh, _) = lock(&mut tx, user, id).await?;
     let next = next_status(disp, &status, action)?;
     // Duyệt ghi người duyệt; trả về nháp xoá người duyệt; thao tác khác giữ nguyên.
     let approver = match action {
@@ -425,7 +426,19 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
     };
     log_change(&mut *tx, &user.actor, verb, "inventory", "damage_report", id, Some(&code), Some(json!({ "status": status })),
         Some(json!({ "status": next, "reason": non_empty(body.reason.as_deref()) }))).await?;
+    let notified = if action == Action::Submit {
+        let note = Note {
+            kind: "DAMAGE_PENDING_APPROVAL",
+            title: format!("Phiếu hàng lỗi {code} chờ duyệt huỷ"),
+            body: None,
+            link: Some(format!("/inventory/damages?open={id}")),
+        };
+        notify::to_permission(&mut tx, "inventory.damage.approve", Scope::Warehouse(wh), true, Some(user.id), &note).await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
+    notify::publish(state, &notified).await;
     load_detail(state, user, id).await
 }
 
