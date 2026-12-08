@@ -57,7 +57,7 @@ export default function MainLayout() {
             }}
           >
             <Space style={{ cursor: 'pointer' }}>
-              <Avatar size="small" icon={<UserOutlined />} />
+              <Avatar size="small" src={user?.avatar_url ?? undefined} icon={<UserOutlined />} />
               <Typography.Text>{user?.full_name}</Typography.Text>
             </Space>
           </Dropdown>

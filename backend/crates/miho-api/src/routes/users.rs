@@ -1,4 +1,5 @@
-//! Quản lý người dùng: thêm/sửa, gán vai trò & kho, khoá/mở khoá, đặt lại mật khẩu.
+//! Quản lý người dùng: thêm/sửa (kèm ảnh đại diện), gán vai trò & kho, khoá/mở khoá, đặt lại mật khẩu,
+//! xem phiên đang hoạt động, buộc đăng xuất mọi phiên.
 //! Mọi thay đổi quyền/trạng thái đều tăng `users.version` để token cũ hết hiệu lực ngay.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::files::signed_url;
 use crate::routes::settings;
 use crate::state::AppState;
 
@@ -27,6 +29,8 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/lock", post(lock))
         .route("/{id}/unlock", post(unlock))
         .route("/{id}/reset-password", post(reset_password))
+        .route("/{id}/sessions", get(sessions))
+        .route("/{id}/logout-all", post(logout_all))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -45,12 +49,22 @@ struct UserRow {
     created_at: DateTime<Utc>,
     version: u32,
     role_names: Option<String>,
+    avatar_file_id: Option<u64>,
+    #[sqlx(skip)]
+    avatar_url: Option<String>,
+}
+
+impl UserRow {
+    fn with_avatar(mut self, state: &AppState) -> Self {
+        self.avatar_url = self.avatar_file_id.map(|id| signed_url(state, id));
+        self
+    }
 }
 
 const USER_SELECT: &str = "SELECT u.id, u.username, u.full_name, u.email, u.phone, u.department_id, d.name AS department_name,
         u.status, u.must_change_password, u.locked_until, u.last_login_at, u.created_at, u.version,
         (SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', ') FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-          WHERE ur.user_id = u.id) AS role_names
+          WHERE ur.user_id = u.id) AS role_names, u.avatar_file_id
    FROM users u LEFT JOIN departments d ON d.id = u.department_id";
 
 #[derive(Deserialize)]
@@ -99,6 +113,7 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
     push_filters(&mut qb, &q);
     qb.push(" ORDER BY u.username LIMIT ").push_bind(q.pq().size()).push(" OFFSET ").push_bind(q.pq().offset());
     let rows = qb.build_query_as::<UserRow>().fetch_all(&state.db).await?;
+    let rows = rows.into_iter().map(|r| r.with_avatar(&state)).collect();
     Ok(Json(Page::new(rows, total, &q.pq())))
 }
 
@@ -111,7 +126,7 @@ struct UserDetail {
 }
 
 async fn load_detail(state: &AppState, id: u64) -> ApiResult<UserDetail> {
-    let user = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT} WHERE u.id = ?")).bind(id).fetch_one(&state.db).await?;
+    let user = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT} WHERE u.id = ?")).bind(id).fetch_one(&state.db).await?.with_avatar(state);
     let role_ids: Vec<(u64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
     let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
     Ok(UserDetail { user, role_ids: role_ids.into_iter().map(|x| x.0).collect(), warehouse_ids: wh.into_iter().map(|x| x.0).collect() })
@@ -171,6 +186,7 @@ struct UserReq {
     email: Option<String>,
     phone: Option<String>,
     department_id: Option<u64>,
+    avatar_file_id: Option<u64>,
     password: Option<String>,
     #[serde(default)]
     role_ids: Vec<u64>,
@@ -211,6 +227,16 @@ fn clean(req: &UserReq) -> Result<Clean, AppError> {
     if errors.is_empty() { Ok(Clean { full_name, email, phone }) } else { Err(AppError::Validation(errors)) }
 }
 
+/// Ảnh đại diện phải là file ảnh đã tải lên.
+async fn check_avatar(state: &AppState, avatar_file_id: Option<u64>) -> ApiResult<()> {
+    let Some(id) = avatar_file_id else { return Ok(()) };
+    let mime: Option<(String,)> = sqlx::query_as("SELECT mime_type FROM files WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    if !mime.is_some_and(|(m,)| m.starts_with("image/")) {
+        return Err(AppError::field("avatar_file_id", "Ảnh đại diện phải là file ảnh đã tải lên").into());
+    }
+    Ok(())
+}
+
 async fn set_links(tx: &mut Transaction<'_, MySql>, user_id: u64, role_ids: &[u64], warehouse_ids: &[u64]) -> ApiResult<()> {
     sqlx::query("DELETE FROM user_roles WHERE user_id = ?").bind(user_id).execute(&mut **tx).await?;
     for r in role_ids {
@@ -242,18 +268,20 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
     if req.role_ids.contains(&admin_role_id(&state).await?) && !is_admin(&user) {
         return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được gán vai trò quản trị").into());
     }
+    check_avatar(&state, req.avatar_file_id).await?;
     let hash = hash_password(password)?;
 
     let mut tx = state.db.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO users (username, full_name, email, phone, department_id, password_hash, must_change_password, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+        "INSERT INTO users (username, full_name, email, phone, department_id, avatar_file_id, password_hash, must_change_password, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
     )
     .bind(&username)
     .bind(&c.full_name)
     .bind(&c.email)
     .bind(&c.phone)
     .bind(req.department_id)
+    .bind(req.avatar_file_id)
     .bind(hash)
     .bind(user.id)
     .execute(&mut *tx)
@@ -262,7 +290,8 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
     set_links(&mut tx, id, &req.role_ids, &req.warehouse_ids).await?;
     log_change(&mut *tx, &user.actor, "CREATE", "admin", "user", id, Some(&username), None,
         Some(json!({ "username": username, "full_name": c.full_name, "email": c.email, "phone": c.phone,
-            "department_id": req.department_id, "role_ids": req.role_ids, "warehouse_ids": req.warehouse_ids }))).await?;
+            "department_id": req.department_id, "avatar_file_id": req.avatar_file_id, "role_ids": req.role_ids,
+            "warehouse_ids": req.warehouse_ids }))).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -276,6 +305,7 @@ async fn update(
     user.require("admin.user.update")?;
     guard_admin_target(&state, &user, id).await?;
     let c = clean(&req)?;
+    check_avatar(&state, req.avatar_file_id).await?;
     let before = load_detail(&state, id).await?;
     if req.version.is_some_and(|v| v != before.user.version) {
         return Err(AppError::Conflict("Người dùng đã được người khác cập nhật, vui lòng tải lại".into()).into());
@@ -292,12 +322,14 @@ async fn update(
         ensure_other_active_admin(&mut tx, id).await?;
     }
     sqlx::query(
-        "UPDATE users SET full_name = ?, email = ?, phone = ?, department_id = ?, updated_by = ?, version = version + 1 WHERE id = ?",
+        "UPDATE users SET full_name = ?, email = ?, phone = ?, department_id = ?, avatar_file_id = ?, updated_by = ?,
+                version = version + 1 WHERE id = ?",
     )
     .bind(&c.full_name)
     .bind(&c.email)
     .bind(&c.phone)
     .bind(req.department_id)
+    .bind(req.avatar_file_id)
     .bind(user.id)
     .bind(id)
     .execute(&mut *tx)
@@ -305,9 +337,10 @@ async fn update(
     set_links(&mut tx, id, &req.role_ids, &req.warehouse_ids).await?;
     log_change(&mut *tx, &user.actor, "UPDATE", "admin", "user", id, Some(&before.user.username),
         Some(json!({ "full_name": before.user.full_name, "email": before.user.email, "phone": before.user.phone,
-            "department_id": before.user.department_id, "role_ids": before.role_ids, "warehouse_ids": before.warehouse_ids })),
+            "department_id": before.user.department_id, "avatar_file_id": before.user.avatar_file_id,
+            "role_ids": before.role_ids, "warehouse_ids": before.warehouse_ids })),
         Some(json!({ "full_name": c.full_name, "email": c.email, "phone": c.phone, "department_id": req.department_id,
-            "role_ids": req.role_ids, "warehouse_ids": req.warehouse_ids }))).await?;
+            "avatar_file_id": req.avatar_file_id, "role_ids": req.role_ids, "warehouse_ids": req.warehouse_ids }))).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -390,4 +423,49 @@ async fn reset_password(
     log_change(&mut *tx, &user.actor, "RESET_PASSWORD", "admin", "user", id, Some(&username), None, None).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct SessionRow {
+    id: u64,
+    ip: Option<String>,
+    user_agent: Option<String>,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+}
+
+/// Phiên đang hoạt động = refresh token chưa thu hồi, chưa hết hạn. Refresh token xoay vòng
+/// mỗi lần làm mới, nên `created_at` là lần làm mới gần nhất của phiên đó.
+async fn sessions(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Vec<SessionRow>>> {
+    user.require("admin.user.view")?;
+    let rows = sqlx::query_as::<_, SessionRow>(
+        "SELECT id, ip, user_agent, created_at, expires_at FROM refresh_tokens
+          WHERE user_id = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(3) ORDER BY created_at DESC",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows))
+}
+
+/// Buộc đăng xuất mọi phiên: thu hồi mọi refresh token và tăng version để access token đang dùng hết hiệu lực ngay.
+async fn logout_all(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
+    user.require("admin.user.logout")?;
+    guard_admin_target(&state, &user, id).await?;
+    let (username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE users SET version = version + 1, updated_by = ? WHERE id = ?")
+        .bind(user.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let revoked = sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    log_change(&mut *tx, &user.actor, "FORCE_LOGOUT", "admin", "user", id, Some(&username), None,
+        Some(json!({ "revoked_sessions": revoked }))).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true, "revoked_sessions": revoked })))
 }

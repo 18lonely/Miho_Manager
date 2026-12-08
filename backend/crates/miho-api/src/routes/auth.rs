@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::auth::{AuthUser, Authz, DataScope, RequestCtx};
 use crate::error::ApiResult;
 use crate::middleware::hit;
+use crate::routes::files::signed_url;
 use crate::routes::settings;
 use crate::state::AppState;
 
@@ -41,6 +42,7 @@ struct UserInfo {
     id: u64,
     username: String,
     full_name: String,
+    avatar_url: Option<String>,
     must_change_password: bool,
     roles: Vec<String>,
     permissions: Vec<String>,
@@ -75,12 +77,13 @@ struct UserRow {
     failed_login_count: i32,
     locked_until: Option<NaiveDateTime>,
     version: u32,
+    avatar_file_id: Option<u64>,
 }
 
 async fn find_user(state: &AppState, by: &str, value: &str) -> ApiResult<Option<UserRow>> {
     let sql = format!(
         "SELECT id, username, full_name, password_hash, status, must_change_password, failed_login_count,
-                locked_until, version FROM users WHERE {by} = ?"
+                locked_until, version, avatar_file_id FROM users WHERE {by} = ?"
     );
     Ok(sqlx::query_as::<_, UserRow>(&sql).bind(value).fetch_optional(&state.db).await?)
 }
@@ -127,6 +130,7 @@ async fn issue_tokens(
                 id: user.id,
                 username: user.username.clone(),
                 full_name: user.full_name.clone(),
+                avatar_url: user.avatar_file_id.map(|id| signed_url(state, id)),
                 must_change_password: user.must_change_password,
                 roles: authz.roles,
                 permissions,
@@ -275,7 +279,7 @@ async fn logout(State(state): State<AppState>, RequestCtx(actor): RequestCtx, ja
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<UserInfo>> {
-    let row: (String, bool) = sqlx::query_as("SELECT full_name, must_change_password FROM users WHERE id = ?")
+    let row: (String, bool, Option<u64>) = sqlx::query_as("SELECT full_name, must_change_password, avatar_file_id FROM users WHERE id = ?")
         .bind(user.id)
         .fetch_one(&state.db)
         .await?;
@@ -285,6 +289,7 @@ async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Use
         id: user.id,
         username: user.username,
         full_name: row.0,
+        avatar_url: row.2.map(|id| signed_url(&state, id)),
         must_change_password: row.1,
         roles: user.authz.roles,
         permissions,

@@ -4,6 +4,7 @@ export interface UserInfo {
   id: number;
   username: string;
   full_name: string;
+  avatar_url: string | null;
   must_change_password: boolean;
   roles: string[];
   permissions: string[];

@@ -103,7 +103,7 @@ pub const FEATURES: &[FeatureDef] = &[
     ("catalog", "unit", "Đơn vị tính", CRUD),
     ("catalog", "expense_category", "Danh mục chi phí", CRUD),
     ("catalog", "department", "Phòng ban", CRUD),
-    ("admin", "user", "Người dùng", &[("view", "Xem"), ("create", "Thêm"), ("update", "Sửa"), ("lock", "Khoá / mở khoá"), ("reset_password", "Đặt lại mật khẩu")]),
+    ("admin", "user", "Người dùng", &[("view", "Xem"), ("create", "Thêm"), ("update", "Sửa"), ("lock", "Khoá / mở khoá"), ("reset_password", "Đặt lại mật khẩu"), ("logout", "Buộc đăng xuất")]),
     ("admin", "role", "Vai trò & phân quyền", CRUD),
     ("admin", "setting", "Cấu hình hệ thống", &[("view", "Xem"), ("update", "Sửa")]),
     ("admin", "print_template", "Mẫu in", CRUD),

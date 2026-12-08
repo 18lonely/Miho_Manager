@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Card, Drawer, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd';
-import { KeyOutlined, LockOutlined, MoreOutlined, PlusOutlined, UnlockOutlined } from '@ant-design/icons';
+import { App, Avatar, Button, Card, Drawer, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { DeleteOutlined, DesktopOutlined, KeyOutlined, LockOutlined, MoreOutlined, PlusOutlined, UnlockOutlined, UserOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime } from '@/components/common';
+import FileUpload from '@/components/FileUpload';
 
 interface UserRow {
   id: number;
@@ -21,6 +22,16 @@ interface UserRow {
   last_login_at: string | null;
   version: number;
   role_names: string | null;
+  avatar_file_id: number | null;
+  avatar_url: string | null;
+}
+
+interface SessionRow {
+  id: number;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  expires_at: string;
 }
 
 interface RoleRow {
@@ -44,10 +55,17 @@ export default function UsersPage() {
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [resetFor, setResetFor] = useState<UserRow | null>(null);
+  const [sessionsFor, setSessionsFor] = useState<UserRow | null>(null);
+  const avatarUrl = Form.useWatch('avatar_url', form);
 
   const list = usePaged<UserRow>('/admin/users', { ...filters, page, page_size: pageSize });
   const roles = useQuery({ queryKey: ['roles'], queryFn: async () => (await api.get<RoleRow[]>('/admin/roles')).data });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/admin/users'] });
+  const sessions = useQuery({
+    queryKey: ['user-sessions', sessionsFor?.id],
+    enabled: !!sessionsFor,
+    queryFn: async () => (await api.get<SessionRow[]>(`/admin/users/${sessionsFor!.id}/sessions`)).data,
+  });
 
   const openEdit = async (id: number | 'new') => {
     form.resetFields();
@@ -59,7 +77,8 @@ export default function UsersPage() {
   };
 
   const save = useMutation({
-    mutationFn: (v: Record<string, unknown>) => (editing === 'new' ? api.post('/admin/users', v) : api.put(`/admin/users/${editing}`, v)),
+    mutationFn: ({ avatar_url: _, ...v }: Record<string, unknown>) =>
+      editing === 'new' ? api.post('/admin/users', v) : api.put(`/admin/users/${editing}`, v),
     onSuccess: () => {
       message.success('Đã lưu người dùng');
       setEditing(null);
@@ -74,9 +93,11 @@ export default function UsersPage() {
   const action = useMutation({
     mutationFn: ({ id, act, body }: { id: number; act: string; body?: unknown }) => api.post(`/admin/users/${id}/${act}`, body),
     onSuccess: (_, v) => {
-      message.success(v.act === 'lock' ? 'Đã khoá tài khoản' : v.act === 'unlock' ? 'Đã mở khoá' : 'Đã đặt lại mật khẩu');
+      message.success(v.act === 'lock' ? 'Đã khoá tài khoản' : v.act === 'unlock' ? 'Đã mở khoá'
+        : v.act === 'logout-all' ? 'Đã đăng xuất mọi phiên' : 'Đã đặt lại mật khẩu');
       setResetFor(null);
       reload();
+      qc.invalidateQueries({ queryKey: ['user-sessions'] });
     },
     onError: (e) => {
       const msg = applyFormErrors(pwForm, e);
@@ -114,6 +135,7 @@ export default function UsersPage() {
           onChange: (p, s) => { setPage(p); setPageSize(s); } }}
         onRow={(r) => ({ onDoubleClick: () => can('admin.user.update') && openEdit(r.id) })}
         columns={[
+          { key: 'av', width: 48, render: (_, r) => <Avatar size="small" src={r.avatar_url ?? undefined} icon={<UserOutlined />} /> },
           { title: 'Tên đăng nhập', dataIndex: 'username', width: 160,
             render: (u, r) => can('admin.user.update') ? <a onClick={() => openEdit(r.id)}>{u}</a> : u },
           { title: 'Họ tên', dataIndex: 'full_name' },
@@ -126,6 +148,7 @@ export default function UsersPage() {
             key: 'a', width: 50,
             render: (_, r) => {
               const items = [
+                can('admin.user.view') && { key: 'sessions', icon: <DesktopOutlined />, label: 'Phiên đăng nhập', onClick: () => setSessionsFor(r) },
                 can('admin.user.reset_password') && { key: 'reset', icon: <KeyOutlined />, label: 'Đặt lại mật khẩu', onClick: () => { pwForm.resetFields(); setResetFor(r); } },
                 can('admin.user.lock') && r.status === 'ACTIVE' && r.id !== me?.id && {
                   key: 'lock', icon: <LockOutlined />, danger: true, label: 'Khoá tài khoản',
@@ -162,6 +185,18 @@ export default function UsersPage() {
             <Input disabled={editing !== 'new'} autoComplete="off" />
           </Form.Item>
           <Form.Item name="full_name" label="Họ tên" rules={[{ required: true, message: 'Nhập họ tên' }]}><Input /></Form.Item>
+          <Form.Item name="avatar_file_id" hidden><Input /></Form.Item>
+          <Form.Item name="avatar_url" hidden><Input /></Form.Item>
+          <Form.Item label="Ảnh đại diện">
+            <Space>
+              <Avatar size={56} src={avatarUrl || undefined} icon={<UserOutlined />} />
+              <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Tải ảnh"
+                onUploaded={(f) => form.setFieldsValue({ avatar_file_id: f.id, avatar_url: f.url })} />
+              {avatarUrl && (
+                <Button icon={<DeleteOutlined />} onClick={() => form.setFieldsValue({ avatar_file_id: null, avatar_url: null })}>Bỏ ảnh</Button>
+              )}
+            </Space>
+          </Form.Item>
           {editing === 'new' && (
             <Form.Item name="password" label="Mật khẩu ban đầu" rules={PASSWORD_RULES}
               extra="Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên">
@@ -182,6 +217,43 @@ export default function UsersPage() {
           </Form.Item>
         </Form>
       </Drawer>
+
+      <Modal
+        open={!!sessionsFor}
+        width={760}
+        title={`Phiên đăng nhập: ${sessionsFor?.username}`}
+        onCancel={() => setSessionsFor(null)}
+        footer={[
+          can('admin.user.logout') && (
+            <Button key="out" danger loading={action.isPending} disabled={!sessions.data?.length}
+              onClick={() => modal.confirm({
+                title: `Đăng xuất ${sessionsFor?.username} khỏi mọi thiết bị?`,
+                content: 'Mọi phiên đang mở bị đăng xuất ngay; người dùng phải đăng nhập lại.',
+                okText: 'Đăng xuất', okButtonProps: { danger: true }, cancelText: 'Huỷ',
+                onOk: () => action.mutateAsync({ id: sessionsFor!.id, act: 'logout-all' }),
+              })}>
+              Buộc đăng xuất mọi phiên
+            </Button>
+          ),
+          <Button key="close" onClick={() => setSessionsFor(null)}>Đóng</Button>,
+        ]}
+        destroyOnClose
+      >
+        <Table<SessionRow>
+          rowKey="id"
+          size="small"
+          pagination={false}
+          loading={sessions.isFetching}
+          dataSource={sessions.data}
+          locale={{ emptyText: 'Không có phiên nào đang hoạt động' }}
+          columns={[
+            { title: 'Làm mới gần nhất', dataIndex: 'created_at', width: 150, render: fmtDateTime },
+            { title: 'IP', dataIndex: 'ip', width: 130 },
+            { title: 'Trình duyệt / thiết bị', dataIndex: 'user_agent', ellipsis: true },
+            { title: 'Hết hạn', dataIndex: 'expires_at', width: 150, render: fmtDateTime },
+          ]}
+        />
+      </Modal>
 
       <Modal
         open={!!resetFor}
