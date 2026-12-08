@@ -48,6 +48,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - Lỗi đi qua `AppError` (core) → `ApiError` (api), trả theo RFC 7807 kèm `code` máy đọc được. Lỗi nghiệp vụ dùng `AppError::business("STOCK_NOT_ENOUGH", "...")` (HTTP 422); lỗi theo trường dùng `AppError::field(...)`.
 - Phân trang dùng `PageQuery`/`Page<T>` trong `common.rs`. Thao tác ghi gọi `common::log_change` (before/after JSON) trong cùng giao dịch.
 - Chống tạo trùng: middleware `idempotency.rs` nhận header `Idempotency-Key` trên mọi POST (lưu phản hồi 2xx trên Redis 24 giờ, trả lại khi trùng khoá); `api/client.ts` tự gắn khoá cho POST JSON. Khoá lạc quan khi sửa chứng từ dùng trường `version` trong body (lệch → 409), không dùng `If-Match`.
+- CSRF: chỉ `/auth/refresh` và `/auth/logout` dựa vào cookie nên phải gửi header `X-CSRF-Token` khớp cookie `miho_csrf` (HMAC của refresh token, `security::csrf_token`); route khác dùng `Authorization: Bearer` nên không cần.
 - Số chứng từ cấp bằng `sequence::next_number(tx, doc_type)` bên trong giao dịch của chứng từ (khoá `FOR UPDATE` trên `number_sequences`). Mẫu số được seed trong migration.
 - Danh mục đơn giản (ĐVT, thuế suất, kho, phòng ban, danh mục SP, kênh bán, ĐVVC...) không viết handler riêng. Chúng được khai báo trong mảng `CATALOGS` ở `routes/catalogs.rs` (bảng, trường, quyền, cây, phạm vi kho) và dùng chung một bộ CRUD `/catalogs/{key}`. Danh mục chỉ có mã/tên/màu nằm ở `lookups`.
 - Upload: kiểm giới hạn 10 MB ở nginx và ở API, đoán MIME từ nội dung, quét ClamAV, lưu MinIO, tải về qua URL ký HMAC (`storage.rs`).

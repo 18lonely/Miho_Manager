@@ -2,6 +2,7 @@ use anyhow::anyhow;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use chrono::Utc;
+use hmac::{Hmac, Mac};
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -141,6 +142,25 @@ pub fn sha256_hex(input: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
 }
 
+fn csrf_mac(secret: &str, refresh_token: &str) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("khoá HMAC hợp lệ");
+    mac.update(b"miho-csrf:");
+    mac.update(refresh_token.as_bytes());
+    mac
+}
+
+/// CSRF token cho các thao tác xác thực bằng cookie (làm mới phiên, đăng xuất): HMAC của refresh token,
+/// nên chỉ ai đọc được cookie CSRF của trang (cùng origin) mới gửi đúng, và không ghép được với refresh token khác.
+pub fn csrf_token(secret: &str, refresh_token: &str) -> String {
+    hex::encode(csrf_mac(secret, refresh_token).finalize().into_bytes())
+}
+
+/// So CSRF token gửi trong header với refresh token trong cookie (so sánh thời gian hằng).
+pub fn csrf_valid(secret: &str, refresh_token: &str, token: &str) -> bool {
+    let Ok(raw) = hex::decode(token) else { return false };
+    csrf_mac(secret, refresh_token).verify_slice(&raw).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +196,19 @@ mod tests {
             Err(AppError::Validation(m)) => assert!(m.contains_key("new_password")),
             other => panic!("cần lỗi theo trường, nhận {other:?}"),
         }
+    }
+
+    #[test]
+    fn csrf() {
+        let secret = "0123456789abcdef0123456789abcdef";
+        let t = csrf_token(secret, "rt-1");
+        assert_eq!(t.len(), 64);
+        assert!(csrf_valid(secret, "rt-1", &t));
+        assert!(!csrf_valid(secret, "rt-2", &t));
+        assert!(!csrf_valid("khac-0123456789abcdef0123456789ab", "rt-1", &t));
+        assert!(!csrf_valid(secret, "rt-1", ""));
+        assert!(!csrf_valid(secret, "rt-1", "zz"));
+        assert!(!csrf_valid(secret, "rt-1", &t[..62]));
     }
 
     #[test]

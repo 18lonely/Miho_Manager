@@ -1,13 +1,14 @@
 use std::sync::OnceLock;
 
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, SameSite};
 use axum_extra::extract::CookieJar;
 use chrono::{Duration, NaiveDateTime, Utc};
 use miho_core::audit::{self, ActivityEntry, Actor};
-use miho_core::security::{hash_password, random_token, sha256_hex, verify_password};
+use miho_core::security::{csrf_token, csrf_valid, hash_password, random_token, sha256_hex, verify_password};
 use miho_core::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -22,6 +23,10 @@ use crate::state::AppState;
 
 const REFRESH_COOKIE: &str = "miho_rt";
 const COOKIE_PATH: &str = "/api/v1/auth";
+/// Cookie CSRF (không HttpOnly để giao diện đọc được), gửi lại trong header `X-CSRF-Token`
+/// khi làm mới phiên / đăng xuất — hai thao tác chỉ xác thực bằng cookie refresh token.
+const CSRF_COOKIE: &str = "miho_csrf";
+const CSRF_HEADER: &str = "x-csrf-token";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -111,6 +116,12 @@ async fn issue_tokens(
     .execute(&state.db)
     .await?;
 
+    let csrf = Cookie::build((CSRF_COOKIE, csrf_token(&state.cfg.jwt_secret, &refresh)))
+        .path("/")
+        .secure(true)
+        .same_site(SameSite::Strict)
+        .max_age(time_days(days))
+        .build();
     let cookie = Cookie::build((REFRESH_COOKIE, refresh))
         .path(COOKIE_PATH)
         .http_only(true)
@@ -123,7 +134,7 @@ async fn issue_tokens(
     let mut permissions: Vec<String> = authz.permissions.iter().cloned().collect();
     permissions.sort();
     Ok((
-        jar.add(cookie),
+        jar.add(cookie).add(csrf),
         Json(TokenRes {
             access_token: access,
             token_type: "Bearer",
@@ -145,6 +156,15 @@ async fn issue_tokens(
 
 fn time_days(days: i64) -> time::Duration {
     time::Duration::days(days)
+}
+
+/// Header `X-CSRF-Token` phải khớp refresh token trong cookie (xem `security::csrf_token`).
+fn check_csrf(state: &AppState, headers: &HeaderMap, refresh_token: &str) -> ApiResult<()> {
+    let sent = headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !csrf_valid(&state.cfg.jwt_secret, refresh_token, sent) {
+        return Err(AppError::business("CSRF_INVALID", "Phiên đăng nhập không hợp lệ, vui lòng đăng nhập lại").into());
+    }
+    Ok(())
 }
 
 async fn login(
@@ -222,9 +242,11 @@ async fn login(
 async fn refresh(
     State(state): State<AppState>,
     RequestCtx(actor): RequestCtx,
+    headers: HeaderMap,
     jar: CookieJar,
 ) -> ApiResult<(CookieJar, Json<TokenRes>)> {
     let token = jar.get(REFRESH_COOKIE).map(|c| c.value().to_string()).ok_or(AppError::Unauthorized)?;
+    check_csrf(&state, &headers, &token)?;
     let hash = sha256_hex(&token);
     let row: Option<(u64, u64, Option<NaiveDateTime>, NaiveDateTime)> =
         sqlx::query_as("SELECT id, user_id, revoked_at, expires_at FROM refresh_tokens WHERE token_hash = ?")
@@ -329,8 +351,14 @@ async fn forgot_password(
     Ok(done)
 }
 
-async fn logout(State(state): State<AppState>, RequestCtx(actor): RequestCtx, jar: CookieJar) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
+async fn logout(
+    State(state): State<AppState>,
+    RequestCtx(actor): RequestCtx,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> ApiResult<(CookieJar, Json<serde_json::Value>)> {
     if let Some(c) = jar.get(REFRESH_COOKIE) {
+        check_csrf(&state, &headers, c.value())?;
         let row: Option<(u64,)> = sqlx::query_as("SELECT user_id FROM refresh_tokens WHERE token_hash = ?")
             .bind(sha256_hex(c.value()))
             .fetch_optional(&state.db)
@@ -349,7 +377,8 @@ async fn logout(State(state): State<AppState>, RequestCtx(actor): RequestCtx, ja
         }
     }
     let removal = Cookie::build((REFRESH_COOKIE, "")).path(COOKIE_PATH).build();
-    Ok((jar.remove(removal), Json(json!({ "ok": true }))))
+    let csrf_removal = Cookie::build((CSRF_COOKIE, "")).path("/").build();
+    Ok((jar.remove(removal).remove(csrf_removal), Json(json!({ "ok": true }))))
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<UserInfo>> {

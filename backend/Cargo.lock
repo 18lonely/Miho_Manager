@@ -1320,6 +1320,7 @@ dependencies = [
  "argon2",
  "chrono",
  "hex",
+ "hmac",
  "jsonwebtoken",
  "rand 0.8.8",
  "redis",

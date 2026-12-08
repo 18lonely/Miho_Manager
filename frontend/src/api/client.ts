@@ -44,6 +44,12 @@ export function applySession(res: TokenRes | null) {
   onSessionChange?.(res);
 }
 
+/** CSRF token (cookie `miho_csrf` do API đặt khi cấp phiên), gửi kèm khi làm mới phiên / đăng xuất. */
+function csrfHeader(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|;\s*)miho_csrf=([^;]+)/);
+  return m ? { 'X-CSRF-Token': decodeURIComponent(m[1]) } : {};
+}
+
 export const api = axios.create({ baseURL: '/api/v1', withCredentials: true, timeout: 30000 });
 
 // Idempotency-Key cho POST: cùng đường dẫn + cùng nội dung dùng lại một khoá cho tới khi thành công,
@@ -59,6 +65,7 @@ function newKey() {
 api.interceptors.request.use((config: IdemConfig) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   const url = config.url ?? '';
+  if (url === '/auth/logout') Object.assign(config.headers, csrfHeader());
   if (config.method === 'post' && !url.startsWith('/auth/') && !(config.data instanceof FormData)) {
     const sig = `${url}?${JSON.stringify(config.params ?? null)}#${JSON.stringify(config.data ?? null)}`;
     let key = idemKeys.get(sig);
@@ -78,7 +85,7 @@ let refreshing: Promise<TokenRes | null> | null = null;
 export function refreshSession(): Promise<TokenRes | null> {
   if (!refreshing) {
     refreshing = axios
-      .post<TokenRes>('/api/v1/auth/refresh', null, { withCredentials: true })
+      .post<TokenRes>('/api/v1/auth/refresh', null, { withCredentials: true, headers: csrfHeader() })
       .then((r) => {
         applySession(r.data);
         return r.data;
