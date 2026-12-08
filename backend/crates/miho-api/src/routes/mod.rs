@@ -8,6 +8,7 @@ use crate::state::AppState;
 
 pub mod accounting;
 pub mod activity;
+pub mod backups;
 pub mod auth;
 pub mod cash_accounts;
 pub mod cash_vouchers;
@@ -68,6 +69,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())
         .nest("/monitor/activity", activity::router())
+        .nest("/monitor/backups", backups::router())
 }
 
 /// Kiểm tra sống: MySQL bắt buộc (503 nếu lỗi), Redis & MinIO báo trạng thái.

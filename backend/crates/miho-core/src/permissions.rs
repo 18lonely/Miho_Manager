@@ -108,7 +108,7 @@ pub const FEATURES: &[FeatureDef] = &[
     // Giám sát
     ("monitor", "activity", "Nhật ký hoạt động", VIEW_EXPORT),
     ("monitor", "tech", "Nhật ký kỹ thuật", &[("view", "Xem")]),
-    ("monitor", "backup", "Sao lưu", &[("view", "Xem"), ("run", "Chạy sao lưu"), ("restore", "Khôi phục")]),
+    ("monitor", "backup", "Sao lưu", &[("view", "Xem"), ("run", "Chạy sao lưu"), ("restore", "Kiểm tra khôi phục"), ("download", "Tải bản sao lưu")]),
     ("monitor", "ip", "Quy tắc IP", CRUD),
 ];
 

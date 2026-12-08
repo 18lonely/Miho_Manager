@@ -119,6 +119,10 @@ services:
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?}
       TRUSTED_PROXY_CIDR: 172.28.0.0/16
       MAX_UPLOAD_BYTES: "10485760"
+    volumes:
+      # Màn hình Sao lưu: tải bản sao lưu, xem dung lượng trống (ổ chứa HOST_DISK_DIR trên máy chủ)
+      - backups:/backups:ro
+      - ${HOST_DISK_DIR:-./backup}:/host-disk:ro
     depends_on:
       mysql: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -144,6 +148,34 @@ services:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     depends_on:
       api: { condition: service_started }
+    networks: [miho]
+
+  # Sao lưu (deploy/backup/backup.sh): CSDL 01:00 hằng ngày + binlog mỗi giờ, mã hoá AES, giữ 7 bản local;
+  # có BACKUP_REMOTE thì đẩy lên Google Drive và đồng bộ file MinIO (cấu hình rclone trong ./backup/rclone/rclone.conf).
+  backup:
+    <<: *restart
+    build:
+      context: ./backup
+    image: miho-backup:latest
+    mem_limit: 256m
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      RCLONE_CONFIG: /config/rclone.conf
+      RCLONE_CONFIG_MINIO_TYPE: s3
+      RCLONE_CONFIG_MINIO_PROVIDER: Minio
+      RCLONE_CONFIG_MINIO_ENDPOINT: http://minio:9000
+      RCLONE_CONFIG_MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      RCLONE_CONFIG_MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_BUCKET: miho
+    volumes:
+      - backups:/backups
+      - mysql-data:/mysql-data:ro
+      - ./backup/rclone:/config
+    depends_on:
+      mysql: { condition: service_healthy }
     networks: [miho]
 
   # Bật bằng: docker compose --profile tunnel up -d   (cần CF_TUNNEL_TOKEN trong .env)

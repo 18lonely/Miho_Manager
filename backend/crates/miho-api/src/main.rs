@@ -59,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
     spawn_settings_reloader(state.clone());
     notify::spawn_listener(cfg.redis_url.clone(), state.notify.clone());
     notify::spawn_daily_alerts(state.clone());
+    routes::backups::spawn_alerts(state.clone());
 
     let app = Router::new()
         .nest("/api/v1", routes::api_router())
