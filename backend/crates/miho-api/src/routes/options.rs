@@ -113,16 +113,27 @@ async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
             .push(" OR v.barcode = ").push_bind(s.trim().to_string()).push(")");
     }
     qb.push(")");
-    let ids: Vec<u64> = p.ids.as_deref().unwrap_or("").split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let ids: Vec<u64> =
+        p.ids.as_deref().unwrap_or("").split(',').filter_map(|x| x.trim().parse().ok()).take(500).collect();
     if !ids.is_empty() {
         qb.push(" OR v.id IN (");
         let mut sep = qb.separated(", ");
-        for id in ids {
-            sep.push_bind(id);
+        for id in &ids {
+            sep.push_bind(*id);
         }
         qb.push(")");
     }
-    qb.push(" ORDER BY v.sku LIMIT 50");
+    // Các SKU trong `ids` luôn có trong kết quả (xếp trước), sau đó tối đa 50 SKU tìm được.
+    qb.push(" ORDER BY ");
+    if !ids.is_empty() {
+        qb.push("v.id IN (");
+        let mut sep = qb.separated(", ");
+        for id in &ids {
+            sep.push_bind(*id);
+        }
+        qb.push(") DESC, ");
+    }
+    qb.push("v.sku LIMIT ").push_bind(50 + ids.len() as u64);
     let rows: Vec<(Value,)> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(json!({ "items": rows.into_iter().map(|(v,)| v).collect::<Vec<_>>() })))
 }

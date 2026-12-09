@@ -6,7 +6,8 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { LookupSelect, RefSelect } from '@/components/common';
 
-export type ImportKind = 'customer' | 'supplier' | 'product' | 'stock_receipt' | 'debt_receivable' | 'debt_payable';
+export type ImportKind = 'customer' | 'supplier' | 'product' | 'stock_receipt' | 'debt_receivable' | 'debt_payable'
+  | 'price_list';
 
 export interface ImportResult {
   columns: { key: string; title: string }[];
@@ -29,18 +30,21 @@ interface StockHead {
 
 const NOUN: Record<ImportKind, string> = {
   customer: 'khách hàng', supplier: 'nhà cung cấp', product: 'sản phẩm', stock_receipt: 'dòng tồn kho',
-  debt_receivable: 'dòng số dư phải thu đầu kỳ', debt_payable: 'dòng số dư phải trả đầu kỳ',
+  debt_receivable: 'dòng số dư phải thu đầu kỳ', debt_payable: 'dòng số dư phải trả đầu kỳ', price_list: 'dòng giá',
 };
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Nút Import Excel: tải file mẫu → chọn file (máy chủ kiểm tra, báo lỗi từng dòng, chưa ghi) → xác nhận ghi.
- * Danh mục chỉ thêm mới; tồn kho tạo và ghi sổ một phiếu nhập khác. Còn dòng lỗi thì không ghi dòng nào.
+ * Danh mục chỉ thêm mới; tồn kho tạo và ghi sổ một phiếu nhập khác; bảng giá thêm / thay giá trong bảng giá `priceListId`.
+ * Còn dòng lỗi thì không ghi dòng nào.
  */
-export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
+export default function ImportExcel({ kind, onDone, label = 'Import Excel', priceListId }: {
   kind: ImportKind;
   onDone: (result: ImportResult) => void;
   label?: string;
+  /** Bảng giá nhận dòng giá (import bảng giá). */
+  priceListId?: number;
 }) {
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
@@ -51,18 +55,20 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
   const noun = NOUN[kind];
   const stock = kind === 'stock_receipt';
   const debt = kind === 'debt_receivable' || kind === 'debt_payable';
+  const prices = kind === 'price_list';
 
   const post = async (step: 'validate' | 'commit', f: File) => {
     const fd = new FormData();
     fd.append('file', f);
-    const params = stock && step === 'commit'
-      ? {
-        warehouse_id: head.warehouse_id,
-        reason_id: head.reason_id,
-        doc_date: head.doc_date?.format('YYYY-MM-DD'),
-        note: head.note.trim() || undefined,
-      }
-      : undefined;
+    const params = step !== 'commit' ? undefined
+      : stock
+        ? {
+          warehouse_id: head.warehouse_id,
+          reason_id: head.reason_id,
+          doc_date: head.doc_date?.format('YYYY-MM-DD'),
+          note: head.note.trim() || undefined,
+        }
+        : prices ? { price_list_id: priceListId } : undefined;
     return (await api.post<Preview>(`/imports/${kind}/${step}`, fd, { timeout: 300_000, params })).data;
   };
 
@@ -84,7 +90,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
     onSuccess: (p) => {
       message.success(p.document
         ? `Đã ghi sổ phiếu nhập ${p.document.code} (${p.created} dòng)`
-        : `Đã thêm ${p.created} ${noun}`);
+        : prices ? `Đã cập nhật ${p.created} ${noun}` : `Đã thêm ${p.created} ${noun}`);
       close();
       onDone(p);
     },
@@ -155,7 +161,11 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
               : debt
                 ? ' Mỗi dòng là một số dư đầu kỳ của một đối tác đã có (tra theo mã hoặc SĐT); một đối tác được nhiều dòng.'
                   + ' Import luôn thêm dòng mới, không thay số dư đã nhập: import lại cùng file sẽ ghi trùng. Còn dòng lỗi thì không ghi dòng nào.'
-                : ' Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
+                : prices
+                  ? ' Mỗi dòng là giá chưa VAT của một SKU × ĐVT. SKU × ĐVT đã có trong bảng giá được thay giá mới, chưa có thì'
+                    + ' thêm dòng, các dòng giá khác giữ nguyên. Thay đổi chưa lưu trên form bảng giá sẽ bị bỏ khi import xong.'
+                    + ' Còn dòng lỗi thì không ghi dòng nào.'
+                  : ' Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
             {kind === 'product' && ' Mỗi dòng là một SKU; các dòng cùng mã SP (để trống mã thì cùng tên SP) là các biến thể của một sản phẩm.'}
           </Typography.Text>
           {stock && (
@@ -198,7 +208,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
                   message={`${preview.error_rows} / ${preview.rows.length} dòng có lỗi. Sửa file rồi chọn lại để xem trước.`} />
               ) : (
                 <Alert type="success" showIcon
-                  message={`${preview.rows.length} dòng hợp lệ, sẽ thêm ${preview.records} ${noun}.`} />
+                  message={`${preview.rows.length} dòng hợp lệ, sẽ ${prices ? 'ghi' : 'thêm'} ${preview.records} ${noun}.`} />
               )}
               <Space>
                 <Switch size="small" checked={onlyErrors} onChange={setOnlyErrors} />

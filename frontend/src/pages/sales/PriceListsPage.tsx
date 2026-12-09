@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Tag, Typography } from 'antd';
+import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
-import { optionsUrl, usePaged } from '@/api/hooks';
+import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, applyFormErrors, fmtNumber } from '@/components/common';
-import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
+import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
+import ImportExcel from '@/components/ImportExcel';
 
 interface PriceListRow {
   id: number;
@@ -48,10 +49,7 @@ export default function PriceListsPage() {
     } else {
       const d = (await api.get(`/price-lists/${id}`)).data;
       const ids: number[] = [...new Set<number>(d.items.map((i: { variant_id: number }) => i.variant_id))];
-      if (ids.length) {
-        const opts = (await api.get<{ items: VariantOption[] }>(optionsUrl('variants'), { params: { ids: ids.join(',') } })).data.items;
-        opts.filter((o) => ids.includes(o.id)).forEach(rememberUnits);
-      }
+      (await fetchVariants(ids)).forEach(rememberUnits);
       form.setFieldsValue({
         ...d,
         valid_from: d.valid_from ? dayjs(d.valid_from) : null,
@@ -60,6 +58,12 @@ export default function PriceListsPage() {
       });
     }
     setEditing(id);
+  };
+
+  // Nhãn SKU của dòng giá đã lưu (từ chi tiết bảng giá) để ô chọn SKU không phải tải riêng từng dòng.
+  const itemLabel = (i: number): string | undefined => {
+    const it = form.getFieldValue(['items', i]) as { sku?: string; variant_name?: string } | undefined;
+    return it?.sku ? `${it.sku} - ${it.variant_name}` : undefined;
   };
 
   const save = useMutation({
@@ -146,7 +150,15 @@ export default function PriceListsPage() {
         title={editing === 'new' ? 'Thêm bảng giá' : 'Bảng giá'}
         onClose={() => setEditing(null)}
         destroyOnClose
-        extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
+        extra={editable && (
+          <Space>
+            {typeof editing === 'number' && (
+              <ImportExcel kind="price_list" priceListId={editing} label="Import dòng giá"
+                onDone={() => { openEdit(editing); reload(); }} />
+            )}
+            <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>
+          </Space>
+        )}
       >
         <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => save.mutate(v)}>
           <Row gutter={12}>
@@ -169,7 +181,7 @@ export default function PriceListsPage() {
                   <Row key={f.key} gutter={8} align="top">
                     <Col>
                       <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}>
-                        <VariantSelect onPicked={(v) => {
+                        <VariantSelect label={itemLabel(f.name)} onPicked={(v) => {
                           rememberUnits(v);
                           const base = v.units?.find((u) => u.is_base);
                           form.setFieldValue(['items', f.name, 'unit_id'], base?.unit_id);

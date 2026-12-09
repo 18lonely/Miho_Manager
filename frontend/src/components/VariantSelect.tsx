@@ -17,8 +17,9 @@ export interface VariantOption {
 }
 
 /** Tìm SKU theo mã / tên / barcode (gõ để tìm trên máy chủ). */
-export function useVariantOptions(q: string, ids: number[]) {
+export function useVariantOptions(q: string, ids: number[], enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['variant-options', q, ids.join(',')],
     queryFn: async () => (await api.get<{ items: VariantOption[] }>(optionsUrl('variants'), {
       params: { q: q || undefined, ids: ids.join(',') || undefined },
@@ -30,25 +31,35 @@ export function useVariantOptions(q: string, ids: number[]) {
 
 /** Lấy thông tin (ĐVT, kiểu theo dõi) của các SKU đã có trên chứng từ khi mở để sửa. */
 export async function fetchVariants(ids: number[]): Promise<VariantOption[]> {
-  if (!ids.length) return [];
-  const items = (await api.get<{ items: VariantOption[] }>(optionsUrl('variants'), { params: { ids: ids.join(',') } })).data.items;
-  return items.filter((o) => ids.includes(o.id));
+  // Chia lô để URL không quá dài với chứng từ / bảng giá nhiều dòng.
+  const out: VariantOption[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const items = (await api.get<{ items: VariantOption[] }>(optionsUrl('variants'), { params: { ids: chunk.join(',') } })).data.items;
+    out.push(...items.filter((o) => chunk.includes(o.id)));
+  }
+  return out;
 }
 
-export function VariantSelect({ value, onChange, onPicked, width = 380 }: {
+export function VariantSelect({ value, onChange, onPicked, width = 380, label }: {
   value?: number;
   onChange?: (v: number) => void;
   onPicked: (v: VariantOption) => void;
   width?: number;
+  /** Nhãn sẵn có của SKU đang chọn: có thì chỉ tải danh sách khi mở ô chọn (form nhiều dòng như bảng giá). */
+  label?: string;
 }) {
   const [q, setQ] = useState('');
-  const { data, isFetching } = useVariantOptions(q, value ? [value] : []);
+  const [opened, setOpened] = useState(false);
+  const lazy = label !== undefined && value !== undefined && !opened && !q;
+  const { data, isFetching } = useVariantOptions(q, value ? [value] : [], !lazy);
   return (
     <Select
       showSearch
       value={value}
       filterOption={false}
       onSearch={setQ}
+      onDropdownVisibleChange={(o) => { if (o) setOpened(true); }}
       loading={isFetching}
       placeholder="Gõ SKU / tên / barcode"
       style={{ width }}
@@ -57,7 +68,7 @@ export function VariantSelect({ value, onChange, onPicked, width = 380 }: {
         const picked = data?.find((x) => x.id === v);
         if (picked) onPicked(picked);
       }}
-      options={(data ?? []).map((v) => ({ value: v.id, label: `${v.code} - ${v.name}` }))}
+      options={lazy ? [{ value: value!, label }] : (data ?? []).map((v) => ({ value: v.id, label: `${v.code} - ${v.name}` }))}
     />
   );
 }

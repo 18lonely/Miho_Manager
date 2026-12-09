@@ -18,6 +18,9 @@
 //! - Công nợ đầu kỳ (`debt_receivable` / `debt_payable`): mỗi dòng là một dòng số dư đầu kỳ của một đối tác đã có (tra
 //!   theo mã hoặc SĐT), ghi qua đúng hàm của form (`debts::insert_opening`); một đối tác được nhiều dòng (vd theo hoá đơn
 //!   còn nợ, mỗi dòng một hạn thanh toán); sai thì xoá từng dòng ở sổ chi tiết công nợ như nhập tay.
+//! - Bảng giá (`price_list`): mỗi dòng là một giá SKU × ĐVT, ghi vào bảng giá đang mở (`price_list_id` gửi kèm khi xác
+//!   nhận): SKU × ĐVT đã có trong bảng giá thì thay giá, chưa có thì thêm dòng, các dòng khác giữ nguyên
+//!   (`price_lists::import_items`); import lại cùng file cho cùng kết quả.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -46,6 +49,7 @@ use crate::error::ApiResult;
 use crate::middleware::hit;
 use crate::routes::debts::{self, OpeningReq};
 use crate::routes::partners::{self, own_only, Kind, PartnerReq};
+use crate::routes::price_lists;
 use crate::routes::products::{self, AttrReq, ProductReq, VariantReq};
 use crate::routes::stock_documents::{self, warehouse_allowed, DocReq, LineReq};
 use crate::state::AppState;
@@ -74,6 +78,8 @@ enum ImportKind {
     DebtReceivable,
     #[serde(rename = "debt_payable")]
     DebtPayable,
+    #[serde(rename = "price_list")]
+    PriceList,
 }
 
 impl ImportKind {
@@ -84,6 +90,7 @@ impl ImportKind {
             Self::Product => "product.product.create",
             Self::StockReceipt => "inventory.receipt.create",
             Self::DebtReceivable | Self::DebtPayable => "debt.opening.create",
+            Self::PriceList => "sales.price_list.update",
         }
     }
 
@@ -94,6 +101,7 @@ impl ImportKind {
             Self::Product => PRODUCT_COLS,
             Self::StockReceipt => STOCK_COLS,
             Self::DebtReceivable | Self::DebtPayable => DEBT_COLS,
+            Self::PriceList => PRICE_COLS,
         }
     }
 
@@ -105,6 +113,7 @@ impl ImportKind {
             Self::StockReceipt => "mau-import-ton-kho.xlsx",
             Self::DebtReceivable => "mau-import-cong-no-phai-thu.xlsx",
             Self::DebtPayable => "mau-import-cong-no-phai-tra.xlsx",
+            Self::PriceList => "mau-import-bang-gia.xlsx",
         }
     }
 }
@@ -354,6 +363,24 @@ const DEBT_COLS: &[Col] = &[
     ),
 ];
 
+const PRICE_COLS: &[Col] = &[
+    col("sku", "SKU", true, true, "SKU đã có trong hệ thống"),
+    col(
+        "unit",
+        "ĐVT",
+        false,
+        false,
+        "Mã hoặc tên một ĐVT của SP; để trống là ĐVT cơ sở. Mỗi cặp SKU × ĐVT chỉ một dòng",
+    ),
+    col(
+        "price",
+        "Giá bán",
+        true,
+        false,
+        "Giá chưa VAT theo ĐVT của dòng, không âm",
+    ),
+];
+
 // ---------------------------------------------------------------- file mẫu
 
 async fn template(user: AuthUser, Path(kind): Path<ImportKind>) -> ApiResult<Response> {
@@ -418,6 +445,8 @@ fn build_template(kind: ImportKind) -> Result<Vec<u8>, rust_xlsxwriter::XlsxErro
     )?;
     let rule = if kind == ImportKind::StockReceipt {
         "Mỗi lần import tạo và ghi sổ một phiếu nhập khác vào kho chọn trên màn hình. Còn dòng lỗi thì không ghi dòng nào."
+    } else if kind == ImportKind::PriceList {
+        "Import ghi vào bảng giá đang mở: SKU × ĐVT đã có trong bảng giá được thay giá mới, chưa có thì thêm dòng, các dòng khác giữ nguyên. Còn dòng lỗi thì không ghi dòng nào."
     } else {
         "Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi. Còn dòng lỗi thì không ghi dòng nào."
     };
@@ -711,6 +740,8 @@ enum Ready {
     Stock(Vec<LineReq>),
     /// Dòng công nợ đầu kỳ.
     Debts(Vec<OpeningReq>),
+    /// Dòng giá (variant_id, unit_id, giá).
+    Prices(Vec<(u64, u64, Decimal)>),
 }
 
 struct Checked {
@@ -726,6 +757,7 @@ impl Checked {
             Ready::Products(v) => v.len(),
             Ready::Stock(v) => v.len(),
             Ready::Debts(v) => v.len(),
+            Ready::Prices(v) => v.len(),
         };
         Preview {
             columns: cols
@@ -767,6 +799,7 @@ async fn check(
         ImportKind::StockReceipt => check_stock(state, rows).await,
         ImportKind::DebtReceivable => check_debts(state, user, "AR", rows).await,
         ImportKind::DebtPayable => check_debts(state, user, "AP", rows).await,
+        ImportKind::PriceList => check_prices(state, rows).await,
     }
 }
 
@@ -785,7 +818,7 @@ async fn validate(
     ))
 }
 
-/// Thông tin phiếu nhập khi xác nhận import tồn kho (chọn trên màn hình).
+/// Thông tin chọn trên màn hình khi xác nhận: phiếu nhập (import tồn kho) hoặc bảng giá (import bảng giá).
 #[derive(Deserialize)]
 struct CommitQuery {
     warehouse_id: Option<u64>,
@@ -793,6 +826,7 @@ struct CommitQuery {
     /// Ngày chứng từ (giờ VN); bỏ trống là hôm nay.
     doc_date: Option<NaiveDate>,
     note: Option<String>,
+    price_list_id: Option<u64>,
 }
 
 async fn commit(
@@ -808,6 +842,9 @@ async fn commit(
         if q.warehouse_id.is_some_and(|w| !warehouse_allowed(&user, w)) {
             return Err(AppError::Forbidden.into());
         }
+    }
+    if kind == ImportKind::PriceList && q.price_list_id.is_none() {
+        return Err(AppError::BadRequest("Thiếu bảng giá cần import".into()).into());
     }
     let data = read_file(&state, &user, mp).await?;
     let mut checked = check(&state, &user, kind, &data).await?;
@@ -874,6 +911,11 @@ async fn commit(
                 debts::insert_opening(&mut tx, &user, req).await?;
             }
             list.len()
+        }
+        Ready::Prices(items) => {
+            let id = q.price_list_id.unwrap_or(0);
+            price_lists::import_items(&state, &mut tx, &user, id, &items).await?;
+            items.len()
         }
     };
     tx.commit().await?;
@@ -1329,8 +1371,12 @@ struct UnitInfo {
     name: String,
 }
 
-async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
-    let cols = STOCK_COLS;
+/// SKU có trong cột `sku` của file (khoá: SKU viết thường).
+async fn load_skus(
+    db: &MySqlPool,
+    rows: &[Row],
+    cols: &[Col],
+) -> ApiResult<HashMap<String, SkuInfo>> {
     let sku_list: HashSet<String> = rows
         .iter()
         .map(|r| r.get(cols, "sku").to_string())
@@ -1347,14 +1393,19 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
             sep.push_bind(s);
         }
         qb.push(")");
-        for v in qb.build_query_as::<SkuInfo>().fetch_all(&state.db).await? {
+        for v in qb.build_query_as::<SkuInfo>().fetch_all(db).await? {
             skus.insert(v.sku.to_lowercase(), v);
         }
     }
+    Ok(skus)
+}
 
-    // ĐVT của các SP và lô đã có của các SKU trong file.
+/// ĐVT theo SP của các SKU.
+async fn load_units(
+    db: &MySqlPool,
+    skus: &HashMap<String, SkuInfo>,
+) -> ApiResult<HashMap<u64, Vec<UnitInfo>>> {
     let mut units: HashMap<u64, Vec<UnitInfo>> = HashMap::new();
-    let mut lots: HashMap<(u64, String), Option<NaiveDate>> = HashMap::new();
     if !skus.is_empty() {
         let mut qb = QueryBuilder::<MySql>::new(
             "SELECT pu.product_id, pu.unit_id, pu.factor, pu.is_base, u.code, u.name
@@ -1365,10 +1416,32 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
             sep.push_bind(id);
         }
         qb.push(")");
-        for u in qb.build_query_as::<UnitInfo>().fetch_all(&state.db).await? {
+        for u in qb.build_query_as::<UnitInfo>().fetch_all(db).await? {
             units.entry(u.product_id).or_default().push(u);
         }
+    }
+    Ok(units)
+}
 
+/// Ô ĐVT: trống → ĐVT cơ sở, còn lại khớp mã rồi đến tên (không phân biệt hoa thường / dấu).
+fn find_unit<'a>(pu: &'a [UnitInfo], value: &str) -> Option<&'a UnitInfo> {
+    if value.is_empty() {
+        pu.iter().find(|u| u.is_base)
+    } else {
+        let k = normalize_search(value);
+        pu.iter()
+            .find(|u| normalize_search(&u.code) == k)
+            .or_else(|| pu.iter().find(|u| normalize_search(&u.name) == k))
+    }
+}
+
+async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
+    let cols = STOCK_COLS;
+    let skus = load_skus(&state.db, &rows, cols).await?;
+    // ĐVT của các SP và lô đã có của các SKU trong file.
+    let units = load_units(&state.db, &skus).await?;
+    let mut lots: HashMap<(u64, String), Option<NaiveDate>> = HashMap::new();
+    if !skus.is_empty() {
         let mut qb = QueryBuilder::<MySql>::new(
             "SELECT variant_id, lot_no, exp_date FROM lots WHERE variant_id IN (",
         );
@@ -1399,14 +1472,7 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
             continue;
         };
         let pu = units.get(&v.product_id).map(Vec::as_slice).unwrap_or(&[]);
-        let unit = if g("unit").is_empty() {
-            pu.iter().find(|u| u.is_base)
-        } else {
-            let k = normalize_search(g("unit"));
-            pu.iter()
-                .find(|u| normalize_search(&u.code) == k)
-                .or_else(|| pu.iter().find(|u| normalize_search(&u.name) == k))
-        };
+        let unit = find_unit(pu, g("unit"));
         if unit.is_none() {
             e.push(format!(
                 "ĐVT \"{}\" không phải ĐVT của SP {}",
@@ -1519,6 +1585,60 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
         rows,
         errors,
         ready: Ready::Stock(lines),
+    })
+}
+
+// ---------------------------------------------------------------- bảng giá
+
+async fn check_prices(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
+    let cols = PRICE_COLS;
+    let skus = load_skus(&state.db, &rows, cols).await?;
+    let units = load_units(&state.db, &skus).await?;
+    let mut errors: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
+    let mut items: Vec<(u64, u64, Decimal)> = Vec::with_capacity(rows.len());
+    // (SKU, ĐVT) → dòng đầu tiên gặp.
+    let mut seen: HashMap<(u64, u64), u32> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        let e = &mut errors[i];
+        let g = |k: &str| r.get(cols, k);
+        let price = match parse_money(g("price")) {
+            Some(p) if !p.is_sign_negative() => Some(p),
+            _ => {
+                e.push("Giá bán phải là số không âm".into());
+                None
+            }
+        };
+        let Some(v) = skus.get(&g("sku").to_lowercase()) else {
+            e.push(if g("sku").is_empty() {
+                "Nhập SKU".into()
+            } else {
+                format!("Không tìm thấy SKU \"{}\"", g("sku"))
+            });
+            continue;
+        };
+        let pu = units.get(&v.product_id).map(Vec::as_slice).unwrap_or(&[]);
+        let Some(u) = find_unit(pu, g("unit")) else {
+            e.push(format!(
+                "ĐVT \"{}\" không phải ĐVT của SP {}",
+                g("unit"),
+                v.sku
+            ));
+            continue;
+        };
+        if let Some(prev) = seen.insert((v.id, u.unit_id), r.no) {
+            e.push(format!(
+                "SKU {} ĐVT {} trùng với dòng {prev}",
+                v.sku, u.name
+            ));
+        }
+        if let Some(p) = price {
+            items.push((v.id, u.unit_id, p));
+        }
+    }
+    Ok(Checked {
+        rows,
+        errors,
+        ready: Ready::Prices(items),
     })
 }
 
@@ -1755,6 +1875,23 @@ mod tests {
     }
 
     #[test]
+    fn unit_cell() {
+        let u = |id: u64, code: &str, name: &str, is_base: bool| UnitInfo {
+            product_id: 1,
+            unit_id: id,
+            factor: Decimal::ONE,
+            is_base,
+            code: code.into(),
+            name: name.into(),
+        };
+        let pu = vec![u(1, "CAI", "Cái", true), u(2, "HOP", "Hộp", false)];
+        assert_eq!(find_unit(&pu, "").map(|x| x.unit_id), Some(1));
+        assert_eq!(find_unit(&pu, "hop").map(|x| x.unit_id), Some(2));
+        assert_eq!(find_unit(&pu, "Hộp").map(|x| x.unit_id), Some(2));
+        assert!(find_unit(&pu, "Thùng").is_none());
+    }
+
+    #[test]
     fn headers_ignore_star_case_and_accents() {
         assert_eq!(header_key("Tên SP *"), header_key("ten sp"));
         assert_eq!(header_key("ĐVT cơ sở*"), header_key("DVT CO SO"));
@@ -1781,6 +1918,7 @@ mod tests {
             ImportKind::StockReceipt,
             ImportKind::DebtReceivable,
             ImportKind::DebtPayable,
+            ImportKind::PriceList,
         ] {
             let bytes = build_template(kind).unwrap();
             let rows = read_rows(&bytes, kind.columns());

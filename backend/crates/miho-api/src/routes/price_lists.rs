@@ -14,7 +14,7 @@ use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{MySql, MySqlPool, QueryBuilder};
+use sqlx::{MySql, MySqlPool, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
@@ -231,6 +231,47 @@ async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, mut req: Price
         .await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// Import Excel vào bảng giá `id`: SKU × ĐVT đã có thì thay giá, chưa có thì thêm dòng; các dòng khác giữ nguyên.
+/// `items`: (variant_id, unit_id, giá) đã kiểm tra (ĐVT thuộc SP của SKU, giá không âm, không lặp).
+pub(crate) async fn import_items(
+    state: &AppState,
+    tx: &mut Transaction<'_, MySql>,
+    user: &AuthUser,
+    id: u64,
+    items: &[(u64, u64, Decimal)],
+) -> ApiResult<()> {
+    let before = load(state, id).await?;
+    for (variant_id, unit_id, price) in items {
+        sqlx::query(
+            "INSERT INTO price_list_items (price_list_id, variant_id, unit_id, price) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE price = VALUES(price)",
+        )
+        .bind(id)
+        .bind(variant_id)
+        .bind(unit_id)
+        .bind(price)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let after: Vec<Value> = items
+        .iter()
+        .map(|(v, u, p)| json!({ "variant_id": v, "unit_id": u, "price": p }))
+        .collect();
+    log_change(
+        &mut **tx,
+        &user.actor,
+        "UPDATE",
+        "sales",
+        "price_list",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        Some(json!({ "imported_items": after })),
+    )
+    .await?;
+    Ok(())
 }
 
 async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<PriceListReq>) -> ApiResult<Json<Detail>> {
