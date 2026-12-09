@@ -217,6 +217,9 @@ struct CardQuery {
     warehouse_id: Option<u64>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Con trỏ keyset: id dòng cuối trang trước (thẻ kho sắp theo `(move_date, id)` tăng dần).
+    after: Option<u64>,
+    page_size: Option<u32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -239,23 +242,26 @@ struct MoveRow {
     note: Option<String>,
 }
 
-/// Tối đa số dòng thẻ kho trả về một lần (lọc theo khoảng ngày nếu nhiều hơn).
-const CARD_LIMIT: i64 = 2000;
-
 fn push_card_filters(qb: &mut QueryBuilder<'_, MySql>, q: &CardQuery, user: &AuthUser) {
     qb.push(" WHERE m.variant_id = ").push_bind(q.variant_id);
     if let Some(w) = q.warehouse_id {
         qb.push(" AND m.warehouse_id = ").push_bind(w);
     }
     push_warehouse_scope(qb, user, "m.warehouse_id");
+    if let Some(to) = q.to {
+        qb.push(" AND m.move_date < ").push_bind(vn_day_start(to) + Duration::days(1));
+    }
 }
 
+/// Thẻ kho phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước, `LIMIT n + 1`, không đếm tổng.
+/// Tồn luỹ kế đầu trang = tổng phát sinh tới hết dòng con trỏ (tồn đầu kỳ + phát sinh trong kỳ trước con trỏ).
 async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Query<CardQuery>) -> ApiResult<Json<Value>> {
     user.require("inventory.stock.view")?;
     if q.warehouse_id.is_some_and(|w| !warehouse_allowed(&user, w)) {
         return Err(AppError::Forbidden.into());
     }
     let show_value = user.can("inventory.stock.view_value");
+    let size = q.page_size.unwrap_or(100).clamp(1, 500);
     let variant: Option<(String, String, String)> = sqlx::query_as(
         "SELECT v.sku, v.name, u.name FROM product_variants v JOIN products p ON p.id = v.product_id
            JOIN units u ON u.id = p.base_unit_id WHERE v.id = ?",
@@ -265,17 +271,43 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
     .await?;
     let (sku, name, unit_name) = variant.ok_or_else(|| AppError::NotFound("Không tìm thấy SKU".into()))?;
 
-    let (mut qty, mut value) = (Decimal::ZERO, Decimal::ZERO);
-    if let Some(from) = q.from {
-        let mut qb = QueryBuilder::<MySql>::new(
-            "SELECT CAST(COALESCE(SUM(m.qty_in - m.qty_out), 0) AS DECIMAL(18,4)),
-                    CAST(COALESCE(SUM(m.value_in - m.value_out), 0) AS DECIMAL(19,2)) FROM stock_moves m",
-        );
-        push_card_filters(&mut qb, &q, &user);
-        qb.push(" AND m.move_date < ").push_bind(vn_day_start(from));
-        (qty, value) = qb.build_query_as::<(Decimal, Decimal)>().fetch_one(&state.db).await?;
+    let cursor: Option<(DateTime<Utc>, u64)> = match q.after {
+        Some(id) => {
+            let date: Option<DateTime<Utc>> =
+                sqlx::query_scalar("SELECT move_date FROM stock_moves WHERE id = ? AND variant_id = ?")
+                    .bind(id)
+                    .bind(q.variant_id)
+                    .fetch_optional(&state.db)
+                    .await?;
+            let date = date.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại thẻ kho"))?;
+            Some((date, id))
+        }
+        None => None,
+    };
+
+    // Một lượt quét phát sinh của SKU tới cuối kỳ, mỗi chỉ tiêu (SL, giá trị) lấy 3 số: tồn đầu kỳ, tồn cuối kỳ,
+    // tồn tới hết dòng con trỏ. Tham số NULL (không có ngày bắt đầu / con trỏ) làm điều kiện CASE sai, tổng = 0.
+    let opening_at = q.from.map(vn_day_start);
+    let (cur_date, cur_id) = (cursor.map(|c| c.0), cursor.map(|c| c.1));
+    let mut qb = QueryBuilder::<MySql>::new("SELECT ");
+    for (i, (expr, ty)) in [("m.qty_in - m.qty_out", "DECIMAL(18,4)"), ("m.value_in - m.value_out", "DECIMAL(19,2)")]
+        .into_iter()
+        .enumerate()
+    {
+        if i > 0 {
+            qb.push(", ");
+        }
+        qb.push("CAST(COALESCE(SUM(CASE WHEN m.move_date < ").push_bind(opening_at);
+        qb.push(format!(" THEN {expr} END), 0) AS {ty}), CAST(COALESCE(SUM({expr}), 0) AS {ty}),"));
+        qb.push(" CAST(COALESCE(SUM(CASE WHEN m.move_date < ").push_bind(cur_date);
+        qb.push(" OR (m.move_date = ").push_bind(cur_date).push(" AND m.id <= ").push_bind(cur_id);
+        qb.push(format!(") THEN {expr} END), 0) AS {ty})"));
     }
-    let (opening_qty, opening_value) = (qty, value);
+    qb.push(" FROM stock_moves m");
+    push_card_filters(&mut qb, &q, &user);
+    let (opening_qty, closing_qty, start_qty, opening_value, closing_value, start_value) =
+        qb.build_query_as::<(Decimal, Decimal, Decimal, Decimal, Decimal, Decimal)>().fetch_one(&state.db).await?;
+    let (mut qty, mut value) = if cursor.is_some() { (start_qty, start_value) } else { (opening_qty, opening_value) };
 
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT m.id, m.move_date, d.id AS document_id, d.code, d.doc_type, d.source_type, r.code AS reversal_of_code,
@@ -289,16 +321,18 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
            LEFT JOIN lots lo ON lo.id = m.lot_id",
     );
     push_card_filters(&mut qb, &q, &user);
-    if let Some(from) = q.from {
-        qb.push(" AND m.move_date >= ").push_bind(vn_day_start(from));
+    if let Some(at) = opening_at {
+        qb.push(" AND m.move_date >= ").push_bind(at);
     }
-    if let Some(to) = q.to {
-        qb.push(" AND m.move_date < ").push_bind(vn_day_start(to) + Duration::days(1));
+    if let Some((date, id)) = cursor {
+        qb.push(" AND (m.move_date > ").push_bind(date);
+        qb.push(" OR (m.move_date = ").push_bind(date).push(" AND m.id > ").push_bind(id).push("))");
     }
-    qb.push(" ORDER BY m.move_date, m.id LIMIT ").push_bind(CARD_LIMIT + 1);
+    qb.push(" ORDER BY m.move_date, m.id LIMIT ").push_bind(size as i64 + 1);
     let mut rows = qb.build_query_as::<MoveRow>().fetch_all(&state.db).await?;
-    let truncated = rows.len() as i64 > CARD_LIMIT;
-    rows.truncate(CARD_LIMIT as usize);
+    let more = rows.len() > size as usize;
+    rows.truncate(size as usize);
+    let next_cursor = if more { rows.last().map(|r| r.id) } else { None };
 
     let lines: Vec<Value> = rows
         .into_iter()
@@ -321,10 +355,10 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
         "variant": { "id": q.variant_id, "sku": sku, "name": name, "unit_name": unit_name },
         "opening_qty": opening_qty,
         "opening_value": show_value.then_some(opening_value),
-        "closing_qty": qty,
-        "closing_value": show_value.then_some(value),
-        "lines": lines,
-        "truncated": truncated,
+        "closing_qty": closing_qty,
+        "closing_value": show_value.then_some(closing_value),
+        "items": lines,
+        "next_cursor": next_cursor,
     })))
 }
 

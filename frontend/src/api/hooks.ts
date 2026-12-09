@@ -87,15 +87,24 @@ export interface CursorPaged<T> {
 /**
  * Danh sách phân trang theo con trỏ (keyset, không có tổng): giữ các con trỏ đã đi qua để bấm Trước / Sau.
  * Đổi `params` (bộ lọc, số dòng / trang) thì về trang đầu.
+ * `cursorParam`: tên tham số con trỏ (`before` cho danh sách mới nhất trước, `after` cho sổ sắp tăng dần);
+ * `E`: các trường thêm của phản hồi (vd tồn đầu / cuối kỳ).
  */
-export function useCursorPaged<T>(url: string, params: Record<string, unknown>) {
+export function useCursorPaged<T, E = object>(
+  url: string,
+  params: Record<string, unknown>,
+  opts: { cursorParam?: string; enabled?: boolean } = {},
+) {
+  const { cursorParam = 'before', enabled = true } = opts;
   const key = JSON.stringify(clean(params));
   const [nav, setNav] = useState<{ key: string; cursors: number[] }>({ key, cursors: [] });
   const cursors = nav.key === key ? nav.cursors : [];
-  const before = cursors[cursors.length - 1];
+  const cursor = cursors[cursors.length - 1];
   const query = useQuery({
-    queryKey: ['cursor', url, key, before],
-    queryFn: async () => (await api.get<CursorPaged<T>>(url, { params: clean({ ...params, before }) })).data,
+    queryKey: ['cursor', url, key, cursor],
+    enabled,
+    queryFn: async () =>
+      (await api.get<CursorPaged<T> & E>(url, { params: clean({ ...params, [cursorParam]: cursor }) })).data,
     placeholderData: (prev) => prev,
   });
   const next = query.data?.next_cursor;

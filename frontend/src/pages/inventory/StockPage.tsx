@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Card, DatePicker, Drawer, Select, Space, Switch, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { Button, Card, DatePicker, Drawer, Select, Space, Switch, Tag, Typography } from 'antd';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { api } from '@/api/client';
-import { usePaged } from '@/api/hooks';
+import { useCursorPaged, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, fmtDateTime, fmtNumber } from '@/components/common';
 import { DocTypeLabel } from './StockDocumentsPage';
@@ -51,14 +50,13 @@ interface CardLine {
   note: string | null;
 }
 
-interface StockCard {
+/** Phần đầu thẻ kho đi kèm trang dòng (`items`, `next_cursor`). */
+interface StockCardHead {
   variant: { id: number; sku: string; name: string; unit_name: string };
   opening_qty: string;
   opening_value: string | null;
   closing_qty: string;
   closing_value: string | null;
-  lines: CardLine[];
-  truncated: boolean;
 }
 
 const ALERTS = {
@@ -82,18 +80,13 @@ function StockCardDrawer({ target, onClose }: {
   const [warehouseId, setWarehouseId] = useState<number | undefined>();
   // undefined = theo dòng đang xem; 0 = tất cả kho.
   const wh = warehouseId === undefined ? target?.warehouseId : warehouseId || undefined;
-  const card = useQuery({
-    queryKey: ['stock-card', target?.variantId, wh, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD')],
-    enabled: !!target,
-    queryFn: async () => (await api.get<StockCard>('/inventory/stock-card', {
-      params: {
-        variant_id: target!.variantId,
-        warehouse_id: wh,
-        from: range[0].format('YYYY-MM-DD'),
-        to: range[1].format('YYYY-MM-DD'),
-      },
-    })).data,
-  });
+  const card = useCursorPaged<CardLine, StockCardHead>('/inventory/stock-card', {
+    variant_id: target?.variantId,
+    warehouse_id: wh,
+    from: range[0].format('YYYY-MM-DD'),
+    to: range[1].format('YYYY-MM-DD'),
+    page_size: 100,
+  }, { cursorParam: 'after', enabled: !!target });
   const d = card.data;
   return (
     <Drawer
@@ -115,16 +108,22 @@ function StockCardDrawer({ target, onClose }: {
           {showValue && <> — giá trị {fmtNumber(d.opening_value)}</>}
           {' · '}Tồn cuối kỳ: <b>{fmtNumber(d.closing_qty)}</b>
           {showValue && <> — giá trị {fmtNumber(d.closing_value)}</>}
-          {d.truncated && <Typography.Text type="warning"> (chỉ hiện 2.000 dòng đầu, hãy thu hẹp khoảng ngày)</Typography.Text>}
         </Typography.Paragraph>
       )}
       <DataTable<CardLine> tableKey="stock-card"
         rowKey="id"
         size="small"
         loading={card.isFetching}
-        dataSource={d?.lines}
+        dataSource={d?.items}
         pagination={false}
-        scroll={{ y: 'calc(100vh - 260px)' }}
+        scroll={{ y: 'calc(100vh - 310px)' }}
+        footer={() => (
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Typography.Text type="secondary">Trang {card.pageNo} (100 dòng / trang)</Typography.Text>
+            <Button icon={<LeftOutlined />} disabled={!card.prev || card.isFetching} onClick={card.prev}>Trước</Button>
+            <Button disabled={!card.next || card.isFetching} onClick={card.next}>Sau <RightOutlined /></Button>
+          </Space>
+        )}
         columns={[
           { title: 'Thời gian', dataIndex: 'move_date', width: 130, render: fmtDateTime },
           { title: 'Chứng từ', dataIndex: 'code', width: 120 },
