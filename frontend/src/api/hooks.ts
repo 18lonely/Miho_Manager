@@ -86,7 +86,7 @@ export interface CursorPaged<T> {
 
 /**
  * Danh sách phân trang theo con trỏ (keyset, không có tổng): giữ các con trỏ đã đi qua để bấm Trước / Sau.
- * Đổi `params` (bộ lọc, số dòng / trang) thì về trang đầu.
+ * Đổi `url` hoặc `params` (bộ lọc, số dòng / trang) thì về trang đầu.
  * `cursorParam`: tên tham số con trỏ (`before` cho danh sách mới nhất trước, `after` cho sổ sắp tăng dần);
  * `E`: các trường thêm của phản hồi (vd tồn đầu / cuối kỳ).
  */
@@ -96,7 +96,7 @@ export function useCursorPaged<T, E = object>(
   opts: { cursorParam?: string; enabled?: boolean } = {},
 ) {
   const { cursorParam = 'before', enabled = true } = opts;
-  const key = JSON.stringify(clean(params));
+  const key = JSON.stringify([url, clean(params)]);
   const [nav, setNav] = useState<{ key: string; cursors: number[] }>({ key, cursors: [] });
   const cursors = nav.key === key ? nav.cursors : [];
   const cursor = cursors[cursors.length - 1];
@@ -114,6 +114,22 @@ export function useCursorPaged<T, E = object>(
     prev: cursors.length ? () => setNav({ key, cursors: cursors.slice(0, -1) }) : undefined,
     next: next ? () => setNav({ key, cursors: [...cursors, next] }) : undefined,
   };
+}
+
+/** Tải hết các trang của một sổ keyset (dùng khi in); phần đầu (số dư đầu / cuối kỳ...) lấy từ trang đầu. */
+export async function fetchAllCursor<T, E = object>(url: string, params: Record<string, unknown>, cursorParam = 'after') {
+  const items: T[] = [];
+  let first: (CursorPaged<T> & E) | undefined;
+  let cursor: number | null = null;
+  do {
+    const d: CursorPaged<T> & E = (await api.get<CursorPaged<T> & E>(url, {
+      params: clean({ ...params, page_size: 500, [cursorParam]: cursor }),
+    })).data;
+    first ??= d;
+    items.push(...d.items);
+    cursor = d.next_cursor;
+  } while (cursor);
+  return { ...first!, items, next_cursor: null };
 }
 
 function clean(params: Record<string, unknown>) {

@@ -22,7 +22,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, CursorPage, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -669,10 +669,14 @@ struct LedgerQuery {
     account_id: u64,
     from: NaiveDate,
     to: NaiveDate,
+    /// Con trỏ keyset: id dòng bút toán cuối trang trước (sổ sắp theo `(ngày, bút toán, dòng)` tăng dần).
+    after: Option<u64>,
+    page_size: Option<u32>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
 struct LedgerLine {
+    line_id: u64,
     entry_id: u64,
     entry_date: NaiveDate,
     entry_code: String,
@@ -692,6 +696,8 @@ struct LedgerLine {
 }
 
 /// Sổ cái một TK (gồm TK con): số dư đầu kỳ, từng dòng phát sinh kèm TK đối ứng và số dư luỹ kế, số dư cuối kỳ.
+/// Phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước, `LIMIT n + 1`, không đếm tổng;
+/// số dư đầu trang = số dư đầu kỳ + phát sinh trong kỳ tới hết dòng con trỏ.
 async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<LedgerQuery>) -> ApiResult<Json<Value>> {
     user.require("report.ledger.view")?;
     check_range(q.from, q.to)?;
@@ -701,46 +707,86 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
         .await?
         .ok_or_else(|| AppError::NotFound("Không tìm thấy tài khoản".into()))?;
     let prefix = format!("{code}%");
-    let (opening,): (Decimal,) = sqlx::query_as(
-        "SELECT COALESCE(SUM(l.debit - l.credit), 0)
+    let size = q.page_size.unwrap_or(100).clamp(1, 500);
+    let cursor: Option<(NaiveDate, u64, u64)> = match q.after {
+        Some(after) => {
+            let row: Option<(NaiveDate, u64)> = sqlx::query_as(
+                "SELECT e.entry_date, e.id FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+                   JOIN gl_accounts a ON a.id = l.gl_account_id WHERE l.id = ? AND a.code LIKE ?",
+            )
+            .bind(after)
+            .bind(&prefix)
+            .fetch_optional(&state.db)
+            .await?;
+            let (date, entry) = row.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ cái"))?;
+            Some((date, entry, after))
+        }
+        None => None,
+    };
+    let (cur_date, cur_entry, cur_line) = (cursor.map(|c| c.0), cursor.map(|c| c.1), cursor.map(|c| c.2));
+
+    // Một lượt quét các dòng của TK tới cuối kỳ: số dư đầu kỳ (bút toán trước kỳ và số dư đầu kỳ TK `OPENING`),
+    // phát sinh Nợ / Có trong kỳ, phát sinh trong kỳ tới hết dòng con trỏ (con trỏ NULL làm điều kiện CASE sai, tổng = 0).
+    let (opening, debit, credit, upto): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(CASE WHEN e.entry_date < ? OR e.source_type = 'OPENING' THEN l.debit - l.credit END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.debit END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.credit END), 0),
+                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING'
+                                   AND (e.entry_date < ? OR (e.entry_date = ? AND (e.id < ? OR (e.id = ? AND l.id <= ?))))
+                                  THEN l.debit - l.credit END), 0)
            FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
-          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND (e.entry_date < ? OR (e.source_type = 'OPENING' AND e.entry_date <= ?))",
+          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date <= ?",
     )
-    .bind(&prefix)
     .bind(q.from)
+    .bind(q.from)
+    .bind(q.from)
+    .bind(q.from)
+    .bind(cur_date)
+    .bind(cur_date)
+    .bind(cur_entry)
+    .bind(cur_entry)
+    .bind(cur_line)
+    .bind(&prefix)
     .bind(q.to)
     .fetch_one(&state.db)
     .await?;
-    let mut lines: Vec<LedgerLine> = sqlx::query_as(&format!(
-        "SELECT e.id AS entry_id, e.entry_date, e.code AS entry_code, e.source_id, e.source_code, {LINK_SQL},
+
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT l.id AS line_id, e.id AS entry_id, e.entry_date, e.code AS entry_code, e.source_id, e.source_code, {LINK_SQL},
                 e.description, a.code AS account_code,
                 (SELECT GROUP_CONCAT(DISTINCT oa.code ORDER BY oa.code SEPARATOR ', ')
                    FROM journal_lines ol JOIN gl_accounts oa ON oa.id = ol.gl_account_id
-                  WHERE ol.entry_id = l.entry_id AND (ol.debit > 0) <> (l.debit > 0) AND oa.code NOT LIKE ?) AS contra,
+                  WHERE ol.entry_id = l.entry_id AND (ol.debit > 0) <> (l.debit > 0) AND oa.code NOT LIKE "
+    ));
+    qb.push_bind(&prefix);
+    qb.push(
+        ") AS contra,
                 l.debit, l.credit, p.name AS partner_name
            FROM journal_lines l
            JOIN journal_entries e ON e.id = l.entry_id
            JOIN gl_accounts a ON a.id = l.gl_account_id
            LEFT JOIN partners p ON p.id = l.partner_id
            LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id
-          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ? AND ? AND COALESCE(e.source_type, '') <> 'OPENING'
-          ORDER BY e.entry_date, e.id, l.id"
-    ))
-    .bind(&prefix)
-    .bind(&prefix)
-    .bind(q.from)
-    .bind(q.to)
-    .fetch_all(&state.db)
-    .await?;
-    let (mut balance, mut debit, mut credit) = (opening, Decimal::ZERO, Decimal::ZERO);
-    for l in &mut lines {
+          WHERE a.code LIKE ",
+    );
+    qb.push_bind(&prefix).push(" AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ").push_bind(q.from);
+    qb.push(" AND ").push_bind(q.to).push(" AND COALESCE(e.source_type, '') <> 'OPENING'");
+    if let Some((date, entry, line)) = cursor {
+        qb.push(" AND (e.entry_date > ").push_bind(date);
+        qb.push(" OR (e.entry_date = ").push_bind(date).push(" AND (e.id > ").push_bind(entry);
+        qb.push(" OR (e.id = ").push_bind(entry).push(" AND l.id > ").push_bind(line).push("))))");
+    }
+    qb.push(" ORDER BY e.entry_date, e.id, l.id LIMIT ").push_bind(size as i64 + 1);
+    let rows = qb.build_query_as::<LedgerLine>().fetch_all(&state.db).await?;
+    let mut page = CursorPage::new(rows, size, |l| l.line_id);
+    let mut balance = if cursor.is_some() { opening + upto } else { opening };
+    for l in page.items.iter_mut() {
         balance += l.debit - l.credit;
-        debit += l.debit;
-        credit += l.credit;
         l.balance = balance;
     }
     Ok(Json(json!({
         "account": { "id": q.account_id, "code": code, "name": name },
-        "opening": opening, "debit": debit, "credit": credit, "closing": balance, "items": lines,
+        "opening": opening, "debit": debit, "credit": credit, "closing": opening + debit - credit,
+        "items": page.items, "next_cursor": page.next_cursor,
     })))
 }

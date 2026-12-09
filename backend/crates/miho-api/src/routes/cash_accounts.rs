@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::AuthUser;
-use crate::common::{log_change, non_empty};
+use crate::common::{log_change, non_empty, CursorPage};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -252,6 +252,9 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 struct BookQuery {
     from: NaiveDate,
     to: NaiveDate,
+    /// Con trỏ keyset: id phiếu cuối trang trước (sổ sắp theo `(posting_date, id)` tăng dần).
+    after: Option<u64>,
+    page_size: Option<u32>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -268,51 +271,92 @@ struct BookRow {
     balance: Decimal,
 }
 
+/// Số tiền thu / chi của phiếu `v` với quỹ `?` (chuyển quỹ: thu ở quỹ đến, chi ở quỹ đi).
+const RECEIPT_SQL: &str =
+    "CASE WHEN v.voucher_type = 'RECEIPT' OR (v.voucher_type = 'TRANSFER' AND v.to_cash_account_id = ?) THEN v.amount ELSE 0 END";
+const PAYMENT_SQL: &str =
+    "CASE WHEN v.voucher_type = 'PAYMENT' OR (v.voucher_type = 'TRANSFER' AND v.cash_account_id = ?) THEN v.amount ELSE 0 END";
+
 /// Sổ quỹ tiền mặt / tiền gửi (S07-DN / S08-DN): số dư đầu kỳ, các phiếu đã ghi sổ kèm số dư luỹ kế, cuối kỳ.
+/// Phân trang keyset (§3.5 đặc tả): `after` là id phiếu cuối trang trước, `LIMIT n + 1`, không đếm tổng;
+/// số dư đầu trang = số dư đầu kỳ + biến động trong kỳ tới hết phiếu con trỏ.
 async fn book(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Query(q): Query<BookQuery>) -> ApiResult<Json<Value>> {
     user.require("cash.book.view")?;
     let account = load(&state, id).await?;
-    let (opening,): (Decimal,) = sqlx::query_as(&format!(
-        "SELECT a.opening_balance + {} FROM cash_accounts a WHERE a.id = ?",
-        movement_sql(true)
+    let size = q.page_size.unwrap_or(100).clamp(1, 500);
+    let cursor: Option<(NaiveDate, u64)> = match q.after {
+        Some(after) => {
+            let date: Option<NaiveDate> = sqlx::query_scalar(
+                "SELECT posting_date FROM cash_vouchers
+                  WHERE id = ? AND status = 'POSTED' AND (cash_account_id = ? OR to_cash_account_id = ?)",
+            )
+            .bind(after)
+            .bind(id)
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+            let date = date.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ quỹ"))?;
+            Some((date, after))
+        }
+        None => None,
+    };
+    let (cur_date, cur_id) = (cursor.map(|c| c.0), cursor.map(|c| c.1));
+
+    // Một lượt quét các phiếu đã ghi sổ của quỹ tới cuối kỳ: biến động trước kỳ, tổng thu / chi trong kỳ,
+    // biến động trong kỳ tới hết phiếu con trỏ (con trỏ NULL làm điều kiện CASE sai, tổng = 0).
+    let (before, total_in, total_out, upto): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(&format!(
+        "SELECT COALESCE(SUM(CASE WHEN t.posting_date < ? THEN t.receipt - t.payment END), 0),
+                COALESCE(SUM(CASE WHEN t.posting_date >= ? THEN t.receipt END), 0),
+                COALESCE(SUM(CASE WHEN t.posting_date >= ? THEN t.payment END), 0),
+                COALESCE(SUM(CASE WHEN t.posting_date >= ? AND (t.posting_date < ? OR (t.posting_date = ? AND t.id <= ?))
+                                  THEN t.receipt - t.payment END), 0)
+           FROM (SELECT v.id, v.posting_date, {RECEIPT_SQL} AS receipt, {PAYMENT_SQL} AS payment FROM cash_vouchers v
+                  WHERE v.status = 'POSTED' AND (v.cash_account_id = ? OR v.to_cash_account_id = ?) AND v.posting_date <= ?) t"
     ))
     .bind(q.from)
+    .bind(q.from)
+    .bind(q.from)
+    .bind(q.from)
+    .bind(cur_date)
+    .bind(cur_date)
+    .bind(cur_id)
     .bind(id)
+    .bind(id)
+    .bind(id)
+    .bind(id)
+    .bind(q.to)
     .fetch_one(&state.db)
     .await?;
-    let mut rows: Vec<BookRow> = sqlx::query_as(
+    let opening = account.opening_balance + before;
+
+    let cursor_sql = if cursor.is_some() { " AND (v.posting_date > ? OR (v.posting_date = ? AND v.id > ?))" } else { "" };
+    let sql = format!(
         "SELECT v.id, v.code, v.voucher_type, v.posting_date, v.reason,
                 COALESCE(p.name, e.full_name, v.payer_receiver_name,
                          CASE WHEN v.voucher_type = 'TRANSFER' THEN CONCAT('Chuyển quỹ ', fa.name, ' → ', ta.name) END) AS object_name,
-                CASE WHEN v.voucher_type = 'RECEIPT' OR (v.voucher_type = 'TRANSFER' AND v.to_cash_account_id = ?) THEN v.amount ELSE 0 END AS receipt,
-                CASE WHEN v.voucher_type = 'PAYMENT' OR (v.voucher_type = 'TRANSFER' AND v.cash_account_id = ?) THEN v.amount ELSE 0 END AS payment
+                {RECEIPT_SQL} AS receipt, {PAYMENT_SQL} AS payment
            FROM cash_vouchers v
            JOIN cash_accounts fa ON fa.id = v.cash_account_id
            LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id
            LEFT JOIN partners p ON p.id = v.partner_id
            LEFT JOIN users e ON e.id = v.employee_id
           WHERE v.status = 'POSTED' AND (v.cash_account_id = ? OR v.to_cash_account_id = ?)
-            AND v.posting_date >= ? AND v.posting_date <= ?
-          ORDER BY v.posting_date, v.id",
-    )
-    .bind(id)
-    .bind(id)
-    .bind(id)
-    .bind(id)
-    .bind(q.from)
-    .bind(q.to)
-    .fetch_all(&state.db)
-    .await?;
-    let mut bal = opening;
-    let (mut total_in, mut total_out) = (Decimal::ZERO, Decimal::ZERO);
-    for r in rows.iter_mut() {
+            AND v.posting_date >= ? AND v.posting_date <= ?{cursor_sql}
+          ORDER BY v.posting_date, v.id LIMIT ?"
+    );
+    let mut query = sqlx::query_as::<_, BookRow>(&sql).bind(id).bind(id).bind(id).bind(id).bind(q.from).bind(q.to);
+    if let Some((date, after)) = cursor {
+        query = query.bind(date).bind(date).bind(after);
+    }
+    let rows = query.bind(size as i64 + 1).fetch_all(&state.db).await?;
+    let mut page = CursorPage::new(rows, size, |r| r.id);
+    let mut bal = if cursor.is_some() { opening + upto } else { opening };
+    for r in page.items.iter_mut() {
         bal += r.receipt - r.payment;
         r.balance = bal;
-        total_in += r.receipt;
-        total_out += r.payment;
     }
     Ok(Json(json!({
         "account": account, "from": q.from, "to": q.to, "opening": opening, "total_in": total_in, "total_out": total_out,
-        "closing": bal, "items": rows,
+        "closing": opening + total_in - total_out, "items": page.items, "next_cursor": page.next_cursor,
     })))
 }

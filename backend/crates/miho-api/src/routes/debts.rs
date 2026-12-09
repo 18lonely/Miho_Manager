@@ -19,7 +19,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, CursorPage, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::sales_orders::refresh_payment;
 use crate::state::AppState;
@@ -177,6 +177,9 @@ struct LedgerQuery {
     partner_id: u64,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Con trỏ keyset: id dòng cuối trang trước.
+    after: Option<u64>,
+    page_size: Option<u32>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -208,39 +211,73 @@ async fn partner_visible(state: &AppState, user: &AuthUser, side: &str, partner:
     Ok(json!({ "id": partner, "code": code, "name": name, "phone": phone, "credit_limit": limit }))
 }
 
+/// Sổ chi tiết công nợ một đối tác. Phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước,
+/// sắp `(doc_date, id)`, `LIMIT n + 1`, không đếm tổng; số dư đầu trang = đầu kỳ + phát sinh trong kỳ tới hết dòng con trỏ.
 async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<LedgerQuery>) -> ApiResult<Json<Value>> {
     let side = parse_side(&q.side)?;
     require_side(&user, side)?;
     let partner = partner_visible(&state, &user, side, q.partner_id).await?;
     let sign = if side == "AR" { Decimal::ONE } else { Decimal::NEGATIVE_ONE };
-    let (opening,): (Decimal,) = sqlx::query_as(
-        "SELECT COALESCE(SUM(debit - credit), 0) FROM debt_entries WHERE partner_id = ? AND side = ? AND doc_date < ?",
+    let (from, to) = (q.from.unwrap_or(FIRST_DAY), q.to.unwrap_or(LAST_DAY));
+    let size = q.page_size.unwrap_or(100).clamp(1, 500);
+    let cursor: Option<(NaiveDate, u64)> = match q.after {
+        Some(after) => {
+            let date: Option<NaiveDate> =
+                sqlx::query_scalar("SELECT doc_date FROM debt_entries WHERE id = ? AND partner_id = ? AND side = ?")
+                    .bind(after)
+                    .bind(q.partner_id)
+                    .bind(side)
+                    .fetch_optional(&state.db)
+                    .await?;
+            let date = date.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ công nợ"))?;
+            Some((date, after))
+        }
+        None => None,
+    };
+    let (cur_date, cur_id) = (cursor.map(|c| c.0), cursor.map(|c| c.1));
+    // Một lượt quét tới cuối kỳ: số dư trước kỳ, phát sinh Nợ ròng / Có ròng từng dòng trong kỳ, phát sinh trong kỳ
+    // tới hết dòng con trỏ (con trỏ NULL làm điều kiện CASE sai, tổng = 0). Số theo Nợ − Có, đổi dấu cho phải trả.
+    let (opening, net_debit, net_credit, upto): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(SUM(CASE WHEN doc_date < ? THEN debit - credit END), 0),
+                COALESCE(SUM(CASE WHEN doc_date >= ? THEN GREATEST(debit - credit, 0) END), 0),
+                COALESCE(SUM(CASE WHEN doc_date >= ? THEN GREATEST(credit - debit, 0) END), 0),
+                COALESCE(SUM(CASE WHEN doc_date >= ? AND (doc_date < ? OR (doc_date = ? AND id <= ?)) THEN debit - credit END), 0)
+           FROM debt_entries WHERE partner_id = ? AND side = ? AND doc_date <= ?",
     )
+    .bind(from)
+    .bind(from)
+    .bind(from)
+    .bind(from)
+    .bind(cur_date)
+    .bind(cur_date)
+    .bind(cur_id)
     .bind(q.partner_id)
     .bind(side)
-    .bind(q.from.unwrap_or(FIRST_DAY))
+    .bind(to)
     .fetch_one(&state.db)
     .await?;
-    let mut rows: Vec<LedgerRow> = sqlx::query_as(
-        "SELECT id, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount, description FROM debt_entries
-          WHERE partner_id = ? AND side = ? AND doc_date >= ? AND doc_date <= ? ORDER BY doc_date, id",
-    )
-    .bind(q.partner_id)
-    .bind(side)
-    .bind(q.from.unwrap_or(FIRST_DAY))
-    .bind(q.to.unwrap_or(LAST_DAY))
-    .fetch_all(&state.db)
-    .await?;
-    let mut bal = opening * sign;
-    let (mut inc, mut dec) = (Decimal::ZERO, Decimal::ZERO);
-    for r in rows.iter_mut() {
-        let delta = (r.debit - r.credit) * sign;
-        bal += delta;
+    let (inc, dec) = if side == "AR" { (net_debit, net_credit) } else { (net_credit, net_debit) };
+
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT id, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount, description FROM debt_entries WHERE partner_id = ",
+    );
+    qb.push_bind(q.partner_id).push(" AND side = ").push_bind(side);
+    qb.push(" AND doc_date >= ").push_bind(from).push(" AND doc_date <= ").push_bind(to);
+    if let Some((date, after)) = cursor {
+        qb.push(" AND (doc_date > ").push_bind(date);
+        qb.push(" OR (doc_date = ").push_bind(date).push(" AND id > ").push_bind(after).push("))");
+    }
+    qb.push(" ORDER BY doc_date, id LIMIT ").push_bind(size as i64 + 1);
+    let rows = qb.build_query_as::<LedgerRow>().fetch_all(&state.db).await?;
+    let mut page = CursorPage::new(rows, size, |r| r.id);
+    let mut bal = (opening + if cursor.is_some() { upto } else { Decimal::ZERO }) * sign;
+    for r in page.items.iter_mut() {
+        bal += (r.debit - r.credit) * sign;
         r.balance = bal;
-        if delta > Decimal::ZERO { inc += delta } else { dec -= delta }
     }
     Ok(Json(json!({
-        "partner": partner, "opening": opening * sign, "increase": inc, "decrease": dec, "closing": bal, "items": rows,
+        "partner": partner, "opening": opening * sign, "increase": inc, "decrease": dec,
+        "closing": opening * sign + inc - dec, "items": page.items, "next_cursor": page.next_cursor,
     })))
 }
 

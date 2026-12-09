@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Descriptions, Select, Space, Table } from 'antd';
-import { PrinterOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { App, Button, Card, DatePicker, Descriptions, Select, Space, Table, Typography } from 'antd';
+import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { api } from '@/api/client';
+import { problemOf } from '@/api/client';
+import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
 
@@ -19,7 +19,8 @@ interface BookRow {
   balance: string;
 }
 
-interface Book {
+/** Phần đầu sổ quỹ đi kèm trang dòng (`items`, `next_cursor`). */
+interface BookHead {
   account: CashAccount;
   from: string;
   to: string;
@@ -27,8 +28,9 @@ interface Book {
   total_in: string;
   total_out: string;
   closing: string;
-  items: BookRow[];
 }
+
+type Book = BookHead & { items: BookRow[] };
 
 const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
 
@@ -65,16 +67,26 @@ export default function CashBookPage() {
   const [account, setAccount] = useState<number>();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
   const accountId = account ?? accounts?.find((a) => a.is_default)?.id ?? accounts?.[0]?.id;
-  const book = useQuery({
-    queryKey: ['cash-book', accountId, range[0].format('YYYY-MM-DD'), range[1].format('YYYY-MM-DD')],
-    enabled: !!accountId,
-    queryFn: async () => (await api.get<Book>(`/cash-accounts/${accountId}/book`, {
-      params: { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') },
-    })).data,
-  });
+  const { message } = App.useApp();
+  const [printing, setPrinting] = useState(false);
+  const url = `/cash-accounts/${accountId}/book`;
+  const params = { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') };
+  const book = useCursorPaged<BookRow, BookHead>(url, { ...params, page_size: 100 },
+    { cursorParam: 'after', enabled: !!accountId });
   const b = book.data;
+  // In cả kỳ: tải hết các trang (500 dòng / lần).
+  const print = async () => {
+    setPrinting(true);
+    try {
+      printBook(await fetchAllCursor<BookRow, BookHead>(url, params));
+    } catch (e) {
+      message.error(problemOf(e).title);
+    } finally {
+      setPrinting(false);
+    }
+  };
   return (
-    <Card title="Sổ quỹ" extra={b && <Button icon={<PrinterOutlined />} onClick={() => printBook(b)}>In sổ quỹ</Button>}>
+    <Card title="Sổ quỹ" extra={b && <Button icon={<PrinterOutlined />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
       <Space wrap style={{ marginBottom: 12 }}>
         <Select style={{ width: 280 }} value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
@@ -90,7 +102,14 @@ export default function CashBookPage() {
         </Descriptions>
       )}
       <Table<BookRow>
-        rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={{ pageSize: 100 }}
+        rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={false}
+        footer={() => (
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Typography.Text type="secondary">Trang {book.pageNo} (100 dòng / trang)</Typography.Text>
+            <Button icon={<LeftOutlined />} disabled={!book.prev || book.isFetching} onClick={book.prev}>Trước</Button>
+            <Button disabled={!book.next || book.isFetching} onClick={book.next}>Sau <RightOutlined /></Button>
+          </Space>
+        )}
         columns={[
           { title: 'Ngày', dataIndex: 'posting_date', width: 100, render: fmtDate },
           { title: 'Số phiếu', dataIndex: 'code', width: 120 },

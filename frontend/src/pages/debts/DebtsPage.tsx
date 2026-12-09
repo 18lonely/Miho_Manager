@@ -3,10 +3,11 @@ import {
   App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
+import { useCursorPaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 
@@ -38,13 +39,13 @@ interface LedgerRow {
   balance: string;
 }
 
-interface Ledger {
+/** Phần đầu sổ chi tiết công nợ đi kèm trang dòng (`items`, `next_cursor`). */
+interface LedgerHead {
   partner: { id: number; code: string; name: string; phone: string | null; credit_limit: string | null };
   opening: string;
   increase: string;
   decrease: string;
   closing: string;
-  items: LedgerRow[];
 }
 
 interface OffsetAvailable { sources: LedgerRow[]; targets: LedgerRow[]; max: string }
@@ -107,13 +108,9 @@ export default function DebtsPage({ side }: { side: Side }) {
     })).data,
     placeholderData: (prev) => prev,
   });
-  const ledger = useQuery({
-    queryKey: ['debt-ledger', side, partner, range[0]?.format('YYYY-MM-DD'), range[1]?.format('YYYY-MM-DD')],
-    enabled: partner !== null,
-    queryFn: async () => (await api.get<Ledger>('/debts/ledger', {
-      params: { side, partner_id: partner, from: range[0]?.format('YYYY-MM-DD'), to: range[1]?.format('YYYY-MM-DD') },
-    })).data,
-  });
+  const ledger = useCursorPaged<LedgerRow, LedgerHead>('/debts/ledger', {
+    side, partner_id: partner, from: range[0]?.format('YYYY-MM-DD'), to: range[1]?.format('YYYY-MM-DD'), page_size: 100,
+  }, { cursorParam: 'after', enabled: partner !== null });
   const offsets = useQuery({
     queryKey: ['debt-offsets', side, partner],
     enabled: partner !== null,
@@ -126,7 +123,7 @@ export default function DebtsPage({ side }: { side: Side }) {
   });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['debt-summary', side] });
-    qc.invalidateQueries({ queryKey: ['debt-ledger', side] });
+    qc.invalidateQueries({ queryKey: ['cursor', '/debts/ledger'] });
     qc.invalidateQueries({ queryKey: ['debt-offsets', side] });
     qc.invalidateQueries({ queryKey: ['debt-offset-available', side] });
   };
@@ -219,7 +216,14 @@ export default function DebtsPage({ side }: { side: Side }) {
           </Descriptions>
         )}
         <Table<LedgerRow>
-          rowKey="id" size="small" loading={ledger.isFetching} dataSource={l?.items} pagination={{ pageSize: 50 }}
+          rowKey="id" size="small" loading={ledger.isFetching} dataSource={l?.items} pagination={false}
+          footer={() => (
+            <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+              <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
+              <Button icon={<LeftOutlined />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
+              <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <RightOutlined /></Button>
+            </Space>
+          )}
           columns={[
             { title: 'Ngày', dataIndex: 'doc_date', width: 100, render: fmtDate },
             { title: 'Chứng từ', dataIndex: 'doc_code', width: 130 },

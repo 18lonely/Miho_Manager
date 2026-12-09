@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Select, Space, Tabs } from 'antd';
-import { PrinterOutlined } from '@ant-design/icons';
+import { App, Button, Card, DatePicker, Select, Space, Tabs, Typography } from 'antd';
+import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
-import { api } from '@/api/client';
-import { useOptions } from '@/api/hooks';
+import { api, problemOf } from '@/api/client';
+import { fetchAllCursor, useCursorPaged, useOptions } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 
@@ -26,6 +26,7 @@ interface TbRow {
 type TbTotal = Omit<TbRow, 'id' | 'code' | 'name' | 'level' | 'is_postable'>;
 
 interface LedgerLine {
+  line_id: number;
   entry_id: number;
   entry_date: string;
   entry_code: string;
@@ -41,14 +42,16 @@ interface LedgerLine {
   balance: string;
 }
 
-interface LedgerData {
+/** Phần đầu Sổ cái đi kèm trang dòng (`items`, `next_cursor`). */
+interface LedgerHead {
   account: { id: number; code: string; name: string };
   opening: string;
   debit: string;
   credit: string;
   closing: string;
-  items: LedgerLine[];
 }
+
+type LedgerData = LedgerHead & { items: LedgerLine[] };
 
 const AMOUNTS = ['opening_debit', 'opening_credit', 'debit', 'credit', 'closing_debit', 'closing_credit'] as const;
 const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
@@ -116,11 +119,10 @@ export default function LedgerPage() {
     queryFn: async () => (await api.get<{ items: TbRow[]; total: TbTotal }>('/accounting/trial-balance', { params: { from, to } })).data,
     enabled: tab === 'tb',
   });
-  const ledger = useQuery({
-    queryKey: ['ledger', account, from, to],
-    queryFn: async () => (await api.get<LedgerData>('/accounting/ledger', { params: { account_id: account, from, to } })).data,
-    enabled: tab === 'ledger' && !!account,
-  });
+  const { message } = App.useApp();
+  const [printing, setPrinting] = useState(false);
+  const ledger = useCursorPaged<LedgerLine, LedgerHead>('/accounting/ledger', { account_id: account, from, to, page_size: 100 },
+    { cursorParam: 'after', enabled: tab === 'ledger' && !!account });
 
   const openLedger = (id: number) => {
     setAccount(id);
@@ -163,8 +165,15 @@ export default function LedgerPage() {
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
       </Space>
       <DataTable<LedgerLine> tableKey="ledger"
-        rowKey={(l, i) => `${l.entry_id}-${i}`} size="small" bordered loading={ledger.isFetching} dataSource={d?.items}
-        pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
+        rowKey="line_id" size="small" bordered loading={ledger.isFetching} dataSource={d?.items}
+        pagination={false}
+        footer={() => (
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
+            <Button icon={<LeftOutlined />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
+            <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <RightOutlined /></Button>
+          </Space>
+        )}
         columns={[
           { title: 'Ngày', dataIndex: 'entry_date', width: 95, render: fmtDate },
           { title: 'Số bút toán', dataIndex: 'entry_code', width: 150 },
@@ -181,16 +190,26 @@ export default function LedgerPage() {
         ]}
         totals={d && [
           { label: 'Số dư đầu kỳ', values: { bd: num(side(d.opening)[0]), bc: num(side(d.opening)[1]) } },
-          { label: `Cộng phát sinh (${d.items.length} dòng)`, values: { debit: num(d.debit), credit: num(d.credit) } },
+          { label: 'Cộng phát sinh trong kỳ', values: { debit: num(d.debit), credit: num(d.credit) } },
           { label: 'Số dư cuối kỳ', values: { bd: num(side(d.closing)[0]), bc: num(side(d.closing)[1]) } },
         ]}
       />
     </>
   );
 
-  const print = () => {
+  const print = async () => {
     if (tab === 'tb' && tb.data) printTrialBalance(tb.data.items, tb.data.total, from, to);
-    if (tab === 'ledger' && d) printLedger(d, from, to);
+    if (tab === 'ledger' && d) {
+      // In cả kỳ: tải hết các trang (500 dòng / lần).
+      setPrinting(true);
+      try {
+        printLedger(await fetchAllCursor<LedgerLine, LedgerHead>('/accounting/ledger', { account_id: account, from, to }), from, to);
+      } catch (e) {
+        message.error(problemOf(e).title);
+      } finally {
+        setPrinting(false);
+      }
+    }
   };
 
   return (
@@ -199,7 +218,7 @@ export default function LedgerPage() {
         <Space>
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
             onChange={(r) => { if (r?.[0] && r[1]) setRange([r[0], r[1]]); }} />
-          <Button icon={<PrinterOutlined />} onClick={print} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
+          <Button icon={<PrinterOutlined />} onClick={print} loading={printing} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
         </Space>
       }>
       <Tabs activeKey={tab} onChange={setTab} items={[
