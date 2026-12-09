@@ -10,7 +10,7 @@ Hiện đã xong phần nền (đăng nhập, người dùng, vai trò, phân qu
 
 ## Lệnh thường dùng
 
-Máy chủ không cài Rust/Node; backend được build và test trong container. Chạy từ thư mục gốc repo (PowerShell):
+Máy dev đã cài Rust (toolchain `stable-x86_64-pc-windows-msvc`, kèm Visual Studio C++ Build Tools) và Node, nên test / lint backend và build frontend chạy thẳng trên máy; hệ thống đầy đủ vẫn chạy bằng docker. Chạy từ thư mục gốc repo (PowerShell):
 
 ```powershell
 # Toàn bộ hệ thống (MySQL, Redis, MinIO, ClamAV, api, web)
@@ -20,7 +20,10 @@ docker compose --profile tunnel up -d          # thêm Cloudflare Tunnel
 # Rebuild riêng API sau khi sửa backend
 docker compose up -d --build api
 
-# Test backend (cache cargo qua named volume)
+# Test backend trên máy
+cd backend; cargo test
+
+# Hoặc test trong container (cache cargo qua named volume), dùng khi máy không có Rust
 docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo/registry -v miho-cargo-target:/src/target -w /src rust:1-bookworm cargo test
 ```
 
@@ -28,6 +31,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `cod.rs`, `count.rs`, `recost.rs`, `returns.rs`, `damage.rs`, `inventory.rs`, `pricing.rs`, `purchase.rs`, `report.rs`, `sales.rs`, `debt.rs`, `journal.rs`, `permissions.rs`, `photo.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`, `notify.rs`, `backups.rs`, `middleware.rs`, `table_settings.rs`, `imports.rs`), không cần CSDL.
 - Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
 - Health check: `GET /api/v1/health`.
+- Agent soát code trong `.claude/agents/` (chuyển thể từ affaan-m/ECC, MIT): `rust-reviewer`, `database-reviewer`, `react-reviewer`, `silent-failure-hunter`. Chỉ báo phát hiện, không sửa code.
 - Khi chạy `sed`, ghi kết quả ra file (vd `sed -n '1,200p' a.md > /tmp/out.txt`) rồi chỉ hiện những dòng cần xem (`grep -n`, `head`, `sed -n` theo khoảng dòng), không in thẳng toàn bộ kết quả ra màn hình.
 
 ## Kiến trúc
