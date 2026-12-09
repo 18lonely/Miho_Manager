@@ -348,8 +348,8 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         : await api.put<DocDetail>(`/stock-documents/${editing}`, body)).data;
       setEditing(saved.id);
       setDetail(saved);
-      const backdated = (values.doc_date as Dayjs | null)?.isBefore(dayjs(), 'day') ?? false;
-      if (!post || (backdated && !(await confirmBackdated(saved.id)))) return false;
+      // Máy chủ quyết định có ghi lùi ngày không (không dựa vào ngày / múi giờ của trình duyệt).
+      if (!post || !(await confirmBackdated(saved.id))) return false;
       await api.post(`/stock-documents/${saved.id}/post`);
       return true;
     },
@@ -526,7 +526,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                 </Form.Item>
               </Col>
               <Col span={6}>
-                <Form.Item name="doc_date" label="Ngày chứng từ" extra="Ngày trước hôm nay chỉ ghi sổ được khi SKU chưa có phát sinh sau ngày đó">
+                <Form.Item name="doc_date" label="Ngày chứng từ" extra="Ngày trước hôm nay: SKU đã có phát sinh sau ngày đó thì ghi sổ sẽ tính lại giá vốn các phát sinh đó (xem trước trước khi ghi)">
                   <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false}
                     disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
                 </Form.Item>
