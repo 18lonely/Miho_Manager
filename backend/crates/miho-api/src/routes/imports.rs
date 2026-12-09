@@ -11,18 +11,25 @@
 //!   bỏ dấu `*`), cột lạ bỏ qua. File không được lưu lại nên không qua ClamAV.
 //! - Sản phẩm: mỗi dòng là một SKU; các dòng cùng "Mã SP" (để trống mã thì cùng "Tên SP") là các biến thể của một SP.
 //!   Tổ hợp thuộc tính không có trong file được tạo ở trạng thái Ngừng bán (SP luôn có đủ tổ hợp).
+//! - Tồn kho (`stock_receipt`, dùng nhập tồn đầu): mỗi dòng là một dòng phiếu nhập (SKU đã có, SL, đơn giá, lô / hạn dùng,
+//!   serial). Kho, lý do nhập, ngày chứng từ chọn trên màn hình và gửi kèm khi xác nhận. Xác nhận tạo một phiếu nhập khác
+//!   qua đúng hàm của form (`stock_documents::validate` / `insert`) rồi ghi sổ ngay trong cùng giao dịch; sai thì huỷ phiếu
+//!   bằng phiếu đảo như phiếu nhập tay.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::str::FromStr;
 
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use calamine::{open_workbook_from_rs, Data, Reader, Xlsx};
+use chrono::NaiveDate;
+use miho_core::inventory::Direction;
 use miho_core::product::{default_sku, variant_combinations};
+use miho_core::stock::post_document;
 use miho_core::text::normalize_search;
 use miho_core::AppError;
 use rust_decimal::Decimal;
@@ -31,10 +38,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::{MySql, MySqlPool, QueryBuilder};
 
 use crate::auth::AuthUser;
+use crate::common::log_change;
 use crate::error::ApiResult;
 use crate::middleware::hit;
 use crate::routes::partners::{self, own_only, Kind, PartnerReq};
 use crate::routes::products::{self, AttrReq, ProductReq, VariantReq};
+use crate::routes::stock_documents::{self, warehouse_allowed, DocReq, LineReq};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -55,6 +64,8 @@ enum ImportKind {
     Customer,
     Supplier,
     Product,
+    #[serde(rename = "stock_receipt")]
+    StockReceipt,
 }
 
 impl ImportKind {
@@ -63,6 +74,7 @@ impl ImportKind {
             Self::Customer => "partner.customer.create",
             Self::Supplier => "partner.supplier.create",
             Self::Product => "product.product.create",
+            Self::StockReceipt => "inventory.receipt.create",
         }
     }
 
@@ -71,6 +83,7 @@ impl ImportKind {
             Self::Customer => CUSTOMER_COLS,
             Self::Supplier => SUPPLIER_COLS,
             Self::Product => PRODUCT_COLS,
+            Self::StockReceipt => STOCK_COLS,
         }
     }
 
@@ -79,6 +92,7 @@ impl ImportKind {
             Self::Customer => "mau-import-khach-hang.xlsx",
             Self::Supplier => "mau-import-nha-cung-cap.xlsx",
             Self::Product => "mau-import-san-pham.xlsx",
+            Self::StockReceipt => "mau-import-ton-kho.xlsx",
         }
     }
 }
@@ -228,11 +242,72 @@ const PRODUCT_COLS: &[Col] = &[
     col("description", "Mô tả", false, false, ""),
 ];
 
+const STOCK_COLS: &[Col] = &[
+    col(
+        "sku",
+        "SKU",
+        true,
+        true,
+        "SKU đã có trong hệ thống; một SKU được nhiều dòng (vd mỗi lô một dòng)",
+    ),
+    col(
+        "unit",
+        "ĐVT",
+        false,
+        false,
+        "Mã hoặc tên một ĐVT của SP; để trống là ĐVT cơ sở",
+    ),
+    col(
+        "qty",
+        "Số lượng",
+        true,
+        false,
+        "Lớn hơn 0, theo ĐVT của dòng",
+    ),
+    col(
+        "unit_price",
+        "Đơn giá nhập",
+        true,
+        false,
+        "Giá vốn theo ĐVT của dòng, chưa VAT; hàng không có giá vốn ghi 0",
+    ),
+    col(
+        "lot_no",
+        "Số lô",
+        false,
+        true,
+        "Bắt buộc với SP theo dõi lô, bỏ trống với SP khác; lô chưa có thì tạo mới",
+    ),
+    col("mfg_date", "Ngày sản xuất", false, false, "dd/mm/yyyy"),
+    col(
+        "exp_date",
+        "Hạn dùng",
+        false,
+        false,
+        "dd/mm/yyyy; lô đã có thì phải trùng hạn dùng đã lưu",
+    ),
+    col(
+        "serials",
+        "Serial",
+        false,
+        true,
+        "SP theo dõi serial: đủ số serial bằng số lượng (theo ĐVT cơ sở), cách nhau bằng dấu phẩy",
+    ),
+    col(
+        "status",
+        "Tình trạng",
+        false,
+        false,
+        "Tốt / Lỗi; để trống là Tốt",
+    ),
+    col("note", "Ghi chú", false, false, ""),
+];
+
 // ---------------------------------------------------------------- file mẫu
 
 async fn template(user: AuthUser, Path(kind): Path<ImportKind>) -> ApiResult<Response> {
     user.require(kind.perm())?;
-    let bytes = build_template(kind.columns())
+    let bytes = build_template(kind)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("tạo file mẫu: {e}")))?;
     Ok((
         [
@@ -251,7 +326,8 @@ async fn template(user: AuthUser, Path(kind): Path<ImportKind>) -> ApiResult<Res
 }
 
 /// Sheet "Dữ liệu" (dòng tiêu đề, cột bắt buộc có `*`) và sheet "Hướng dẫn" (ghi chú từng cột).
-fn build_template(cols: &[Col]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+fn build_template(kind: ImportKind) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+    let cols = kind.columns();
     let mut wb = Workbook::new();
     let bold = Format::new().set_bold();
     let text = Format::new().set_num_format("@");
@@ -289,7 +365,12 @@ fn build_template(cols: &[Col]) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
         0,
         "Nhập dữ liệu ở sheet đầu tiên (Dữ liệu), mỗi dòng một bản ghi; giữ nguyên dòng tiêu đề.",
     )?;
-    guide.write_string(last + 1, 0, "Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi. Còn dòng lỗi thì không ghi dòng nào.")?;
+    let rule = if kind == ImportKind::StockReceipt {
+        "Mỗi lần import tạo và ghi sổ một phiếu nhập khác vào kho chọn trên màn hình. Còn dòng lỗi thì không ghi dòng nào."
+    } else {
+        "Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi. Còn dòng lỗi thì không ghi dòng nào."
+    };
+    guide.write_string(last + 1, 0, rule)?;
     guide.set_column_width(0, 26)?;
     guide.set_column_width(1, 10)?;
     guide.set_column_width(2, 100)?;
@@ -319,6 +400,11 @@ fn cell_text(d: &Data) -> String {
         Data::String(s) => s.trim().to_string(),
         // Ô số nguyên Excel lưu dạng số thực: 901234567.0 → "901234567".
         Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
+        // Ô kiểu ngày: đọc ra dd/mm/yyyy như khi gõ tay.
+        Data::DateTime(d) if d.is_datetime() => {
+            let (y, m, day, ..) = d.to_ymd_hms_milli();
+            format!("{day:02}/{m:02}/{y}")
+        }
         other => other.to_string().trim().to_string(),
     }
 }
@@ -556,12 +642,22 @@ struct Preview {
     records: usize,
     error_rows: usize,
     created: usize,
+    /// Phiếu nhập đã tạo và ghi sổ (import tồn kho).
+    document: Option<DocRef>,
+}
+
+#[derive(Serialize)]
+struct DocRef {
+    id: u64,
+    code: String,
 }
 
 /// Kết quả kiểm tra: lỗi theo từng dòng và bản ghi sẵn sàng ghi (chỉ dùng khi không còn lỗi).
 enum Ready {
     Partners(Kind, Vec<partners::Clean>),
     Products(Vec<(u64, ProductReq)>),
+    /// Dòng phiếu nhập (import tồn kho).
+    Stock(Vec<LineReq>),
 }
 
 struct Checked {
@@ -575,6 +671,7 @@ impl Checked {
         let records = match &self.ready {
             Ready::Partners(_, v) => v.len(),
             Ready::Products(v) => v.len(),
+            Ready::Stock(v) => v.len(),
         };
         Preview {
             columns: cols
@@ -587,6 +684,7 @@ impl Checked {
             error_rows: self.errors.iter().filter(|e| !e.is_empty()).count(),
             records,
             created,
+            document: None,
             rows: self
                 .rows
                 .into_iter()
@@ -612,6 +710,7 @@ async fn check(
         ImportKind::Customer => check_partners(state, user, Kind::Customer, rows).await,
         ImportKind::Supplier => check_partners(state, user, Kind::Supplier, rows).await,
         ImportKind::Product => check_products(state, rows).await,
+        ImportKind::StockReceipt => check_stock(state, rows).await,
     }
 }
 
@@ -630,13 +729,30 @@ async fn validate(
     ))
 }
 
+/// Thông tin phiếu nhập khi xác nhận import tồn kho (chọn trên màn hình).
+#[derive(Deserialize)]
+struct CommitQuery {
+    warehouse_id: Option<u64>,
+    reason_id: Option<u64>,
+    /// Ngày chứng từ (giờ VN); bỏ trống là hôm nay.
+    doc_date: Option<NaiveDate>,
+    note: Option<String>,
+}
+
 async fn commit(
     State(state): State<AppState>,
     user: AuthUser,
     Path(kind): Path<ImportKind>,
+    Query(q): Query<CommitQuery>,
     mp: Multipart,
 ) -> ApiResult<Json<Preview>> {
     user.require(kind.perm())?;
+    if kind == ImportKind::StockReceipt {
+        user.require("inventory.receipt.post")?;
+        if q.warehouse_id.is_some_and(|w| !warehouse_allowed(&user, w)) {
+            return Err(AppError::Forbidden.into());
+        }
+    }
     let data = read_file(&state, &user, mp).await?;
     let mut checked = check(&state, &user, kind, &data).await?;
     let bad = checked.errors.iter().filter(|e| !e.is_empty()).count();
@@ -649,6 +765,7 @@ async fn commit(
     }
     let ready = std::mem::replace(&mut checked.ready, Ready::Products(Vec::new()));
     let mut tx = state.db.begin().await?;
+    let mut document = None;
     let created = match ready {
         Ready::Partners(k, list) => {
             let n = list.len();
@@ -664,11 +781,44 @@ async fn commit(
             }
             n
         }
+        Ready::Stock(lines) => {
+            let n = lines.len();
+            let mut req = DocReq {
+                kind: Some("receipt".into()),
+                warehouse_id: q.warehouse_id.unwrap_or(0),
+                reason_id: q.reason_id,
+                partner_id: None,
+                doc_date: q.doc_date,
+                supplier_invoice_no: None,
+                supplier_invoice_date: None,
+                note: q.note,
+                lines,
+                version: None,
+            };
+            stock_documents::validate(&mut req, Direction::In)?;
+            let (id, code) = stock_documents::insert(&mut tx, &user, Direction::In, &req).await?;
+            post_document(&mut tx, id, Some(user.id)).await?;
+            log_change(
+                &mut *tx,
+                &user.actor,
+                "POST",
+                "inventory",
+                "stock_document",
+                id,
+                Some(&code),
+                None,
+                None,
+            )
+            .await?;
+            document = Some(DocRef { id, code });
+            n
+        }
     };
     tx.commit().await?;
     // Trả lại đúng số bản ghi đã tạo (phần bản ghi sẵn sàng đã dùng hết ở trên).
     let mut p = checked.preview(kind.columns(), created);
     p.records = created;
+    p.document = document;
     Ok(Json(p))
 }
 
@@ -1063,6 +1213,253 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
     })
 }
 
+// ---------------------------------------------------------------- tồn kho
+
+/// Ngày dd/mm/yyyy (ô kiểu ngày cũng được đọc ra dạng này) hoặc yyyy-mm-dd.
+fn parse_date(s: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%d/%m/%Y")
+        .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
+        .ok()
+}
+
+fn date_cell(s: &str, label: &str, errors: &mut Vec<String>) -> Option<NaiveDate> {
+    if s.is_empty() {
+        return None;
+    }
+    let d = parse_date(s);
+    if d.is_none() {
+        errors.push(format!("{label} \"{s}\" không đúng dạng dd/mm/yyyy"));
+    }
+    d
+}
+
+fn parse_status(s: &str) -> Option<&'static str> {
+    match normalize_search(s).as_str() {
+        "" | "tot" | "good" => Some("GOOD"),
+        "loi" | "defective" => Some("DEFECTIVE"),
+        _ => None,
+    }
+}
+
+/// Serial trong một ô: cách nhau bằng dấu phẩy, chấm phẩy, khoảng trắng hoặc xuống dòng (như ô nhập serial trên form).
+fn split_serials(s: &str) -> Vec<String> {
+    s.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .filter(|x| !x.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct SkuInfo {
+    id: u64,
+    sku: String,
+    product_id: u64,
+    tracking_type: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct UnitInfo {
+    product_id: u64,
+    unit_id: u64,
+    factor: Decimal,
+    is_base: bool,
+    code: String,
+    name: String,
+}
+
+async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
+    let cols = STOCK_COLS;
+    let sku_list: HashSet<String> = rows
+        .iter()
+        .map(|r| r.get(cols, "sku").to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut skus: HashMap<String, SkuInfo> = HashMap::new();
+    if !sku_list.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT v.id, v.sku, v.product_id, p.tracking_type FROM product_variants v
+               JOIN products p ON p.id = v.product_id WHERE v.sku IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for s in sku_list {
+            sep.push_bind(s);
+        }
+        qb.push(")");
+        for v in qb.build_query_as::<SkuInfo>().fetch_all(&state.db).await? {
+            skus.insert(v.sku.to_lowercase(), v);
+        }
+    }
+
+    // ĐVT của các SP và lô đã có của các SKU trong file.
+    let mut units: HashMap<u64, Vec<UnitInfo>> = HashMap::new();
+    let mut lots: HashMap<(u64, String), Option<NaiveDate>> = HashMap::new();
+    if !skus.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT pu.product_id, pu.unit_id, pu.factor, pu.is_base, u.code, u.name
+               FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for id in skus.values().map(|v| v.product_id).collect::<HashSet<_>>() {
+            sep.push_bind(id);
+        }
+        qb.push(")");
+        for u in qb.build_query_as::<UnitInfo>().fetch_all(&state.db).await? {
+            units.entry(u.product_id).or_default().push(u);
+        }
+
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT variant_id, lot_no, exp_date FROM lots WHERE variant_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for v in skus.values() {
+            sep.push_bind(v.id);
+        }
+        qb.push(")");
+        let rows: Vec<(u64, String, Option<NaiveDate>)> =
+            qb.build_query_as().fetch_all(&state.db).await?;
+        lots.extend(rows.into_iter().map(|(v, l, e)| ((v, l.to_lowercase()), e)));
+    }
+
+    let mut errors: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
+    let mut lines: Vec<LineReq> = Vec::with_capacity(rows.len());
+    let mut serial_seen: HashMap<(u64, String), u32> = HashMap::new();
+    // Lô trong file (SKU, số lô) → (hạn dùng đầu tiên gặp, dòng của hạn dùng đó).
+    let mut lot_seen: HashMap<(u64, String), (Option<NaiveDate>, u32)> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        let e = &mut errors[i];
+        let g = |k: &str| r.get(cols, k);
+        let Some(v) = skus.get(&g("sku").to_lowercase()) else {
+            e.push(if g("sku").is_empty() {
+                "Nhập SKU".into()
+            } else {
+                format!("Không tìm thấy SKU \"{}\"", g("sku"))
+            });
+            continue;
+        };
+        let pu = units.get(&v.product_id).map(Vec::as_slice).unwrap_or(&[]);
+        let unit = if g("unit").is_empty() {
+            pu.iter().find(|u| u.is_base)
+        } else {
+            let k = normalize_search(g("unit"));
+            pu.iter()
+                .find(|u| normalize_search(&u.code) == k)
+                .or_else(|| pu.iter().find(|u| normalize_search(&u.name) == k))
+        };
+        if unit.is_none() {
+            e.push(format!(
+                "ĐVT \"{}\" không phải ĐVT của SP {}",
+                g("unit"),
+                v.sku
+            ));
+        }
+        let qty = match parse_money(g("qty")) {
+            Some(q) if q > Decimal::ZERO => q,
+            _ => {
+                e.push("Số lượng phải là số lớn hơn 0".into());
+                Decimal::ZERO
+            }
+        };
+        let price = match parse_money(g("unit_price")) {
+            Some(p) if !p.is_sign_negative() => p,
+            _ => {
+                e.push("Đơn giá nhập phải là số không âm (hàng không có giá vốn ghi 0)".into());
+                Decimal::ZERO
+            }
+        };
+        let mfg = date_cell(g("mfg_date"), "Ngày sản xuất", e);
+        let exp = date_cell(g("exp_date"), "Hạn dùng", e);
+        let status = parse_status(g("status")).unwrap_or_else(|| {
+            e.push(format!(
+                "Tình trạng \"{}\" không hợp lệ (Tốt / Lỗi)",
+                g("status")
+            ));
+            "GOOD"
+        });
+        let lot_no = opt(g("lot_no"));
+        let serials = split_serials(g("serials"));
+        let tracking = v.tracking_type.as_str();
+
+        if tracking == "LOT" {
+            match &lot_no {
+                None => e.push(format!("SKU {} theo dõi lô: nhập số lô", v.sku)),
+                Some(l) if l.chars().count() > 64 => e.push("Số lô tối đa 64 ký tự".into()),
+                Some(l) => {
+                    let key = (v.id, l.to_lowercase());
+                    if let (Some(Some(saved)), Some(new)) = (lots.get(&key), exp) {
+                        if *saved != new {
+                            e.push(format!(
+                                "Lô {l} đã có với hạn dùng {}",
+                                saved.format("%d/%m/%Y")
+                            ));
+                        }
+                    }
+                    let seen = lot_seen.entry(key).or_insert((None, r.no));
+                    match (seen.0, exp) {
+                        (Some(a), Some(b)) if a != b => {
+                            e.push(format!("Lô {l} khác hạn dùng với dòng {}", seen.1))
+                        }
+                        (None, Some(b)) => *seen = (Some(b), r.no),
+                        _ => {}
+                    }
+                }
+            }
+        } else if lot_no.is_some() || mfg.is_some() || exp.is_some() {
+            e.push(format!(
+                "SKU {} không theo dõi lô, bỏ trống số lô, ngày sản xuất, hạn dùng",
+                v.sku
+            ));
+        }
+
+        if tracking == "SERIAL" {
+            if let Some(u) = unit {
+                let base = (qty * u.factor).round_dp(4);
+                if !base.fract().is_zero() || Decimal::from(serials.len()) != base {
+                    e.push(format!(
+                        "SKU {} theo dõi serial: cần đúng {} số serial, dòng này có {}",
+                        v.sku,
+                        base.normalize(),
+                        serials.len()
+                    ));
+                }
+            }
+            for s in &serials {
+                if s.chars().count() > 128 {
+                    e.push(format!("Serial {s} dài quá 128 ký tự"));
+                } else if let Some(prev) = serial_seen.insert((v.id, s.to_lowercase()), r.no) {
+                    e.push(format!("Serial {s} trùng với dòng {prev}"));
+                }
+            }
+        } else if !serials.is_empty() {
+            e.push(format!(
+                "SKU {} không theo dõi serial, bỏ trống cột Serial",
+                v.sku
+            ));
+        }
+
+        if let Some(u) = unit {
+            lines.push(LineReq {
+                variant_id: v.id,
+                unit_id: u.unit_id,
+                qty,
+                lot_id: None,
+                lot_no,
+                mfg_date: mfg,
+                exp_date: exp,
+                serial_nos: serials,
+                unit_price: Some(price),
+                stock_status: Some(status.into()),
+                note: opt(g("note")),
+                source_line_id: None,
+            });
+        }
+    }
+    Ok(Checked {
+        rows,
+        errors,
+        ready: Ready::Stock(lines),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1114,6 +1511,36 @@ mod tests {
         assert_eq!(cell_text(&Data::Float(12.5)), "12.5");
         assert_eq!(cell_text(&Data::String("  Áo  ".into())), "Áo");
         assert_eq!(cell_text(&Data::Empty), "");
+        let date =
+            calamine::ExcelDateTime::new(46368.0, calamine::ExcelDateTimeType::DateTime, false);
+        assert_eq!(cell_text(&Data::DateTime(date)), "12/12/2026");
+    }
+
+    #[test]
+    fn dates() {
+        let d = NaiveDate::from_ymd_opt(2026, 12, 12);
+        assert_eq!(parse_date("12/12/2026"), d);
+        assert_eq!(parse_date("2026-12-12"), d);
+        assert_eq!(parse_date("1/2/2027"), NaiveDate::from_ymd_opt(2027, 2, 1));
+        assert_eq!(parse_date("31/02/2026"), None);
+        assert_eq!(parse_date("12.12.2026"), None);
+    }
+
+    #[test]
+    fn stock_status() {
+        assert_eq!(parse_status(""), Some("GOOD"));
+        assert_eq!(parse_status("Tốt"), Some("GOOD"));
+        assert_eq!(parse_status("lỗi"), Some("DEFECTIVE"));
+        assert_eq!(parse_status("hỏng"), None);
+    }
+
+    #[test]
+    fn serials() {
+        assert_eq!(
+            split_serials("SN1, SN2;SN3\nSN4  SN5"),
+            vec!["SN1", "SN2", "SN3", "SN4", "SN5"]
+        );
+        assert!(split_serials(" , ").is_empty());
     }
 
     #[test]
@@ -1140,8 +1567,9 @@ mod tests {
             ImportKind::Customer,
             ImportKind::Supplier,
             ImportKind::Product,
+            ImportKind::StockReceipt,
         ] {
-            let bytes = build_template(kind.columns()).unwrap();
+            let bytes = build_template(kind).unwrap();
             let rows = read_rows(&bytes, kind.columns());
             // File mẫu chỉ có tiêu đề: đọc được tiêu đề, báo không có dòng dữ liệu.
             assert!(

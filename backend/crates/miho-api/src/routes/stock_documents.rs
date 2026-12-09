@@ -337,20 +337,20 @@ pub struct LineReq {
 }
 
 #[derive(Deserialize, Serialize)]
-struct DocReq {
-    kind: Option<String>,
-    warehouse_id: u64,
-    reason_id: Option<u64>,
-    partner_id: Option<u64>,
+pub struct DocReq {
+    pub kind: Option<String>,
+    pub warehouse_id: u64,
+    pub reason_id: Option<u64>,
+    pub partner_id: Option<u64>,
     /// Ngày chứng từ (giờ VN). Bỏ trống hoặc hôm nay = thời điểm hiện tại.
-    doc_date: Option<NaiveDate>,
-    supplier_invoice_no: Option<String>,
-    supplier_invoice_date: Option<NaiveDate>,
-    note: Option<String>,
+    pub doc_date: Option<NaiveDate>,
+    pub supplier_invoice_no: Option<String>,
+    pub supplier_invoice_date: Option<NaiveDate>,
+    pub note: Option<String>,
     #[serde(default)]
-    lines: Vec<LineReq>,
+    pub lines: Vec<LineReq>,
     #[serde(skip_serializing)]
-    version: Option<u32>,
+    pub version: Option<u32>,
 }
 
 fn err(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String>) {
@@ -369,7 +369,7 @@ pub fn doc_datetime(d: Option<NaiveDate>) -> Result<DateTime<Utc>, AppError> {
 }
 
 /// Kiểm tra không cần CSDL, chuẩn hoá chuỗi ngay trên request.
-fn validate(req: &mut DocReq, dir: Direction) -> Result<(), AppError> {
+pub fn validate(req: &mut DocReq, dir: Direction) -> Result<(), AppError> {
     let mut e = BTreeMap::new();
     if req.warehouse_id == 0 {
         err(&mut e, "warehouse_id", "Chọn kho");
@@ -562,9 +562,17 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     if !warehouse_allowed(&user, req.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let doc_date = doc_datetime(req.doc_date)?;
     let mut tx = state.db.begin().await?;
-    let code = next_number(&mut tx, sequence_for(dir)).await?;
+    let (id, _) = insert(&mut tx, &user, dir, &req).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+/// Tạo phiếu nhập / xuất khác ở trạng thái nháp (đã qua `validate` và kiểm kho): số phiếu, dòng, nhật ký.
+/// Dùng chung cho form và import Excel tồn kho.
+pub async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, dir: Direction, req: &DocReq) -> ApiResult<(u64, String)> {
+    let doc_date = doc_datetime(req.doc_date)?;
+    let code = next_number(tx, sequence_for(dir)).await?;
     let id = sqlx::query(
         "INSERT INTO stock_documents (code, doc_type, reason_id, warehouse_id, partner_id, source_type, doc_date, posting_date,
                                       supplier_invoice_no, supplier_invoice_date, note, created_by)
@@ -584,13 +592,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     .bind(req.supplier_invoice_date)
     .bind(&req.note)
     .bind(user.id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .last_insert_id();
-    save_lines(&mut tx, id, dir, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "stock_document", id, Some(&code), None, Some(json!(req))).await?;
-    tx.commit().await?;
-    Ok(Json(load_detail(&state, &user, id).await?))
+    save_lines(tx, id, dir, req).await?;
+    log_change(&mut **tx, &user.actor, "CREATE", "inventory", "stock_document", id, Some(&code), None, Some(json!(req))).await?;
+    Ok((id, code))
 }
 
 /// Đọc phiếu để sửa / xoá / ghi sổ / huỷ: kiểm quyền theo loại phiếu và kho.

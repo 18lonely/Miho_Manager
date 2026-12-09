@@ -13,6 +13,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
+import ImportExcel from '@/components/ImportExcel';
 
 type Kind = 'receipt' | 'issue';
 
@@ -252,7 +253,8 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     } else {
       const d = (await api.get<DocDetail>(`/stock-documents/${id}`)).data;
       setDetail(d);
-      remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
+      // Thông tin SKU chỉ cần cho form nháp; phiếu đã ghi sổ (vd phiếu import tồn kho nhiều dòng) không tải.
+      if (d.status === 'DRAFT') remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
       form.setFieldsValue({
         ...d,
         doc_date: dayjs(d.doc_date),
@@ -335,9 +337,15 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
         extra={can(`${t.perm}.create`) && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
-            {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
-          </Button>
+          <Space>
+            {kind === 'receipt' && can('inventory.receipt.post') && (
+              <ImportExcel kind="stock_receipt" label="Import tồn kho"
+                onDone={(r) => { reload(); if (r.document) open(r.document.id); }} />
+            )}
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
+              {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
+            </Button>
+          </Space>
         )}
       >
         <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 180 }}
