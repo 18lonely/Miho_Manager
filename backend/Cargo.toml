@@ -37,6 +37,8 @@ time = "0.3"
 hmac = "0.12"
 rust-s3 = { version = "0.35", default-features = false, features = ["tokio-rustls-tls"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
+calamine = "0.40"
+rust_xlsxwriter = "0.105"
 
 [profile.release]
 lto = "thin"

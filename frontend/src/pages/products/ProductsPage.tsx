@@ -9,6 +9,7 @@ import { api, problemOf } from '@/api/client';
 import { useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import FileUpload from '@/components/FileUpload';
+import ImportExcel from '@/components/ImportExcel';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 
@@ -168,7 +169,10 @@ export default function ProductsPage() {
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
         extra={can('product.product.create') && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+          <>
+            <ImportExcel kind="product" onDone={reload} />
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+          </>
         )}
       >
         <RefSelect catalog="product-categories" placeholder="Danh mục" style={{ width: 180 }}

@@ -34,14 +34,14 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub(crate) enum Kind {
     Customer,
     Supplier,
     Collector,
 }
 
 impl Kind {
-    fn perm(self, action: &str) -> String {
+    pub(crate) fn perm(self, action: &str) -> String {
         let f = match self {
             Self::Customer => "customer",
             Self::Supplier => "supplier",
@@ -74,7 +74,7 @@ struct KindQ {
 }
 
 /// Người dùng phạm vi `Own` trên màn khách hàng chỉ thấy KH mình phụ trách.
-fn own_only(user: &AuthUser, kind: Kind) -> bool {
+pub(crate) fn own_only(user: &AuthUser, kind: Kind) -> bool {
     kind == Kind::Customer && user.authz.data_scope == DataScope::Own
 }
 
@@ -247,63 +247,63 @@ async fn stats(
     Ok(Json(json!({ "sales": sales, "purchase": purchase })))
 }
 
-#[derive(Deserialize)]
-struct PartnerReq {
-    code: Option<String>,
-    name: String,
+#[derive(Default, Deserialize)]
+pub(crate) struct PartnerReq {
+    pub(crate) code: Option<String>,
+    pub(crate) name: String,
     #[serde(default)]
-    is_customer: bool,
+    pub(crate) is_customer: bool,
     #[serde(default)]
-    is_supplier: bool,
+    pub(crate) is_supplier: bool,
     #[serde(default)]
-    is_carrier: bool,
+    pub(crate) is_carrier: bool,
     #[serde(default)]
-    is_marketplace: bool,
-    customer_type_id: Option<u64>,
-    supplier_group_id: Option<u64>,
-    phone: Option<String>,
-    email: Option<String>,
-    tax_code: Option<String>,
-    address: Option<String>,
-    owner_user_id: Option<u64>,
-    price_list_id: Option<u64>,
-    credit_limit: Option<Decimal>,
-    payment_term_days: Option<i32>,
-    supplier_payment_term_days: Option<i32>,
-    bank_account_no: Option<String>,
-    bank_name: Option<String>,
-    note: Option<String>,
-    status: Option<String>,
+    pub(crate) is_marketplace: bool,
+    pub(crate) customer_type_id: Option<u64>,
+    pub(crate) supplier_group_id: Option<u64>,
+    pub(crate) phone: Option<String>,
+    pub(crate) email: Option<String>,
+    pub(crate) tax_code: Option<String>,
+    pub(crate) address: Option<String>,
+    pub(crate) owner_user_id: Option<u64>,
+    pub(crate) price_list_id: Option<u64>,
+    pub(crate) credit_limit: Option<Decimal>,
+    pub(crate) payment_term_days: Option<i32>,
+    pub(crate) supplier_payment_term_days: Option<i32>,
+    pub(crate) bank_account_no: Option<String>,
+    pub(crate) bank_name: Option<String>,
+    pub(crate) note: Option<String>,
+    pub(crate) status: Option<String>,
     #[serde(default)]
-    tag_ids: Vec<u64>,
-    version: Option<u32>,
+    pub(crate) tag_ids: Vec<u64>,
+    pub(crate) version: Option<u32>,
 }
 
 /// Dữ liệu đã kiểm tra, sẵn sàng ghi.
 #[derive(Serialize)]
-struct Clean {
-    code: Option<String>,
-    name: String,
-    is_customer: bool,
-    is_supplier: bool,
-    is_carrier: bool,
-    is_marketplace: bool,
-    customer_type_id: Option<u64>,
-    supplier_group_id: Option<u64>,
-    phone: Option<String>,
-    email: Option<String>,
-    tax_code: Option<String>,
-    address: Option<String>,
-    owner_user_id: Option<u64>,
-    price_list_id: Option<u64>,
-    credit_limit: Option<Decimal>,
-    payment_term_days: i32,
-    supplier_payment_term_days: i32,
-    bank_account_no: Option<String>,
-    bank_name: Option<String>,
-    note: Option<String>,
-    status: String,
-    tag_ids: Vec<u64>,
+pub(crate) struct Clean {
+    pub(crate) code: Option<String>,
+    pub(crate) name: String,
+    pub(crate) is_customer: bool,
+    pub(crate) is_supplier: bool,
+    pub(crate) is_carrier: bool,
+    pub(crate) is_marketplace: bool,
+    pub(crate) customer_type_id: Option<u64>,
+    pub(crate) supplier_group_id: Option<u64>,
+    pub(crate) phone: Option<String>,
+    pub(crate) email: Option<String>,
+    pub(crate) tax_code: Option<String>,
+    pub(crate) address: Option<String>,
+    pub(crate) owner_user_id: Option<u64>,
+    pub(crate) price_list_id: Option<u64>,
+    pub(crate) credit_limit: Option<Decimal>,
+    pub(crate) payment_term_days: i32,
+    pub(crate) supplier_payment_term_days: i32,
+    pub(crate) bank_account_no: Option<String>,
+    pub(crate) bank_name: Option<String>,
+    pub(crate) note: Option<String>,
+    pub(crate) status: String,
+    pub(crate) tag_ids: Vec<u64>,
 }
 
 fn text(s: Option<&str>, max: usize, field: &str, label: &str, errors: &mut BTreeMap<String, Vec<String>>) -> Option<String> {
@@ -314,7 +314,7 @@ fn text(s: Option<&str>, max: usize, field: &str, label: &str, errors: &mut BTre
     v
 }
 
-fn clean(req: PartnerReq, kind: Kind) -> Result<Clean, AppError> {
+pub(crate) fn clean(req: PartnerReq, kind: Kind) -> Result<Clean, AppError> {
     let mut e: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let code = text(req.code.as_deref(), 64, "code", "Mã", &mut e);
     if code.is_none() && kind.sequence().is_none() {
@@ -405,7 +405,7 @@ fn check_role_changes(user: &AuthUser, before: Option<&PartnerRow>, c: &Clean) -
 }
 
 /// Báo trùng SĐT kèm tên đối tác đang giữ số đó (rõ hơn lỗi khoá duy nhất).
-async fn check_phone(state: &AppState, phone: Option<&str>, except: u64) -> ApiResult<()> {
+pub(crate) async fn check_phone(state: &AppState, phone: Option<&str>, except: u64) -> ApiResult<()> {
     let Some(phone) = phone else { return Ok(()) };
     let row: Option<(String, String)> = sqlx::query_as("SELECT code, name FROM partners WHERE phone = ? AND id <> ?")
         .bind(phone)
@@ -447,9 +447,16 @@ async fn create(
     check_phone(&state, c.phone.as_deref(), 0).await?;
 
     let mut tx = state.db.begin().await?;
-    let code = match (c.code.clone(), k.kind.sequence()) {
+    let id = insert(&mut tx, &user, k.kind, c).await?;
+    tx.commit().await?;
+    Ok(Json(load(&state, &user, k.kind, id).await?))
+}
+
+/// Ghi một đối tác mới đã qua `clean` (cấp mã theo mẫu đánh số nếu chưa nhập) kèm nhật ký; dùng cho thêm mới và import.
+pub(crate) async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, kind: Kind, mut c: Clean) -> ApiResult<u64> {
+    let code = match (c.code.clone(), kind.sequence()) {
         (Some(code), _) => code,
-        (None, Some(seq)) => next_number(&mut tx, seq).await?,
+        (None, Some(seq)) => next_number(tx, seq).await?,
         (None, None) => unreachable!("clean() bắt buộc nhập mã khi không có mẫu đánh số"),
     };
     let id = sqlx::query(
@@ -483,14 +490,13 @@ async fn create(
     .bind(search_text(&c, &code))
     .bind(user.id)
     .bind(user.id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .last_insert_id();
-    set_tags(&mut tx, id, &c.tag_ids).await?;
+    set_tags(tx, id, &c.tag_ids).await?;
     c.code = Some(code.clone());
-    log_change(&mut *tx, &user.actor, "CREATE", "partner", "partner", id, Some(&code), None, Some(json!(c))).await?;
-    tx.commit().await?;
-    Ok(Json(load(&state, &user, k.kind, id).await?))
+    log_change(&mut **tx, &user.actor, "CREATE", "partner", "partner", id, Some(&code), None, Some(json!(c))).await?;
+    Ok(id)
 }
 
 async fn update(

@@ -31,4 +31,6 @@ hmac.workspace = true
 sha2.workspace = true
 rust-s3.workspace = true
 rust_decimal.workspace = true
+calamine.workspace = true
+rust_xlsxwriter.workspace = true
 uuid.workspace = true

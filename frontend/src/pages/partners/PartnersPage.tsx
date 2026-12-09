@@ -7,6 +7,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import ImportExcel from '@/components/ImportExcel';
 import PartnerDetail from './PartnerDetail';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
@@ -117,7 +118,10 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
         extra={can(`${cfg.perm}.create`) && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>
+          <>
+            {kind !== 'collector' && <ImportExcel kind={kind} onDone={reload} />}
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>
+          </>
         )}
       >
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} onChange={(v) => setFilter('status', v)}

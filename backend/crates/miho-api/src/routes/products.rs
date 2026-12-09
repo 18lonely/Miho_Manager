@@ -333,35 +333,35 @@ async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 // ---------------------------------------------------------------- thêm / sửa
 
 #[derive(Deserialize, Serialize)]
-struct UnitReq {
-    unit_id: u64,
-    factor: Decimal,
-    barcode: Option<String>,
-    list_price: Option<Decimal>,
+pub(crate) struct UnitReq {
+    pub(crate) unit_id: u64,
+    pub(crate) factor: Decimal,
+    pub(crate) barcode: Option<String>,
+    pub(crate) list_price: Option<Decimal>,
     #[serde(default)]
-    is_default_sale: bool,
+    pub(crate) is_default_sale: bool,
     #[serde(default)]
-    is_default_purchase: bool,
+    pub(crate) is_default_purchase: bool,
 }
 
 #[derive(Deserialize, Serialize)]
-struct AttrReq {
-    name: String,
-    values: Vec<String>,
+pub(crate) struct AttrReq {
+    pub(crate) name: String,
+    pub(crate) values: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
-struct VariantReq {
+pub(crate) struct VariantReq {
     #[serde(default)]
-    values: Vec<String>,
-    sku: Option<String>,
-    barcode: Option<String>,
+    pub(crate) values: Vec<String>,
+    pub(crate) sku: Option<String>,
+    pub(crate) barcode: Option<String>,
     #[serde(default)]
-    list_price: Decimal,
+    pub(crate) list_price: Decimal,
     #[serde(default = "yes")]
-    is_active: bool,
+    pub(crate) is_active: bool,
     /// Ảnh riêng của SKU, phải là một ảnh trong `images` của SP.
-    image_file_id: Option<u64>,
+    pub(crate) image_file_id: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -369,35 +369,35 @@ fn yes() -> bool {
 }
 
 #[derive(Deserialize, Serialize)]
-struct ImageReq {
-    file_id: u64,
+pub(crate) struct ImageReq {
+    pub(crate) file_id: u64,
     #[serde(default)]
-    is_primary: bool,
+    pub(crate) is_primary: bool,
 }
 
 #[derive(Deserialize, Serialize)]
-struct ProductReq {
-    code: Option<String>,
-    name: String,
-    category_id: Option<u64>,
-    brand_id: Option<u64>,
-    base_unit_id: Option<u64>,
-    tracking_type: Option<String>,
-    expiry_warning_days: Option<i32>,
-    sale_tax_rate_id: Option<u64>,
-    purchase_tax_rate_id: Option<u64>,
-    description: Option<String>,
-    is_active: Option<bool>,
+pub(crate) struct ProductReq {
+    pub(crate) code: Option<String>,
+    pub(crate) name: String,
+    pub(crate) category_id: Option<u64>,
+    pub(crate) brand_id: Option<u64>,
+    pub(crate) base_unit_id: Option<u64>,
+    pub(crate) tracking_type: Option<String>,
+    pub(crate) expiry_warning_days: Option<i32>,
+    pub(crate) sale_tax_rate_id: Option<u64>,
+    pub(crate) purchase_tax_rate_id: Option<u64>,
+    pub(crate) description: Option<String>,
+    pub(crate) is_active: Option<bool>,
     #[serde(default)]
-    units: Vec<UnitReq>,
+    pub(crate) units: Vec<UnitReq>,
     #[serde(default)]
-    attributes: Vec<AttrReq>,
+    pub(crate) attributes: Vec<AttrReq>,
     #[serde(default)]
-    variants: Vec<VariantReq>,
+    pub(crate) variants: Vec<VariantReq>,
     #[serde(default)]
-    images: Vec<ImageReq>,
+    pub(crate) images: Vec<ImageReq>,
     #[serde(skip_serializing)]
-    version: Option<u32>,
+    pub(crate) version: Option<u32>,
 }
 
 fn err(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String>) {
@@ -405,7 +405,7 @@ fn err(e: &mut BTreeMap<String, Vec<String>>, field: &str, msg: impl Into<String
 }
 
 /// Kiểm tra dữ liệu không cần CSDL; chuẩn hoá chuỗi (trim) ngay trên request.
-fn validate(req: &mut ProductReq) -> Result<u64, AppError> {
+pub(crate) fn validate(req: &mut ProductReq) -> Result<u64, AppError> {
     let mut e = BTreeMap::new();
     req.name = req.name.trim().to_string();
     if req.name.is_empty() {
@@ -712,9 +712,16 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     user.require("product.product.create")?;
     let base = validate(&mut req)?;
     let mut tx = state.db.begin().await?;
+    let id = insert(&mut tx, &user, base, req).await?;
+    tx.commit().await?;
+    Ok(Json(load_detail(&state, id).await?))
+}
+
+/// Ghi một SP mới đã qua `validate` (cấp mã nếu chưa nhập) cùng ĐVT / biến thể / ảnh và nhật ký; dùng cho thêm mới và import.
+pub(crate) async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, base: u64, mut req: ProductReq) -> ApiResult<u64> {
     let code = match &req.code {
         Some(c) => c.clone(),
-        None => next_number(&mut tx, "PRODUCT").await?,
+        None => next_number(tx, "PRODUCT").await?,
     };
     let id = sqlx::query(
         "INSERT INTO products (code, name, category_id, brand_id, base_unit_id, tracking_type, expiry_warning_days,
@@ -734,14 +741,13 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     .bind(req.is_active.unwrap_or(true))
     .bind(user.id)
     .bind(user.id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .last_insert_id();
-    save_children(&mut tx, id, &code, base, &req).await?;
+    save_children(tx, id, &code, base, &req).await?;
     req.code = Some(code.clone());
-    log_change(&mut *tx, &user.actor, "CREATE", "product", "product", id, Some(&code), None, Some(json!(req))).await?;
-    tx.commit().await?;
-    Ok(Json(load_detail(&state, id).await?))
+    log_change(&mut **tx, &user.actor, "CREATE", "product", "product", id, Some(&code), None, Some(json!(req))).await?;
+    Ok(id)
 }
 
 async fn update(
