@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { App, Badge, Button, Empty, List, Popover, Typography } from 'antd';
 import { BellOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, getAccessToken, refreshSession } from '@/api/client';
 import { fmtDateTime } from '@/components/common';
@@ -18,7 +18,7 @@ interface Notice {
 
 interface NoticePage {
   items: Notice[];
-  total: number;
+  next_cursor: number | null;
   unread: number;
 }
 
@@ -74,10 +74,15 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const seen = useRef<number | null>(null);
 
-  const { data } = useQuery({
+  const { data: pages, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: KEY,
-    queryFn: async () => (await api.get<NoticePage>('/notifications', { params: { page_size: 20 } })).data,
+    initialPageParam: undefined as number | undefined,
+    queryFn: async ({ pageParam }) =>
+      (await api.get<NoticePage>('/notifications', { params: { page_size: 20, before: pageParam } })).data,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  const data = pages?.pages[0];
+  const items = pages?.pages.flatMap((p) => p.items) ?? [];
   const reload = () => qc.invalidateQueries({ queryKey: KEY });
 
   useEffect(() => {
@@ -127,11 +132,16 @@ export default function NotificationBell() {
         <Typography.Text strong>Thông báo</Typography.Text>
         <Button type="link" size="small" disabled={!data?.unread} onClick={readAll}>Đánh dấu đã đọc tất cả</Button>
       </div>
-      {data?.items.length ? (
+      {items.length ? (
         <List
           size="small"
           style={{ maxHeight: 420, overflowY: 'auto' }}
-          dataSource={data.items}
+          dataSource={items}
+          loadMore={hasNextPage && (
+            <div style={{ textAlign: 'center', marginTop: 8 }}>
+              <Button size="small" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>Xem thêm</Button>
+            </div>
+          )}
           renderItem={(n) => (
             <List.Item style={{ cursor: 'pointer', paddingInline: 4 }} onClick={() => go(n)}>
               <List.Item.Meta

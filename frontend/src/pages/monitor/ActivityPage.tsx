@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Card, DatePicker, Descriptions, Select, Table, Tag, Typography } from 'antd';
+import { Button, Card, DatePicker, Descriptions, Select, Space, Table, Tag, Typography } from 'antd';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
-import { usePaged } from '@/api/hooks';
+import { useCursorPaged } from '@/api/hooks';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
 import DataTable from '@/components/DataTable';
 
@@ -68,17 +69,15 @@ function Diff({ before, after }: { before: Record<string, unknown> | null; after
 
 export default function ActivityPage() {
   const [f, setF] = useState<Record<string, unknown>>({});
-  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const list = usePaged<Row>('/monitor/activity', { ...f, page, page_size: pageSize });
-  const set = (k: string, v: unknown) => { setF((x) => ({ ...x, [k]: v })); setPage(1); };
+  const list = useCursorPaged<Row>('/monitor/activity', { ...f, page_size: pageSize });
+  const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
 
   return (
     <Card title="Nhật ký hoạt động">
       <FilterBar placeholder="Tìm theo mã đối tượng" onSearch={(q) => set('q', q)} onReload={() => list.refetch()}>
         <DatePicker.RangePicker format="DD/MM/YYYY" onChange={(r: [Dayjs | null, Dayjs | null] | null) => {
           setF((x) => ({ ...x, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }));
-          setPage(1);
         }} />
         <RefSelect catalog="users" placeholder="Người thao tác" style={{ width: 200 }} onChange={(v) => set('user_id', v)} />
         <Select allowClear placeholder="Phân hệ" style={{ width: 140 }} options={MODULES} onChange={(v) => set('module', v)} />
@@ -90,8 +89,16 @@ export default function ActivityPage() {
         size="middle"
         loading={list.isFetching}
         dataSource={list.data?.items}
-        pagination={{ current: page, pageSize, total: list.data?.total, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 200],
-          showTotal: (t) => `${t} bản ghi`, onChange: (p, s) => { setPage(p); setPageSize(s); } }}
+        pagination={false}
+        footer={() => (
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Typography.Text type="secondary">Trang {list.pageNo}</Typography.Text>
+            <Button icon={<LeftOutlined />} disabled={!list.prev || list.isFetching} onClick={list.prev}>Trước</Button>
+            <Button disabled={!list.next || list.isFetching} onClick={list.next}>Sau <RightOutlined /></Button>
+            <Select value={pageSize} onChange={setPageSize} style={{ width: 120 }}
+              options={[20, 50, 100, 200].map((n) => ({ value: n, label: `${n} / trang` }))} />
+          </Space>
+        )}
         expandable={{
           expandedRowRender: (r) => (
             <>

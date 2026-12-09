@@ -9,7 +9,7 @@ use serde_json::Value;
 use sqlx::{MySql, QueryBuilder};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, non_empty, CursorPage, PageQuery};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -28,14 +28,9 @@ struct ListQuery {
     /// Ngày theo giờ Việt Nam (YYYY-MM-DD), bao gồm cả hai đầu.
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
-    page: Option<u32>,
+    /// Con trỏ: id dòng cuối của trang trước (`next_cursor`); bỏ trống là trang đầu.
+    before: Option<u64>,
     page_size: Option<u32>,
-}
-
-impl ListQuery {
-    fn pq(&self) -> PageQuery {
-        PageQuery { page: self.page, page_size: self.page_size }
-    }
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -86,18 +81,20 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<Row>>> {
+/// Phân trang keyset theo id (id tăng theo thời gian ghi), không đếm tổng: bảng nhật ký lớn nhanh nhất hệ thống.
+async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<CursorPage<Row>>> {
     user.require("monitor.activity.view")?;
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM activity_logs a");
-    push_filters(&mut c, &q);
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let size = PageQuery { page: None, page_size: q.page_size }.size();
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT a.id, a.user_id, u.username, u.full_name, a.action, a.module, a.entity_type, a.entity_id, a.entity_code,
                 a.before_data, a.after_data, a.ip, a.user_agent, a.request_id, a.created_at
            FROM activity_logs a LEFT JOIN users u ON u.id = a.user_id",
     );
     push_filters(&mut qb, &q);
-    qb.push(" ORDER BY a.id DESC LIMIT ").push_bind(q.pq().size()).push(" OFFSET ").push_bind(q.pq().offset());
+    if let Some(v) = q.before {
+        qb.push(" AND a.id < ").push_bind(v);
+    }
+    qb.push(" ORDER BY a.id DESC LIMIT ").push_bind(size + 1);
     let rows = qb.build_query_as::<Row>().fetch_all(&state.db).await?;
-    Ok(Json(Page::new(rows, total, &q.pq())))
+    Ok(Json(CursorPage::new(rows, size, |r| r.id)))
 }

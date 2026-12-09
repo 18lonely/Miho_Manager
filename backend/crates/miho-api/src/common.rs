@@ -54,6 +54,24 @@ pub fn prefix_pattern(q: &str) -> String {
 /// tổng trả về bằng `COUNT_CAP + 1` nghĩa là "hơn 10.000".
 pub const COUNT_CAP: u32 = 10_000;
 
+/// Trang theo con trỏ (keyset, §3.5 đặc tả) cho nhật ký: không đếm tổng, `next_cursor` là id dòng cuối khi còn trang sau.
+/// Câu lấy dữ liệu lọc `id < con trỏ`, sắp `id DESC`, `LIMIT size + 1`.
+#[derive(Debug, Serialize)]
+pub struct CursorPage<T: Serialize> {
+    pub items: Vec<T>,
+    pub next_cursor: Option<u64>,
+}
+
+impl<T: Serialize> CursorPage<T> {
+    /// `rows` lấy tối đa `size + 1` dòng; dòng thừa chỉ để biết còn trang sau.
+    pub fn new(mut rows: Vec<T>, size: u32, id: impl Fn(&T) -> u64) -> Self {
+        let more = rows.len() > size as usize;
+        rows.truncate(size as usize);
+        let next_cursor = if more { rows.last().map(id) } else { None };
+        Self { items: rows, next_cursor }
+    }
+}
+
 pub fn non_empty(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
 }
@@ -97,5 +115,16 @@ mod tests {
     fn prefix_pattern_escapes() {
         assert_eq!(prefix_pattern(" DH2612 "), "DH2612%");
         assert_eq!(prefix_pattern("a%b_c\\"), "a\\%b\\_c\\\\%");
+    }
+
+    #[test]
+    fn cursor_page_next() {
+        let p = CursorPage::new(vec![9u64, 8, 7], 2, |x| *x);
+        assert_eq!(p.items, vec![9, 8]);
+        assert_eq!(p.next_cursor, Some(8));
+        let p = CursorPage::new(vec![9u64, 8], 2, |x| *x);
+        assert_eq!(p.next_cursor, None);
+        let p = CursorPage::new(Vec::<u64>::new(), 2, |x| *x);
+        assert!(p.items.is_empty() && p.next_cursor.is_none());
     }
 }

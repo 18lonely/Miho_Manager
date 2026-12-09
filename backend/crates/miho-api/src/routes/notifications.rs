@@ -17,7 +17,7 @@ use sqlx::FromRow;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::auth::AuthUser;
-use crate::common::PageQuery;
+use crate::common::{CursorPage, PageQuery};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -31,7 +31,8 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Deserialize)]
 struct ListQuery {
-    page: Option<u32>,
+    /// Con trỏ: id thông báo cuối của trang trước (`next_cursor`); bỏ trống là trang đầu.
+    before: Option<u64>,
     page_size: Option<u32>,
     #[serde(default)]
     unread: bool,
@@ -50,28 +51,25 @@ struct Item {
     created_at: DateTime<Utc>,
 }
 
-/// Thông báo mới nhất trước, kèm tổng số chưa đọc.
+/// Thông báo mới nhất trước, phân trang keyset theo id (không đếm tổng), kèm tổng số chưa đọc.
 async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
-    let page = PageQuery { page: q.page, page_size: q.page_size };
+    let size = PageQuery { page: None, page_size: q.page_size }.size();
     let filter = if q.unread { " AND read_at IS NULL" } else { "" };
-    let items: Vec<Item> = sqlx::query_as(&format!(
+    let rows: Vec<Item> = sqlx::query_as(&format!(
         "SELECT id, type, title, body, link, read_at, created_at FROM notifications
-          WHERE user_id = ?{filter} ORDER BY id DESC LIMIT ? OFFSET ?"
+          WHERE user_id = ?{filter} AND id < ? ORDER BY id DESC LIMIT ?"
     ))
     .bind(user.id)
-    .bind(page.size())
-    .bind(page.offset())
+    .bind(q.before.unwrap_or(u64::MAX))
+    .bind(size + 1)
     .fetch_all(&state.db)
     .await?;
-    let (total, unread): (i64, i64) = sqlx::query_as(&format!(
-        "SELECT (SELECT COUNT(*) FROM notifications WHERE user_id = ?{filter}),
-                (SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL)"
-    ))
-    .bind(user.id)
-    .bind(user.id)
-    .fetch_one(&state.db)
-    .await?;
-    Ok(Json(json!({ "items": items, "total": total, "page": page.page(), "page_size": page.size(), "unread": unread })))
+    let (unread,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+    let page = CursorPage::new(rows, size, |n| n.id);
+    Ok(Json(json!({ "items": page.items, "next_cursor": page.next_cursor, "unread": unread })))
 }
 
 async fn read_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {

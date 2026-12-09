@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './client';
 
@@ -76,6 +77,34 @@ export function usePaged<T>(url: string, params: Record<string, unknown>, enable
     queryFn: async () => (await api.get<Paged<T>>(url, { params: clean(params) })).data,
     placeholderData: (prev) => prev,
   });
+}
+
+export interface CursorPaged<T> {
+  items: T[];
+  next_cursor: number | null;
+}
+
+/**
+ * Danh sách phân trang theo con trỏ (keyset, không có tổng): giữ các con trỏ đã đi qua để bấm Trước / Sau.
+ * Đổi `params` (bộ lọc, số dòng / trang) thì về trang đầu.
+ */
+export function useCursorPaged<T>(url: string, params: Record<string, unknown>) {
+  const key = JSON.stringify(clean(params));
+  const [nav, setNav] = useState<{ key: string; cursors: number[] }>({ key, cursors: [] });
+  const cursors = nav.key === key ? nav.cursors : [];
+  const before = cursors[cursors.length - 1];
+  const query = useQuery({
+    queryKey: ['cursor', url, key, before],
+    queryFn: async () => (await api.get<CursorPaged<T>>(url, { params: clean({ ...params, before }) })).data,
+    placeholderData: (prev) => prev,
+  });
+  const next = query.data?.next_cursor;
+  return {
+    ...query,
+    pageNo: cursors.length + 1,
+    prev: cursors.length ? () => setNav({ key, cursors: cursors.slice(0, -1) }) : undefined,
+    next: next ? () => setNav({ key, cursors: [...cursors, next] }) : undefined,
+  };
 }
 
 function clean(params: Record<string, unknown>) {
