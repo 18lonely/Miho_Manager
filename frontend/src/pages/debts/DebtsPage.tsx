@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { useCursorPaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import ImportExcel from '@/components/ImportExcel';
 
 type Side = 'AR' | 'AP';
 
@@ -167,9 +168,12 @@ export default function DebtsPage({ side }: { side: Side }) {
         onSearch={(v) => { setQ(v); setPage(1); }}
         onReload={() => summary.refetch()}
         extra={can('debt.opening.create') && (
-          <Button icon={<PlusOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
-            Nhập số dư đầu kỳ
-          </Button>
+          <Space>
+            <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
+            <Button icon={<PlusOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
+              Nhập số dư đầu kỳ
+            </Button>
+          </Space>
         )}
       >
         <Checkbox checked={onlyOpen} onChange={(e) => { setOnlyOpen(e.target.checked); setPage(1); }}>Chỉ đối tác còn số dư</Checkbox>

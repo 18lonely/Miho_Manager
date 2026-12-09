@@ -317,31 +317,39 @@ async fn open_items(State(state): State<AppState>, user: AuthUser, Query(q): Que
 // ---------------------------------------------------------------- công nợ đầu kỳ
 
 #[derive(Deserialize, Serialize)]
-struct OpeningReq {
-    side: String,
-    partner_id: u64,
+pub(crate) struct OpeningReq {
+    pub side: String,
+    pub partner_id: u64,
     /// Dương = đối tác nợ mình (phải thu) / mình nợ đối tác (phải trả); âm = trả trước / trả thừa.
-    amount: Decimal,
-    doc_date: NaiveDate,
-    due_date: Option<NaiveDate>,
-    description: Option<String>,
+    pub amount: Decimal,
+    pub doc_date: NaiveDate,
+    pub due_date: Option<NaiveDate>,
+    pub description: Option<String>,
 }
 
 async fn create_opening(State(state): State<AppState>, user: AuthUser, Json(req): Json<OpeningReq>) -> ApiResult<Json<Value>> {
     user.require("debt.opening.create")?;
     let side = parse_side(&req.side)?;
-    let amount = req.amount.round_dp(0);
-    if amount.is_zero() {
+    if req.amount.round_dp(0).is_zero() {
         return Err(AppError::field("amount", "Nhập số dư khác 0").into());
     }
     partner_visible(&state, &user, side, req.partner_id).await?;
+    let mut tx = state.db.begin().await?;
+    let id = insert_opening(&mut tx, &user, &req).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "id": id })))
+}
+
+/// Ghi một dòng công nợ đầu kỳ (đã kiểm phía, số dư khác 0 sau làm tròn, quyền xem đối tác); dùng chung cho form và import Excel.
+pub(crate) async fn insert_opening(tx: &mut Transaction<'_, MySql>, user: &AuthUser, req: &OpeningReq) -> ApiResult<u64> {
+    let side = parse_side(&req.side)?;
+    let amount = req.amount.round_dp(0);
     let positive = amount > Decimal::ZERO;
     // Phải thu dương → bên Nợ; phải trả dương → bên Có.
     let on_debit = (side == "AR") == positive;
     let abs = amount.abs();
-    let mut tx = state.db.begin().await?;
     let code = format!("SDĐK-{}", req.doc_date.format("%d%m%Y"));
-    let id = add_entry(&mut tx, NewEntry {
+    let id = add_entry(tx, NewEntry {
         partner_id: req.partner_id,
         side,
         doc_type: "OPENING",
@@ -356,10 +364,9 @@ async fn create_opening(State(state): State<AppState>, user: AuthUser, Json(req)
     })
     .await?;
     // Mỗi dòng đầu kỳ là một chứng từ riêng để cấn trừ đích danh.
-    sqlx::query("UPDATE debt_entries SET doc_id = id WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "debt", "debt_opening", id, Some(&code), None, Some(json!(req))).await?;
-    tx.commit().await?;
-    Ok(Json(json!({ "id": id })))
+    sqlx::query("UPDATE debt_entries SET doc_id = id WHERE id = ?").bind(id).execute(&mut **tx).await?;
+    log_change(&mut **tx, &user.actor, "CREATE", "debt", "debt_opening", id, Some(&code), None, Some(json!(req))).await?;
+    Ok(id)
 }
 
 async fn remove_opening(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {

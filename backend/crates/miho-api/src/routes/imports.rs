@@ -15,6 +15,9 @@
 //!   serial). Kho, lý do nhập, ngày chứng từ chọn trên màn hình và gửi kèm khi xác nhận. Xác nhận tạo một phiếu nhập khác
 //!   qua đúng hàm của form (`stock_documents::validate` / `insert`) rồi ghi sổ ngay trong cùng giao dịch; sai thì huỷ phiếu
 //!   bằng phiếu đảo như phiếu nhập tay.
+//! - Công nợ đầu kỳ (`debt_receivable` / `debt_payable`): mỗi dòng là một dòng số dư đầu kỳ của một đối tác đã có (tra
+//!   theo mã hoặc SĐT), ghi qua đúng hàm của form (`debts::insert_opening`); một đối tác được nhiều dòng (vd theo hoá đơn
+//!   còn nợ, mỗi dòng một hạn thanh toán); sai thì xoá từng dòng ở sổ chi tiết công nợ như nhập tay.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -30,17 +33,18 @@ use chrono::NaiveDate;
 use miho_core::inventory::Direction;
 use miho_core::product::{default_sku, variant_combinations};
 use miho_core::stock::post_document;
-use miho_core::text::normalize_search;
+use miho_core::text::{normalize_phone, normalize_search};
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use rust_xlsxwriter::{Format, Workbook};
 use serde::{Deserialize, Serialize};
 use sqlx::{MySql, MySqlPool, QueryBuilder};
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, DataScope};
 use crate::common::log_change;
 use crate::error::ApiResult;
 use crate::middleware::hit;
+use crate::routes::debts::{self, OpeningReq};
 use crate::routes::partners::{self, own_only, Kind, PartnerReq};
 use crate::routes::products::{self, AttrReq, ProductReq, VariantReq};
 use crate::routes::stock_documents::{self, warehouse_allowed, DocReq, LineReq};
@@ -66,6 +70,10 @@ enum ImportKind {
     Product,
     #[serde(rename = "stock_receipt")]
     StockReceipt,
+    #[serde(rename = "debt_receivable")]
+    DebtReceivable,
+    #[serde(rename = "debt_payable")]
+    DebtPayable,
 }
 
 impl ImportKind {
@@ -75,6 +83,7 @@ impl ImportKind {
             Self::Supplier => "partner.supplier.create",
             Self::Product => "product.product.create",
             Self::StockReceipt => "inventory.receipt.create",
+            Self::DebtReceivable | Self::DebtPayable => "debt.opening.create",
         }
     }
 
@@ -84,6 +93,7 @@ impl ImportKind {
             Self::Supplier => SUPPLIER_COLS,
             Self::Product => PRODUCT_COLS,
             Self::StockReceipt => STOCK_COLS,
+            Self::DebtReceivable | Self::DebtPayable => DEBT_COLS,
         }
     }
 
@@ -93,6 +103,8 @@ impl ImportKind {
             Self::Supplier => "mau-import-nha-cung-cap.xlsx",
             Self::Product => "mau-import-san-pham.xlsx",
             Self::StockReceipt => "mau-import-ton-kho.xlsx",
+            Self::DebtReceivable => "mau-import-cong-no-phai-thu.xlsx",
+            Self::DebtPayable => "mau-import-cong-no-phai-tra.xlsx",
         }
     }
 }
@@ -301,6 +313,45 @@ const STOCK_COLS: &[Col] = &[
         "Tốt / Lỗi; để trống là Tốt",
     ),
     col("note", "Ghi chú", false, false, ""),
+];
+
+const DEBT_COLS: &[Col] = &[
+    col(
+        "partner",
+        "Mã / SĐT đối tác",
+        true,
+        true,
+        "Mã hoặc số điện thoại của đối tác đã có; công nợ phải trả: đối tác phải là NCC",
+    ),
+    col(
+        "partner_name",
+        "Tên đối tác",
+        false,
+        false,
+        "Chỉ để đối chiếu, không dùng khi ghi",
+    ),
+    col(
+        "amount",
+        "Số dư",
+        true,
+        false,
+        "Khác 0, làm tròn đồng. Dương = đối tác còn nợ mình (phải thu) / mình còn nợ đối tác (phải trả); âm = trả trước",
+    ),
+    col("doc_date", "Ngày số dư", true, false, "dd/mm/yyyy"),
+    col(
+        "due_date",
+        "Hạn thanh toán",
+        false,
+        false,
+        "dd/mm/yyyy; để trống là bằng ngày số dư (tuổi nợ tính theo hạn này)",
+    ),
+    col(
+        "description",
+        "Diễn giải",
+        false,
+        false,
+        "Để trống là \"Số dư công nợ đầu kỳ\"",
+    ),
 ];
 
 // ---------------------------------------------------------------- file mẫu
@@ -658,6 +709,8 @@ enum Ready {
     Products(Vec<(u64, ProductReq)>),
     /// Dòng phiếu nhập (import tồn kho).
     Stock(Vec<LineReq>),
+    /// Dòng công nợ đầu kỳ.
+    Debts(Vec<OpeningReq>),
 }
 
 struct Checked {
@@ -672,6 +725,7 @@ impl Checked {
             Ready::Partners(_, v) => v.len(),
             Ready::Products(v) => v.len(),
             Ready::Stock(v) => v.len(),
+            Ready::Debts(v) => v.len(),
         };
         Preview {
             columns: cols
@@ -711,6 +765,8 @@ async fn check(
         ImportKind::Supplier => check_partners(state, user, Kind::Supplier, rows).await,
         ImportKind::Product => check_products(state, rows).await,
         ImportKind::StockReceipt => check_stock(state, rows).await,
+        ImportKind::DebtReceivable => check_debts(state, user, "AR", rows).await,
+        ImportKind::DebtPayable => check_debts(state, user, "AP", rows).await,
     }
 }
 
@@ -812,6 +868,12 @@ async fn commit(
             .await?;
             document = Some(DocRef { id, code });
             n
+        }
+        Ready::Debts(list) => {
+            for req in &list {
+                debts::insert_opening(&mut tx, &user, req).await?;
+            }
+            list.len()
         }
     };
     tx.commit().await?;
@@ -1460,6 +1522,130 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
     })
 }
 
+// ---------------------------------------------------------------- công nợ đầu kỳ
+
+/// Số tiền có thể âm: `-1.500.000` hoặc kiểu kế toán `(1.500.000)`.
+fn parse_signed_money(s: &str) -> Option<Decimal> {
+    let s = s.trim();
+    if let Some(inner) = s.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+        return parse_money(inner).map(|v| -v);
+    }
+    match s.strip_prefix('-') {
+        Some(rest) if !rest.starts_with('-') => parse_money(rest).map(|v| -v),
+        Some(_) => None,
+        None => parse_money(s),
+    }
+}
+
+/// Ô đối tác → (mã viết thường, SĐT chuẩn hoá như form đối tác, kể cả SĐT bị Excel bỏ số 0 đầu).
+fn partner_keys(s: &str) -> (String, Option<String>) {
+    (s.to_lowercase(), normalize_phone(&fix_phone(s)))
+}
+
+#[derive(sqlx::FromRow)]
+struct PartnerInfo {
+    id: u64,
+    code: String,
+    phone: Option<String>,
+    is_supplier: bool,
+    owner_user_id: Option<u64>,
+}
+
+async fn check_debts(
+    state: &AppState,
+    user: &AuthUser,
+    side: &'static str,
+    rows: Vec<Row>,
+) -> ApiResult<Checked> {
+    let cols = DEBT_COLS;
+    let values: HashSet<String> = rows
+        .iter()
+        .map(|r| r.get(cols, "partner").to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut found: Vec<PartnerInfo> = Vec::new();
+    if !values.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT id, code, phone, is_supplier, owner_user_id FROM partners WHERE code IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for v in &values {
+            sep.push_bind(v.clone());
+        }
+        let phones: Vec<String> = values.iter().filter_map(|v| partner_keys(v).1).collect();
+        if !phones.is_empty() {
+            qb.push(") OR phone IN (");
+            let mut sep = qb.separated(", ");
+            for p in phones {
+                sep.push_bind(p);
+            }
+        }
+        qb.push(")");
+        found = qb.build_query_as().fetch_all(&state.db).await?;
+    }
+    let by_code: HashMap<String, &PartnerInfo> =
+        found.iter().map(|p| (p.code.to_lowercase(), p)).collect();
+    let by_phone: HashMap<&str, &PartnerInfo> = found
+        .iter()
+        .filter_map(|p| p.phone.as_deref().map(|ph| (ph, p)))
+        .collect();
+
+    let mut errors: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
+    let mut ready: Vec<OpeningReq> = Vec::with_capacity(rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        let e = &mut errors[i];
+        let g = |k: &str| r.get(cols, k);
+        let (code, phone) = partner_keys(g("partner"));
+        // Ô khớp cả mã lẫn SĐT của hai đối tác khác nhau thì lấy theo mã.
+        let partner = by_code
+            .get(&code)
+            .or_else(|| phone.as_deref().and_then(|ph| by_phone.get(ph)))
+            .copied();
+        match partner {
+            None if g("partner").is_empty() => e.push("Nhập mã hoặc SĐT đối tác".into()),
+            None => e.push(format!("Không tìm thấy đối tác \"{}\"", g("partner"))),
+            Some(p) if side == "AP" && !p.is_supplier => {
+                e.push(format!("Đối tác {} không phải nhà cung cấp", p.code))
+            }
+            Some(p)
+                if side == "AR"
+                    && user.authz.data_scope == DataScope::Own
+                    && p.owner_user_id != Some(user.id) =>
+            {
+                e.push(format!("Khách hàng {} không do bạn phụ trách", p.code))
+            }
+            Some(_) => {}
+        }
+        let amount = match parse_signed_money(g("amount")) {
+            Some(a) if !a.round_dp(0).is_zero() => a,
+            _ => {
+                e.push("Số dư phải là số khác 0".into());
+                Decimal::ZERO
+            }
+        };
+        if g("doc_date").is_empty() {
+            e.push("Nhập ngày số dư".into());
+        }
+        let doc_date = date_cell(g("doc_date"), "Ngày số dư", e);
+        let due_date = date_cell(g("due_date"), "Hạn thanh toán", e);
+        if let (Some(p), Some(doc_date)) = (partner, doc_date) {
+            ready.push(OpeningReq {
+                side: side.into(),
+                partner_id: p.id,
+                amount,
+                doc_date,
+                due_date,
+                description: opt(g("description")),
+            });
+        }
+    }
+    Ok(Checked {
+        rows,
+        errors,
+        ready: Ready::Debts(ready),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1527,6 +1713,31 @@ mod tests {
     }
 
     #[test]
+    fn signed_money() {
+        assert_eq!(
+            parse_signed_money("1.500.000"),
+            Some(Decimal::from(1_500_000))
+        );
+        assert_eq!(
+            parse_signed_money("-1.500.000"),
+            Some(Decimal::from(-1_500_000))
+        );
+        assert_eq!(
+            parse_signed_money("(250000)"),
+            Some(Decimal::from(-250_000))
+        );
+        assert_eq!(parse_signed_money("--5"), None);
+        assert_eq!(parse_signed_money(""), None);
+    }
+
+    #[test]
+    fn partner_cell() {
+        assert_eq!(partner_keys("KH001"), ("kh001".to_string(), None));
+        assert_eq!(partner_keys("901234567").1.as_deref(), Some("0901234567"));
+        assert_eq!(partner_keys("0901234567").1.as_deref(), Some("0901234567"));
+    }
+
+    #[test]
     fn stock_status() {
         assert_eq!(parse_status(""), Some("GOOD"));
         assert_eq!(parse_status("Tốt"), Some("GOOD"));
@@ -1568,6 +1779,8 @@ mod tests {
             ImportKind::Supplier,
             ImportKind::Product,
             ImportKind::StockReceipt,
+            ImportKind::DebtReceivable,
+            ImportKind::DebtPayable,
         ] {
             let bytes = build_template(kind).unwrap();
             let rows = read_rows(&bytes, kind.columns());

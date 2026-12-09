@@ -6,7 +6,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { LookupSelect, RefSelect } from '@/components/common';
 
-export type ImportKind = 'customer' | 'supplier' | 'product' | 'stock_receipt';
+export type ImportKind = 'customer' | 'supplier' | 'product' | 'stock_receipt' | 'debt_receivable' | 'debt_payable';
 
 export interface ImportResult {
   columns: { key: string; title: string }[];
@@ -29,6 +29,7 @@ interface StockHead {
 
 const NOUN: Record<ImportKind, string> = {
   customer: 'khách hàng', supplier: 'nhà cung cấp', product: 'sản phẩm', stock_receipt: 'dòng tồn kho',
+  debt_receivable: 'dòng số dư phải thu đầu kỳ', debt_payable: 'dòng số dư phải trả đầu kỳ',
 };
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -49,6 +50,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
   const [head, setHead] = useState<StockHead>({ warehouse_id: null, reason_id: null, doc_date: dayjs(), note: '' });
   const noun = NOUN[kind];
   const stock = kind === 'stock_receipt';
+  const debt = kind === 'debt_receivable' || kind === 'debt_payable';
 
   const post = async (step: 'validate' | 'commit', f: File) => {
     const fd = new FormData();
@@ -126,7 +128,9 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
       <Button icon={<FileExcelOutlined />} onClick={() => setOpen(true)}>{label}</Button>
       <Modal
         open={open}
-        title={stock ? 'Import tồn kho từ Excel (phiếu nhập khác)' : `Import ${noun} từ Excel`}
+        title={stock ? 'Import tồn kho từ Excel (phiếu nhập khác)'
+          : debt ? `Import số dư công nợ ${kind === 'debt_receivable' ? 'phải thu' : 'phải trả'} đầu kỳ từ Excel`
+            : `Import ${noun} từ Excel`}
         width={1100}
         onCancel={close}
         maskClosable={false}
@@ -148,7 +152,10 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel' }: {
             {stock
               ? ' Mỗi dòng là một dòng phiếu nhập (SKU đã có, số lượng, đơn giá nhập, lô / hạn dùng, serial). Xác nhận sẽ tạo'
                 + ' và ghi sổ một phiếu nhập khác vào kho đã chọn; dùng để nhập tồn đầu. Còn dòng lỗi thì không ghi dòng nào.'
-              : ' Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
+              : debt
+                ? ' Mỗi dòng là một số dư đầu kỳ của một đối tác đã có (tra theo mã hoặc SĐT); một đối tác được nhiều dòng.'
+                  + ' Import luôn thêm dòng mới, không thay số dư đã nhập: import lại cùng file sẽ ghi trùng. Còn dòng lỗi thì không ghi dòng nào.'
+                : ' Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
             {kind === 'product' && ' Mỗi dòng là một SKU; các dòng cùng mã SP (để trống mã thì cùng tên SP) là các biến thể của một sản phẩm.'}
           </Typography.Text>
           {stock && (
