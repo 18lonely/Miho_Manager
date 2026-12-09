@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use miho_core::inventory::Direction;
 use miho_core::sequence::next_number;
-use miho_core::stock::{post_document, reverse_document, sequence_for, vn_date};
+use miho_core::stock::{post_document, post_document_recost, reverse_document, sequence_for, vn_date};
 use miho_core::text::amount_in_words;
 use miho_core::AppError;
 use rust_decimal::Decimal;
@@ -29,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/post", post(post_doc))
+        .route("/{id}/post-preview", get(post_preview))
         .route("/{id}/cancel", post(cancel_doc))
 }
 
@@ -679,18 +680,59 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 
 // ---------------------------------------------------------------- ghi sổ / huỷ
 
+/// Phiếu nháp ngày hôm nay ghi sổ theo thời điểm ghi sổ (giữ đúng thứ tự trên thẻ kho).
+async fn stamp_today(tx: &mut Transaction<'_, MySql>, d: &Detail) -> ApiResult<()> {
+    if vn_date(d.header.doc_date) == vn_date(Utc::now()) {
+        sqlx::query("UPDATE stock_documents SET doc_date = ? WHERE id = ? AND status = 'DRAFT'")
+            .bind(Utc::now())
+            .bind(d.header.id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct PreviewLine {
+    document_id: u64,
+    code: String,
+    doc_date: DateTime<Utc>,
+    sku: String,
+    old_value: Option<Decimal>,
+    new_value: Option<Decimal>,
+}
+
+/// Xem trước ghi sổ: chạy ghi sổ trong giao dịch rồi huỷ giao dịch. Ghi lùi ngày (`variants` > 0) thì trả các dòng phiếu
+/// khác có giá vốn đổi; giá trị chỉ hiện với quyền xem giá trị tồn. Lỗi ghi sổ (thiếu hàng...) trả như khi ghi thật.
+async fn post_preview(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
+    let before = load_for_action(&state, &user, id, "post").await?;
+    require_draft(&before)?;
+    let mut tx = state.db.begin().await?;
+    stamp_today(&mut tx, &before).await?;
+    let result = post_document_recost(&mut tx, id, Some(user.id)).await;
+    tx.rollback().await?;
+    let recost = result?;
+    let show = user.can("inventory.stock.view_value");
+    let changes: Vec<PreviewLine> = recost
+        .changes
+        .into_iter()
+        .map(|c| PreviewLine {
+            document_id: c.document_id,
+            code: c.code,
+            doc_date: c.doc_date,
+            sku: c.sku,
+            old_value: show.then_some(c.old_value),
+            new_value: show.then_some(c.new_value),
+        })
+        .collect();
+    Ok(Json(json!({ "variants": recost.variants, "changes": changes })))
+}
+
 async fn post_doc(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     let before = load_for_action(&state, &user, id, "post").await?;
     require_draft(&before)?;
     let mut tx = state.db.begin().await?;
-    // Phiếu nháp ngày hôm nay ghi sổ theo thời điểm ghi sổ (giữ đúng thứ tự trên thẻ kho).
-    if vn_date(before.header.doc_date) == vn_date(Utc::now()) {
-        sqlx::query("UPDATE stock_documents SET doc_date = ? WHERE id = ? AND status = 'DRAFT'")
-            .bind(Utc::now())
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    stamp_today(&mut tx, &before).await?;
     post_document(&mut tx, id, Some(user.id)).await?;
     log_change(&mut *tx, &user.actor, "POST", "inventory", "stock_document", id, Some(&before.header.code), None, None).await?;
     tx.commit().await?;

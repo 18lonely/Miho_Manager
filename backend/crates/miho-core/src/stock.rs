@@ -7,7 +7,8 @@
 //!   (để truy vết lô/serial và đổi phương pháp ở kỳ sau); giá vốn dòng xuất lấy theo phương pháp của kỳ.
 //! - `avg_costs` giữ số lượng và giá trị sổ sách tồn (cộng giá trị nhập, trừ giá vốn đã chốt khi xuất).
 //! - Huỷ chứng từ đã ghi sổ bằng chứng từ đảo (sửa = đảo + ghi mới), không sửa dữ liệu cũ.
-//! - Chưa hỗ trợ ghi lùi ngày khi SKU đã có phát sinh sau ngày chứng từ (cần job tính lại giá vốn).
+//! - Ghi lùi ngày (`post_document` khi SKU đã có phát sinh sau ngày chứng từ, kỳ còn mở): kiểm tồn luỹ kế không âm,
+//!   rồi tính lại giá vốn các phát sinh từ ngày đó (`recost_variant`, quy tắc ở `recost.rs`) và dựng lại sổ các kỳ mở.
 //! - Giữ hàng (`reserve` / `release`): tăng / giảm `stock_balances.qty_reserved` theo lô (FEFO), ghi `stock_reservations`.
 //! - Ghi sổ / huỷ chứng từ sinh bút toán qua `journal::post_stock_document` trong cùng giao dịch.
 //! - Chuyển kho (`post_transfer_out` / `post_transfer_in` / `reverse_transfer_out`) chỉ dời tồn giữa kho và tình trạng
@@ -28,6 +29,7 @@ use sqlx::{MySql, MySqlExecutor, QueryBuilder, Transaction};
 use crate::journal;
 use crate::inventory::{fifo_allocate, money, split_value, unit_cost, AvgState, CostMethod, Direction};
 use crate::purchase::split_by_remaining;
+use crate::recost::{self, Pick, ReplayError};
 use crate::sequence::{next_number_at, vn_offset};
 use crate::{AppError, AppResult};
 
@@ -608,17 +610,443 @@ fn variants_of(lines: &[LineRow]) -> BTreeSet<u64> {
     lines.iter().map(|l| l.variant_id).collect()
 }
 
-/// Thông báo khi chặn ghi lùi ngày: nêu phát sinh muộn nhất của SKU và ngày sớm nhất được phép ghi.
-fn backdated_message(sku: &str, code: &str, at: DateTime<Utc>) -> String {
-    let day = vn_date(at).format("%d/%m/%Y");
-    format!(
-        "SKU {sku} đã có phát sinh kho đến ngày {day} (phiếu {code}). Chưa hỗ trợ ghi lùi ngày trước phát sinh này: \
-         hãy đặt ngày chứng từ từ {day} trở đi (thường là ngày hôm nay) và ghi số / ngày chứng từ gốc vào diễn giải"
+/// Một dòng của chứng từ khác có giá vốn đổi do ghi lùi ngày.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CostChange {
+    pub document_id: u64,
+    pub code: String,
+    pub doc_date: DateTime<Utc>,
+    pub sku: String,
+    pub old_value: Decimal,
+    pub new_value: Decimal,
+}
+
+/// Kết quả tính lại giá vốn khi ghi lùi ngày.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Recost {
+    /// Số SKU đã tính lại (SKU có phát sinh sau ngày chứng từ).
+    pub variants: usize,
+    pub changes: Vec<CostChange>,
+}
+
+/// Các SKU đã có phát sinh kho sau thời điểm `at`.
+async fn variants_after(tx: &mut Tx<'_>, variants: &BTreeSet<u64>, at: DateTime<Utc>) -> AppResult<BTreeSet<u64>> {
+    let mut qb = QueryBuilder::<MySql>::new("SELECT DISTINCT variant_id FROM stock_moves WHERE move_date > ");
+    qb.push_bind(at).push(" AND variant_id IN (");
+    let mut sep = qb.separated(", ");
+    for v in variants {
+        sep.push_bind(*v);
+    }
+    qb.push(")");
+    let rows: Vec<(u64,)> = qb.build_query_as().fetch_all(&mut **tx).await?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+/// Chi phí mua hàng ghi sổ (hoặc huỷ) sau ngày chứng từ đã đổi đơn giá lớp giá giữa chừng: chưa tính lại được.
+async fn check_landed_after(tx: &mut Tx<'_>, variants: &BTreeSet<u64>, at: DateTime<Utc>) -> AppResult<()> {
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT c.code, v.sku, c.posted_at FROM landed_cost_allocations a JOIN landed_costs c ON c.id = a.landed_cost_id
+           JOIN stock_document_lines l ON l.id = a.receipt_line_id JOIN product_variants v ON v.id = l.variant_id
+          WHERE c.status IN ('POSTED', 'CANCELLED') AND c.posted_at > ",
+    );
+    qb.push_bind(at).push(" AND l.variant_id IN (");
+    let mut sep = qb.separated(", ");
+    for v in variants {
+        sep.push_bind(*v);
+    }
+    qb.push(") ORDER BY c.posted_at DESC LIMIT 1");
+    if let Some((code, sku, posted)) = qb.build_query_as::<(String, String, DateTime<Utc>)>().fetch_optional(&mut **tx).await? {
+        return Err(AppError::business(
+            "STOCK_BACKDATED_LANDED",
+            format!(
+                "SKU {sku} có chi phí mua hàng {code} ghi sổ ngày {} nên chưa tính lại được giá vốn khi ghi lùi ngày trước đó: \
+                 đặt ngày chứng từ từ ngày {} trở đi, hoặc huỷ phiếu chi phí mua, ghi phiếu này rồi lập lại chi phí mua",
+                vn_date(posted).format("%d/%m/%Y"),
+                vn_date(posted).format("%d/%m/%Y")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Serial của chứng từ lùi ngày không được có phát sinh nào sau ngày chứng từ (nhập / xuất / chuyển sau đó).
+async fn check_backdated_serials(tx: &mut Tx<'_>, doc_id: u64, at: DateTime<Utc>) -> AppResult<()> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT s.serial_no, v.sku FROM stock_line_serials ls JOIN stock_document_lines dl ON dl.id = ls.line_id
+           JOIN serials s ON s.id = ls.serial_id JOIN product_variants v ON v.id = s.variant_id
+           JOIN stock_line_serials o ON o.serial_id = ls.serial_id AND o.line_id <> ls.line_id
+           JOIN stock_moves m ON m.document_line_id = o.line_id
+          WHERE dl.document_id = ? AND m.move_date > ? LIMIT 1",
     )
+    .bind(doc_id)
+    .bind(at)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((sn, sku)) = row {
+        return Err(AppError::business(
+            "STOCK_BACKDATED_SERIAL",
+            format!("Serial {sn} của SKU {sku} đã có phát sinh kho sau ngày chứng từ, không ghi lùi ngày được: đặt ngày chứng từ sau phát sinh đó"),
+        ));
+    }
+    Ok(())
+}
+
+/// Tồn luỹ kế theo (kho, lô, tình trạng) của dòng xuất không được âm ở bất kỳ thời điểm nào (theo ngày sổ kho).
+async fn check_running_balance(tx: &mut Tx<'_>, l: &LineRow, wh: u64) -> AppResult<()> {
+    let row: Option<(DateTime<Utc>, Decimal)> = sqlx::query_as(
+        "SELECT move_date, run FROM (
+                SELECT id, move_date, SUM(qty_in - qty_out) OVER (ORDER BY move_date, id) AS run
+                  FROM stock_moves WHERE variant_id = ? AND warehouse_id = ? AND lot_id <=> ? AND stock_status = ?) t
+          WHERE run < 0 ORDER BY move_date, id LIMIT 1",
+    )
+    .bind(l.variant_id)
+    .bind(wh)
+    .bind(l.lot_id)
+    .bind(&l.stock_status)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((at, run)) = row {
+        return Err(AppError::business(
+            "STOCK_NOT_ENOUGH",
+            format!(
+                "SKU {}: ghi lùi ngày làm tồn kho âm {} vào ngày {} (hàng đã được xuất ở các phiếu sau ngày chứng từ)",
+                l.sku,
+                run.normalize(),
+                vn_date(at).format("%d/%m/%Y")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Một phát sinh kho (không tính chuyển kho / đổi tình trạng) của SKU từ mốc tính lại.
+#[derive(sqlx::FromRow)]
+struct ReplayRow {
+    move_id: u64,
+    move_date: DateTime<Utc>,
+    qty_in: Decimal,
+    line_id: u64,
+    document_id: u64,
+    code: String,
+    doc_type: String,
+    source_type: Option<String>,
+    source_id: Option<u64>,
+    reversal_of_id: Option<u64>,
+    posting_date: NaiveDate,
+    doc_status: String,
+    base_qty: Decimal,
+    lot_id: Option<u64>,
+    source_line_id: Option<u64>,
+    unit_purchase_cost: Decimal,
+    unit_landed_cost: Decimal,
+    total_cost: Decimal,
+}
+
+/// Tính lại giá vốn của SKU từ các dòng sổ kho của chứng từ `doc_id` vừa ghi lùi ngày (ngày `at`): tua lớp giá / số dư
+/// giá trị về trước mốc, phát lại các phát sinh từ mốc, ghi lại giá vốn dòng, sổ kho, dòng tiêu thụ lớp, lớp giá,
+/// số dư giá trị, tổng phiếu và giá vốn dòng đơn bán. Trả về `true` khi có giá trị dòng nào đổi (cần dựng lại sổ).
+async fn recost_variant(tx: &mut Tx<'_>, variant: u64, at: DateTime<Utc>, doc_id: u64, changes: &mut Vec<CostChange>) -> AppResult<bool> {
+    let (first,): (Option<u64>,) = sqlx::query_as(
+        "SELECT MIN(m.id) FROM stock_moves m JOIN stock_document_lines l ON l.id = m.document_line_id
+          WHERE l.document_id = ? AND m.variant_id = ?",
+    )
+    .bind(doc_id)
+    .bind(variant)
+    .fetch_one(&mut **tx)
+    .await?;
+    let Some(first) = first else { return Ok(false) };
+    let rows: Vec<ReplayRow> = sqlx::query_as(
+        "SELECT m.id AS move_id, m.move_date, m.qty_in, l.id AS line_id, d.id AS document_id, d.code, d.doc_type, d.source_type,
+                d.source_id, d.reversal_of_id, d.posting_date, d.status AS doc_status, l.base_qty, l.lot_id, l.source_line_id,
+                l.unit_purchase_cost, l.unit_landed_cost, l.total_cost
+           FROM stock_moves m JOIN stock_document_lines l ON l.id = m.document_line_id
+           JOIN stock_documents d ON d.id = l.document_id
+          WHERE m.variant_id = ? AND (m.move_date > ? OR (m.move_date = ? AND m.id >= ?))
+            AND d.doc_type NOT IN ('TRANSFER_OUT', 'TRANSFER_IN', 'STATUS_CHANGE')
+          ORDER BY m.move_date, m.id",
+    )
+    .bind(variant)
+    .bind(at)
+    .bind(at)
+    .bind(first)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (sku, tracking): (String, String) = sqlx::query_as(
+        "SELECT v.sku, p.tracking_type FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?",
+    )
+    .bind(variant)
+    .fetch_one(&mut **tx)
+    .await?;
+    let serial = tracking == "SERIAL";
+
+    type LayerRow = (u64, Option<u64>, u64, DateTime<Utc>, Decimal, Decimal, Decimal, Decimal);
+    let layer_rows: Vec<LayerRow> = sqlx::query_as(
+        "SELECT id, lot_id, receipt_line_id, layer_date, qty_in, qty_remaining, unit_purchase_cost, unit_landed_cost
+           FROM cost_layers WHERE variant_id = ? ORDER BY id FOR UPDATE",
+    )
+    .bind(variant)
+    .fetch_all(&mut **tx)
+    .await?;
+    let layer_of: HashMap<u64, u64> = layer_rows.iter().map(|r| (r.2, r.0)).collect();
+    let layers: Vec<recost::Layer> = layer_rows
+        .iter()
+        .map(|r| recost::Layer {
+            id: r.0,
+            lot_id: r.1,
+            date: r.3,
+            qty_in: r.4,
+            remaining: r.5,
+            unit_purchase: r.6,
+            unit_landed: r.7,
+        })
+        .collect();
+
+    // Dòng tiêu thụ lớp của các dòng xuất trong khoảng tính lại và của dòng xuất gốc mà khách trả / phiếu đảo nhắc tới.
+    let is_return = |r: &ReplayRow| r.reversal_of_id.is_none() && r.doc_type == "RETURN_IN";
+    let mut ids: BTreeSet<u64> = rows.iter().map(|r| r.line_id).collect();
+    ids.extend(rows.iter().filter(|r| r.reversal_of_id.is_some() || is_return(r)).filter_map(|r| r.source_line_id));
+    let mut qb = QueryBuilder::<MySql>::new("SELECT layer_id, issue_line_id, qty FROM cost_consumptions WHERE issue_line_id IN (");
+    let mut sep = qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    qb.push(") ORDER BY id");
+    let used: Vec<(u64, u64, Decimal)> = qb.build_query_as().fetch_all(&mut **tx).await?;
+    let taken = |line: u64| -> Vec<(u64, Decimal)> {
+        used.iter().filter(|u| u.1 == line && u.2 > Decimal::ZERO).map(|u| (u.0, -u.2)).collect()
+    };
+    let held = |line: u64| -> Vec<(u64, Decimal)> {
+        let mut net: BTreeMap<u64, Decimal> = BTreeMap::new();
+        for u in used.iter().filter(|u| u.1 == line) {
+            *net.entry(u.0).or_default() += u.2;
+        }
+        net.into_iter().filter(|(_, q)| *q > Decimal::ZERO).collect()
+    };
+    // Chia dòng tiêu thụ âm của từng dòng xuất cho các lần khách trả theo thứ tự ghi sổ.
+    let returned: BTreeSet<u64> = rows.iter().filter(|r| is_return(r)).filter_map(|r| r.source_line_id).collect();
+    let mut restored: HashMap<u64, Vec<(u64, Decimal)>> = HashMap::new();
+    if !returned.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT l.id, l.source_line_id, l.base_qty FROM stock_document_lines l
+               JOIN stock_documents d ON d.id = l.document_id JOIN stock_moves m ON m.document_line_id = l.id
+              WHERE d.doc_type = 'RETURN_IN' AND d.reversal_of_id IS NULL AND l.source_line_id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for id in &returned {
+            sep.push_bind(*id);
+        }
+        qb.push(") ORDER BY m.id");
+        let all: Vec<(u64, u64, Decimal)> = qb.build_query_as().fetch_all(&mut **tx).await?;
+        for src in &returned {
+            let neg: Vec<(u64, Decimal)> = used.iter().filter(|u| u.1 == *src && u.2 < Decimal::ZERO).map(|u| (u.0, -u.2)).collect();
+            let rets: Vec<(u64, Decimal)> = all.iter().filter(|r| r.1 == *src).map(|r| (r.0, r.2)).collect();
+            restored.extend(recost::attribute_returns(&neg, &rets));
+        }
+    }
+
+    let periods: Vec<(NaiveDate, NaiveDate, String)> =
+        sqlx::query_as("SELECT start_date, end_date, cost_method FROM fiscal_periods").fetch_all(&mut **tx).await?;
+    let period_units: Vec<(NaiveDate, Decimal)> = sqlx::query_as(
+        "SELECT p.end_date, pac.unit_cost FROM period_avg_costs pac JOIN fiscal_periods p ON p.id = pac.period_id
+          WHERE pac.variant_id = ? ORDER BY p.end_date",
+    )
+    .bind(variant)
+    .fetch_all(&mut **tx)
+    .await?;
+    let (qty, purchase_value, landed_value): (Decimal, Decimal, Decimal) =
+        sqlx::query_as("SELECT qty, purchase_value, landed_value FROM avg_costs WHERE variant_id = ?")
+            .bind(variant)
+            .fetch_one(&mut **tx)
+            .await?;
+
+    let missing = |r: &ReplayRow| AppError::Internal(anyhow::anyhow!("không dựng được phát sinh của dòng kho {}", r.line_id));
+    let mut events = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let inbound = r.qty_in > Decimal::ZERO;
+        let (kind, effect) = match (r.reversal_of_id.is_some(), inbound) {
+            (false, true) if r.doc_type == "RECEIPT" => (recost::Kind::In { layer: *layer_of.get(&r.line_id).ok_or_else(|| missing(r))? }, vec![]),
+            (false, true) if r.doc_type == "RETURN_IN" => {
+                let issue_line = r.source_line_id.ok_or_else(|| missing(r))?;
+                let effect = restored.get(&r.line_id).cloned().unwrap_or_default();
+                (recost::Kind::ReturnIn { issue_line, serial }, effect)
+            }
+            (false, false) => {
+                let origin = r.doc_type == "RETURN_OUT" && r.source_type.as_deref() == Some("RETURN");
+                let pick = if serial || origin { Pick::Kept } else { Pick::Free(r.lot_id) };
+                (recost::Kind::Out { pick, layer_cost: origin }, taken(r.line_id))
+            }
+            (true, true) => {
+                let orig_line = r.source_line_id.ok_or_else(|| missing(r))?;
+                (recost::Kind::ReverseOut { orig_line }, held(orig_line))
+            }
+            (true, false) => {
+                let orig = r.source_line_id.ok_or_else(|| missing(r))?;
+                (recost::Kind::ReverseIn { layer: *layer_of.get(&orig).ok_or_else(|| missing(r))? }, taken(r.line_id))
+            }
+            _ => return Err(missing(r)),
+        };
+        let method = periods
+            .iter()
+            .find(|(s, e, _)| *s <= r.posting_date && r.posting_date <= *e)
+            .and_then(|p| CostMethod::parse(&p.2))
+            .unwrap_or(CostMethod::Fifo);
+        events.push(recost::Event {
+            line_id: r.line_id,
+            qty: r.base_qty,
+            method,
+            provisional: period_units.iter().rev().find(|(end, _)| *end < r.posting_date).map(|p| p.1),
+            stored: split_value(r.total_cost, r.unit_purchase_cost, r.unit_landed_cost),
+            effect,
+            kind,
+        });
+    }
+
+    let outcome = recost::replay(&layers, AvgState { qty, purchase_value, landed_value }, &events).map_err(|e| match e {
+        ReplayError::Short(line) => {
+            let r = rows.iter().find(|r| r.line_id == line).expect("dòng thuộc khoảng tính lại");
+            AppError::business(
+                "STOCK_BACKDATED_CONFLICT",
+                format!(
+                    "SKU {sku}: ghi lùi ngày làm phiếu {} (ngày {}) không còn lấy được đúng lô / lớp giá đang dùng \
+                     (lô, serial, phiếu nhập gốc của hàng trả NCC hoặc phiếu nhập đã huỷ). Hãy đặt ngày chứng từ từ ngày đó trở đi",
+                    r.code,
+                    vn_date(r.move_date).format("%d/%m/%Y")
+                ),
+            )
+        }
+        ReplayError::Inconsistent(line) => AppError::Internal(anyhow::anyhow!("lớp giá của SKU {sku} không khớp sổ kho (dòng {line})")),
+    })?;
+
+    // Ghi lại dòng tiêu thụ lớp của các dòng xuất phát lại (kèm dòng âm của các lần khách trả của chúng).
+    for (e, r) in events.iter().zip(&rows) {
+        if let Some(consumed) = &outcome.lines[&e.line_id].consumed {
+            sqlx::query("DELETE FROM cost_consumptions WHERE issue_line_id = ?").bind(r.line_id).execute(&mut **tx).await?;
+            for (layer, q, up, ul) in consumed {
+                sqlx::query(
+                    "INSERT INTO cost_consumptions (layer_id, issue_line_id, qty, unit_purchase_cost, unit_landed_cost) VALUES (?, ?, ?, ?, ?)",
+                )
+                .bind(layer)
+                .bind(r.line_id)
+                .bind(q)
+                .bind(up)
+                .bind(ul)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+    }
+    for e in &events {
+        let (recost::Kind::ReturnIn { issue_line, .. }, Some(back)) = (&e.kind, &outcome.lines[&e.line_id].restored) else { continue };
+        let src = &outcome.lines[issue_line];
+        let n = events.iter().find(|x| x.line_id == *issue_line).map(|x| x.qty).unwrap_or_default();
+        for (layer, q) in back {
+            sqlx::query(
+                "INSERT INTO cost_consumptions (layer_id, issue_line_id, qty, unit_purchase_cost, unit_landed_cost) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(layer)
+            .bind(issue_line)
+            .bind(-*q)
+            .bind(unit_cost(src.purchase, n))
+            .bind(unit_cost(src.landed, n))
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    // Giá vốn dòng và sổ kho.
+    let mut changed = false;
+    let mut docs: BTreeSet<u64> = BTreeSet::new();
+    for r in &rows {
+        let c = &outcome.lines[&r.line_id];
+        let total = c.total();
+        let (up, ul) = (unit_cost(c.purchase, r.base_qty), unit_cost(c.landed, r.base_qty));
+        if total == r.total_cost && up == r.unit_purchase_cost && ul == r.unit_landed_cost {
+            continue;
+        }
+        let unit = unit_cost(total, r.base_qty);
+        sqlx::query(
+            "UPDATE stock_document_lines SET unit_cost = ?, unit_purchase_cost = ?, unit_landed_cost = ?, total_cost = ? WHERE id = ?",
+        )
+        .bind(unit)
+        .bind(up)
+        .bind(ul)
+        .bind(total)
+        .bind(r.line_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "UPDATE stock_moves SET unit_cost = ?, value_in = IF(qty_in > 0, ?, 0), value_out = IF(qty_out > 0, ?, 0) WHERE id = ?",
+        )
+        .bind(unit)
+        .bind(total)
+        .bind(total)
+        .bind(r.move_id)
+        .execute(&mut **tx)
+        .await?;
+        changed = true;
+        docs.insert(r.document_id);
+        if r.document_id != doc_id && money(total) != money(r.total_cost) {
+            changes.push(CostChange {
+                document_id: r.document_id,
+                code: r.code.clone(),
+                doc_date: r.move_date,
+                sku: sku.clone(),
+                old_value: r.total_cost,
+                new_value: total,
+            });
+        }
+    }
+
+    // Lớp giá, số dư giá trị.
+    for l in &layers {
+        let rem = outcome.remaining.get(&l.id).copied().unwrap_or(l.remaining);
+        if rem != l.remaining {
+            sqlx::query("UPDATE cost_layers SET qty_remaining = ? WHERE id = ?").bind(rem).bind(l.id).execute(&mut **tx).await?;
+        }
+    }
+    save_avg(tx, &HashMap::from([(variant, outcome.avg)])).await?;
+
+    // Tổng phiếu; giá vốn dòng đơn bán của phiếu xuất bán còn hiệu lực.
+    for d in &docs {
+        sqlx::query(
+            "UPDATE stock_documents SET total_value = (SELECT COALESCE(SUM(total_cost), 0) FROM stock_document_lines WHERE document_id = ?)
+              WHERE id = ?",
+        )
+        .bind(d)
+        .bind(d)
+        .execute(&mut **tx)
+        .await?;
+        let r = rows.iter().find(|r| r.document_id == *d).expect("phiếu thuộc khoảng tính lại");
+        if let (true, Some(so)) = (r.doc_type == "ISSUE" && r.source_type.as_deref() == Some("SO") && r.doc_status == "POSTED", r.source_id) {
+            sqlx::query(
+                "UPDATE sales_order_lines sol SET cogs_amount = (SELECT COALESCE(SUM(total_cost), 0) FROM stock_document_lines
+                                                                  WHERE document_id = ? AND source_line_id = sol.id)
+                  WHERE sol.order_id = ?",
+            )
+            .bind(d)
+            .bind(so)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "UPDATE sales_orders SET cogs_amount = (SELECT COALESCE(SUM(cogs_amount), 0) FROM sales_order_lines WHERE order_id = ?)
+                  WHERE id = ?",
+            )
+            .bind(so)
+            .bind(so)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    Ok(changed)
 }
 
 /// Ghi sổ chứng từ kho nháp: sinh sổ kho, cập nhật tồn, lớp giá và giá vốn từng dòng.
 pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -> AppResult<()> {
+    post_document_recost(tx, doc_id, user_id).await.map(|_| ())
+}
+
+/// Như `post_document`, trả thêm các dòng chứng từ khác có giá vốn đổi khi ghi lùi ngày (dùng để xem trước).
+pub async fn post_document_recost(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -> AppResult<Recost> {
     let doc = load_doc(tx, doc_id).await?;
     if doc.status != "DRAFT" {
         return Err(AppError::Conflict(format!("Phiếu {} không còn ở trạng thái nháp", doc.code)));
@@ -634,20 +1062,10 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
     let variants = variants_of(&lines);
 
     let mut avg = lock_avg(tx, &variants).await?;
-    // Ghi lùi ngày sau khi SKU đã có phát sinh muộn hơn sẽ làm sai giá vốn đã chốt.
-    let mut qb = QueryBuilder::<MySql>::new(
-        "SELECT v.sku, d.code, m.move_date FROM stock_moves m JOIN product_variants v ON v.id = m.variant_id
-           JOIN stock_document_lines dl ON dl.id = m.document_line_id JOIN stock_documents d ON d.id = dl.document_id
-          WHERE m.move_date > ",
-    );
-    qb.push_bind(doc.doc_date).push(" AND m.variant_id IN (");
-    let mut sep = qb.separated(", ");
-    for v in &variants {
-        sep.push_bind(*v);
-    }
-    qb.push(") ORDER BY m.move_date DESC LIMIT 1");
-    if let Some((sku, code, at)) = qb.build_query_as::<(String, String, DateTime<Utc>)>().fetch_optional(&mut **tx).await? {
-        return Err(AppError::business("STOCK_BACKDATED", backdated_message(&sku, &code, at)));
+    // Ghi lùi ngày: SKU đã có phát sinh muộn hơn thì ghi xong phải tính lại giá vốn các phát sinh đó.
+    let later = variants_after(tx, &variants, doc.doc_date).await?;
+    if !later.is_empty() {
+        check_landed_after(tx, &later, doc.doc_date).await?;
     }
 
     let today = vn_date(Utc::now());
@@ -730,7 +1148,27 @@ pub async fn post_document(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) -
     .bind(doc_id)
     .execute(&mut **tx)
     .await?;
-    journal::post_stock_document(tx, doc_id, user_id).await
+
+    let mut out = Recost { variants: later.len(), changes: Vec::new() };
+    if !later.is_empty() {
+        check_backdated_serials(tx, doc_id, doc.doc_date).await?;
+        if dir == Direction::Out {
+            for l in lines.iter().filter(|l| later.contains(&l.variant_id)) {
+                check_running_balance(tx, l, doc.warehouse_id).await?;
+            }
+        }
+        let mut changed = false;
+        for v in &later {
+            changed |= recost_variant(tx, *v, doc.doc_date, doc_id, &mut out.changes).await?;
+        }
+        if changed {
+            // Giá vốn của các chứng từ sau đã đổi: sinh lại bút toán các kỳ đang mở (gồm cả chứng từ này).
+            journal::rebuild_open_periods(tx, user_id).await?;
+            return Ok(out);
+        }
+    }
+    journal::post_stock_document(tx, doc_id, user_id).await?;
+    Ok(out)
 }
 
 /// Huỷ chứng từ đã ghi sổ bằng chứng từ đảo (ngày hiện tại, cùng giá vốn đã chốt).
@@ -1290,20 +1728,4 @@ pub async fn remove_landed(tx: &mut Tx<'_>, receipt_line_id: u64, applied: Lande
         ));
     }
     shift_landed(tx, layer, variant, remaining, ul, -applied.to_inventory).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::TimeZone;
-
-    #[test]
-    fn backdated_message_uses_vn_day_of_latest_move() {
-        // 18:30 UTC ngày 10/12 là 01:30 ngày 11/12 giờ VN.
-        let at = Utc.with_ymd_and_hms(2026, 12, 10, 18, 30, 0).unwrap();
-        let msg = backdated_message("SP001", "XK00012", at);
-        assert!(msg.contains("SKU SP001"));
-        assert!(msg.contains("đến ngày 11/12/2026 (phiếu XK00012)"));
-        assert!(msg.contains("từ 11/12/2026 trở đi"));
-    }
 }

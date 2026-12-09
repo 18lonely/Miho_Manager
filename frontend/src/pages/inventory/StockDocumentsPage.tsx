@@ -17,6 +17,20 @@ import ImportExcel from '@/components/ImportExcel';
 
 type Kind = 'receipt' | 'issue';
 
+interface PreviewChange {
+  document_id: number;
+  code: string;
+  doc_date: string;
+  sku: string;
+  old_value: string | null;
+  new_value: string | null;
+}
+
+interface PostPreview {
+  variants: number;
+  changes: PreviewChange[];
+}
+
 interface DocRow {
   id: number;
   code: string;
@@ -220,7 +234,7 @@ export function SerialPick({ variantId, warehouseId, lotId, stockStatus, value, 
 export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const t = TEXT[kind];
   const { can } = useAuth();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const { data: lookups } = useLookups();
   const { data: company } = useCompany();
@@ -290,6 +304,42 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     })),
   });
 
+  // Ghi lùi ngày: xem trước các phiếu sau ngày chứng từ có giá vốn bị tính lại, hỏi lại trước khi ghi sổ.
+  const confirmBackdated = async (id: number) => {
+    const p = (await api.get<PostPreview>(`/stock-documents/${id}/post-preview`)).data;
+    if (!p.variants) return true;
+    const money = (v: string | null) => (v == null ? '—' : fmtNumber(Math.round(Number(v))));
+    return new Promise<boolean>((resolve) => modal.confirm({
+      title: 'Ghi lùi ngày: tính lại giá vốn',
+      width: 720,
+      okText: 'Ghi sổ',
+      cancelText: 'Không ghi sổ',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+      content: (
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Typography.Text>
+            {p.variants} SKU của phiếu đã có phát sinh sau ngày chứng từ. Ghi sổ sẽ tính lại giá vốn các phát sinh đó và dựng lại
+            sổ các kỳ đang mở.
+          </Typography.Text>
+          {p.changes.length === 0 ? (
+            <Typography.Text type="secondary">Không phiếu nào khác đổi giá vốn.</Typography.Text>
+          ) : (
+            <Table<PreviewChange> size="small" pagination={{ pageSize: 10, hideOnSinglePage: true }}
+              rowKey={(c) => `${c.document_id}-${c.sku}-${c.old_value}-${c.new_value}`} dataSource={p.changes}
+              columns={[
+                { title: 'Phiếu', dataIndex: 'code' },
+                { title: 'Ngày', dataIndex: 'doc_date', render: (v: string) => dayjs(v).format('DD/MM/YYYY') },
+                { title: 'SKU', dataIndex: 'sku' },
+                { title: 'Giá vốn cũ', dataIndex: 'old_value', align: 'right', render: money },
+                { title: 'Giá vốn mới', dataIndex: 'new_value', align: 'right', render: money },
+              ]} />
+          )}
+        </Space>
+      ),
+    }));
+  };
+
   const save = useMutation({
     mutationFn: async ({ values, post }: { values: Record<string, unknown>; post: boolean }) => {
       const body = toBody(values);
@@ -298,8 +348,10 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         : await api.put<DocDetail>(`/stock-documents/${editing}`, body)).data;
       setEditing(saved.id);
       setDetail(saved);
-      if (post) await api.post(`/stock-documents/${saved.id}/post`);
-      return post;
+      const backdated = (values.doc_date as Dayjs | null)?.isBefore(dayjs(), 'day') ?? false;
+      if (!post || (backdated && !(await confirmBackdated(saved.id)))) return false;
+      await api.post(`/stock-documents/${saved.id}/post`);
+      return true;
     },
     onSuccess: (posted) => {
       message.success(posted ? `Đã ghi sổ ${t.noun}` : `Đã lưu nháp ${t.noun}`);

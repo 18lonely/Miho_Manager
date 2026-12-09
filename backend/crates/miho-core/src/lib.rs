@@ -15,6 +15,7 @@ pub mod photo;
 pub mod pricing;
 pub mod product;
 pub mod purchase;
+pub mod recost;
 pub mod report;
 pub mod returns;
 pub mod sales;
