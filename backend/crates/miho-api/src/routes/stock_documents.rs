@@ -20,7 +20,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -131,8 +131,8 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, dir: Direction,
     qb.push(")");
     push_warehouse_scope(qb, user, "d.warehouse_id");
     if let Some(s) = non_empty(q.q.as_deref()) {
-        let p = like_pattern(s);
-        qb.push(" AND (d.code LIKE ").push_bind(p.clone()).push(" OR d.note LIKE ").push_bind(p).push(")");
+        // Số phiếu tìm theo tiền tố; ghi chú (vd mã đơn bán của phiếu xuất) vẫn tìm một phần, gói trong khoảng ngày.
+        qb.push(" AND (d.code LIKE ").push_bind(prefix_pattern(s)).push(" OR d.note LIKE ").push_bind(like_pattern(s)).push(")");
     }
     if let Some(w) = q.warehouse_id {
         qb.push(" AND d.warehouse_id = ").push_bind(w);
@@ -160,23 +160,30 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
     let dir = parse_kind(q.kind.as_deref())?;
     user.require(&perm(dir, "view"))?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_documents d");
+    // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `stock_documents`.
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM stock_documents d");
     push_filters(&mut c, &q, dir, &user);
+    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
+    // Deferred join: lấy id của trang theo index trước, rồi mới join tên và đếm dòng cho đúng các phiếu đó.
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT d.id, d.code, d.doc_type, d.source_type, d.reason_id, d.warehouse_id, w.name AS warehouse_name,
                 p.name AS partner_name, d.doc_date, d.status, d.total_value,
                 (SELECT COUNT(*) FROM stock_document_lines l WHERE l.document_id = d.id) AS line_count,
                 r.code AS reversal_of_code, d.note, u.full_name AS created_by_name
-           FROM stock_documents d
-           JOIN warehouses w ON w.id = d.warehouse_id
-           LEFT JOIN partners p ON p.id = d.partner_id
-           LEFT JOIN stock_documents r ON r.id = d.reversal_of_id
-           LEFT JOIN users u ON u.id = d.created_by",
+           FROM (SELECT d.id FROM stock_documents d",
     );
     push_filters(&mut qb, &q, dir, &user);
     qb.push(" ORDER BY d.doc_date DESC, d.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(
+        ") pg JOIN stock_documents d ON d.id = pg.id
+           JOIN warehouses w ON w.id = d.warehouse_id
+           LEFT JOIN partners p ON p.id = d.partner_id
+           LEFT JOIN stock_documents r ON r.id = d.reversal_of_id
+           LEFT JOIN users u ON u.id = d.created_by
+          ORDER BY d.doc_date DESC, d.id DESC",
+    );
     let mut rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     if !can_see_cost(&user, dir) {
         rows.iter_mut().for_each(|r| r.total_value = None);

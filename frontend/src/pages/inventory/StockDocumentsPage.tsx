@@ -81,6 +81,8 @@ interface LotOption {
 }
 
 const DATE = 'YYYY-MM-DD';
+/** Trần đếm của máy chủ (`common::COUNT_CAP`): tổng lớn hơn số này nghĩa là "hơn 10.000". */
+const COUNT_CAP = 10_000;
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
 
 const STATUS: Record<DocRow['status'], JSX.Element> = {
@@ -222,6 +224,8 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const { data: lookups } = useLookups();
   const { data: company } = useCompany();
   const [form] = Form.useForm();
+  // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -231,7 +235,9 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const warehouseId = Form.useWatch('warehouse_id', form);
   const lines = Form.useWatch('lines', form) as Record<string, unknown>[] | undefined;
 
-  const list = usePaged<DocRow>('/stock-documents', { kind, ...filters, page, page_size: 20 });
+  const list = usePaged<DocRow>('/stock-documents', {
+    kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
+  });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-documents'] });
   const isDraft = editing === 'new' || detail?.status === 'DRAFT';
   const editable = isDraft && (editing === 'new' ? can(`${t.perm}.create`) : can(`${t.perm}.update`));
@@ -339,18 +345,18 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
-        <DatePicker.RangePicker format="DD/MM/YYYY"
-          onChange={(v) => {
-            setFilters((f) => ({ ...f, from: v?.[0]?.format(DATE), to: v?.[1]?.format(DATE) }));
-            setPage(1);
-          }} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
+          onChange={(v) => { setRange(v?.[0] && v[1] ? [v[0], v[1]] : null); setPage(1); }} />
       </FilterBar>
       <DataTable<DocRow> tableKey={`stock-documents-${kind}`}
         rowKey="id"
         size="middle"
         loading={list.isFetching}
         dataSource={list.data?.items}
-        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
+        pagination={{
+          current: page, pageSize: 20, total: list.data?.total, onChange: setPage,
+          showTotal: (n) => (n > COUNT_CAP ? `Hơn ${fmtNumber(COUNT_CAP)} phiếu` : `${fmtNumber(n)} phiếu`),
+        }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'code', width: 120, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
