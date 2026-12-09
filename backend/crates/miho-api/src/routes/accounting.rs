@@ -22,7 +22,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -503,9 +503,10 @@ fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
             .push(" WHERE fl.entry_id = e.id AND fa.code LIKE CONCAT(sel.code, '%'))");
     }
     if let Some(text) = non_empty(q.q.as_deref()) {
-        let p = like_pattern(text);
-        qb.push(" AND (e.code LIKE ").push_bind(p.clone()).push(" OR e.source_code LIKE ").push_bind(p.clone());
-        qb.push(" OR e.description LIKE ").push_bind(p).push(")");
+        // Số bút toán / số chứng từ tìm theo tiền tố; diễn giải vẫn tìm một phần, gói trong khoảng ngày.
+        let p = prefix_pattern(text);
+        qb.push(" AND (e.code LIKE ").push_bind(p.clone()).push(" OR e.source_code LIKE ").push_bind(p);
+        qb.push(" OR e.description LIKE ").push_bind(like_pattern(text)).push(")");
     }
 }
 
@@ -524,16 +525,21 @@ async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<
     push_journal_filter(&mut qb, &q);
     let (total_debit, total_credit): (Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
 
+    // Deferred join: lấy id của trang theo index ngày trước, rồi mới join bút toán gốc / phiếu kho cho đúng các dòng đó.
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT e.id, e.code, e.entry_date, e.source_type, e.source_id, e.source_code, e.event_code, e.description,
                 e.is_manual = 1 AS is_manual, e.status, r.code AS reversal_of_code,
                 {LINK_SQL}
-           FROM journal_entries e
-           LEFT JOIN journal_entries r ON r.id = e.reversal_of_id
-           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id"
+           FROM (SELECT e.id FROM journal_entries e"
     ));
     push_journal_filter(&mut qb, &q);
     qb.push(" ORDER BY e.entry_date, e.id LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
+    qb.push(
+        ") pg JOIN journal_entries e ON e.id = pg.id
+           LEFT JOIN journal_entries r ON r.id = e.reversal_of_id
+           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id
+          ORDER BY e.entry_date, e.id",
+    );
     let mut entries: Vec<EntryRow> = qb.build_query_as().fetch_all(&state.db).await?;
 
     if !entries.is_empty() {

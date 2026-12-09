@@ -125,8 +125,10 @@ async fn summary(State(state): State<AppState>, user: AuthUser, Query(q): Query<
         }
         qb
     };
-    let mut c = build("p.id");
-    let total = c.build_query_as::<(u64,)>().fetch_all(&state.db).await?.len() as i64;
+    // Đếm số đối tác bằng `COUNT(*)` trên câu con nhóm theo đối tác, không tải hết id về.
+    let mut c = build("COUNT(*) FROM (SELECT p.id");
+    c.push(") t");
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let mut qb = build(&format!(
         "p.id AS partner_id, p.code, p.name, p.phone, p.credit_limit, SUM(e.debit) AS total_debit, SUM(e.credit) AS total_credit,
          {balance} AS balance,
