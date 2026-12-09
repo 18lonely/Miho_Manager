@@ -66,7 +66,7 @@ const TEXT: Record<Side, { title: string; perm: string; inc: string; dec: string
   AR: { title: 'Công nợ phải thu', perm: 'debt.receivable', inc: 'Phát sinh tăng (bán hàng)', dec: 'Phát sinh giảm (thu tiền)', advance: 'Khách trả trước' },
   AP: { title: 'Công nợ phải trả', perm: 'debt.payable', inc: 'Phát sinh tăng (mua hàng)', dec: 'Phát sinh giảm (trả tiền)', advance: 'Đã trả trước' },
 };
-const DOC_LABEL: Record<string, string> = {
+export const DOC_LABEL: Record<string, string> = {
   SALES_ORDER: 'Đơn bán', STOCK_RECEIPT: 'Phiếu nhập', CASH_VOUCHER: 'Phiếu thu/chi', CASH_VOUCHER_CANCEL: 'Huỷ phiếu thu/chi',
   OPENING: 'Số dư đầu kỳ', COD_SETTLEMENT: 'Đối soát COD/sàn', EXPENSE: 'Chi phí hoạt động',
 };
@@ -76,7 +76,7 @@ const money = {
   parser: (x?: string) => Number((x ?? '').replace(/[^\d-]/g, '')),
 };
 
-function agingLabels(bounds: number[]) {
+export function agingLabels(bounds: number[]) {
   return [
     'Chưa đến hạn',
     ...bounds.slice(1).map((b, i) => `Quá hạn ${bounds[i] + 1}–${b}`),

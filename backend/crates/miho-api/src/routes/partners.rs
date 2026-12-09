@@ -22,12 +22,14 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).put(update).delete(remove))
+        .route("/{id}/stats", get(stats))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -190,6 +192,59 @@ async fn get_one(
 ) -> ApiResult<Json<PartnerRow>> {
     user.require(&k.kind.perm("view"))?;
     Ok(Json(load(&state, &user, k.kind, id).await?))
+}
+
+/// Số liệu lịch sử mua bán của một đối tác (tab Lịch sử đặt hàng / Lịch sử PO).
+#[derive(Serialize, sqlx::FromRow)]
+struct OrderStats {
+    /// Số đơn trừ nháp và đã huỷ.
+    order_count: i64,
+    /// Đơn bán: số đơn đã giao / hoàn tất; PO: bằng `order_count`.
+    done_count: i64,
+    /// Đơn bán: tổng tiền đơn đã giao / hoàn tất (chưa trừ trả hàng); PO: tổng tiền PO.
+    total: Decimal,
+    last_order: Option<DateTime<Utc>>,
+}
+
+/// Lịch sử đơn bán (KH) và PO (NCC) theo phạm vi dữ liệu như màn danh sách đơn; phần không có quyền xem trả `null`.
+async fn stats(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Query(k): Query<KindQ>,
+) -> ApiResult<Json<Value>> {
+    user.require(&k.kind.perm("view"))?;
+    let p = load(&state, &user, k.kind, id).await?;
+    let sales = if p.is_customer && user.can("sales.order.view") {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT COUNT(*) AS order_count,
+                    COUNT(CASE WHEN so.status IN ('DELIVERED', 'COMPLETED') THEN 1 END) AS done_count,
+                    COALESCE(SUM(CASE WHEN so.status IN ('DELIVERED', 'COMPLETED') THEN so.total_amount END), 0) AS total,
+                    MAX(so.order_date) AS last_order
+               FROM sales_orders so WHERE so.status NOT IN ('DRAFT', 'CANCELLED') AND so.customer_id = ",
+        );
+        qb.push_bind(id);
+        push_warehouse_scope(&mut qb, &user, "so.warehouse_id");
+        if user.authz.data_scope == DataScope::Own {
+            qb.push(" AND so.salesperson_id = ").push_bind(user.id);
+        }
+        Some(qb.build_query_as::<OrderStats>().fetch_one(&state.db).await?)
+    } else {
+        None
+    };
+    let purchase = if p.is_supplier && user.can("purchase.order.view") {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT COUNT(*) AS order_count, COUNT(*) AS done_count, COALESCE(SUM(po.total_amount), 0) AS total,
+                    CAST(MAX(po.order_date) AS DATETIME) AS last_order
+               FROM purchase_orders po WHERE po.status NOT IN ('DRAFT', 'CANCELLED') AND po.supplier_id = ",
+        );
+        qb.push_bind(id);
+        push_warehouse_scope(&mut qb, &user, "po.warehouse_id");
+        Some(qb.build_query_as::<OrderStats>().fetch_one(&state.db).await?)
+    } else {
+        None
+    };
+    Ok(Json(json!({ "sales": sales, "purchase": purchase })))
 }
 
 #[derive(Deserialize)]

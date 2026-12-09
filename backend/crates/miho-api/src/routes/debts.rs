@@ -77,6 +77,8 @@ struct SummaryQuery {
     /// Chỉ đối tác còn số dư hoặc còn khoản mở.
     #[serde(default)]
     only_open: bool,
+    /// Chỉ một đối tác (màn chi tiết KH / NCC).
+    partner_id: Option<u64>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -114,6 +116,9 @@ async fn summary(State(state): State<AppState>, user: AuthUser, Query(q): Query<
         ));
         qb.push_bind(side);
         push_owner_scope(&mut qb, &user, side);
+        if let Some(id) = q.partner_id {
+            qb.push(" AND e.partner_id = ").push_bind(id);
+        }
         if let Some(s) = non_empty(q.q.as_deref()) {
             let pat = like_pattern(s);
             qb.push(" AND (p.code LIKE ").push_bind(pat.clone()).push(" OR p.name LIKE ").push_bind(pat.clone())

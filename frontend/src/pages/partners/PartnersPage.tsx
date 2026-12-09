@@ -7,6 +7,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import PartnerDetail from './PartnerDetail';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
 
@@ -51,12 +52,16 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
   const [rolesError, setRolesError] = useState<string>();
   const isCustomer = Form.useWatch('is_customer', form);
   const isSupplier = Form.useWatch('is_supplier', form);
 
   const list = usePaged<PartnerRow>('/partners', { kind, ...filters, page, page_size: pageSize });
-  const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/partners'] });
+  const reload = () => {
+    qc.invalidateQueries({ queryKey: ['paged', '/partners'] });
+    qc.invalidateQueries({ queryKey: ['partner', kind] });
+  };
   const ownScope = kind === 'customer' && user?.data_scope === 'Own';
 
   const openEdit = async (id: number | 'new') => {
@@ -143,7 +148,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
         onRow={(r) => ({ onDoubleClick: () => can(`${cfg.perm}.update`) && openEdit(r.id) })}
         columns={[
           { title: 'Mã', dataIndex: 'code', width: 110,
-            render: (c, r) => can(`${cfg.perm}.update`) ? <a onClick={() => openEdit(r.id)}>{c}</a> : c },
+            render: (c, r) => <a onClick={() => setViewing(r.id)}>{c}</a> },
           { title: 'Tên', dataIndex: 'name' },
           { title: 'Điện thoại', dataIndex: 'phone', width: 120 },
           ...(kind === 'customer' ? [
@@ -180,6 +185,9 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
           },
         ]}
       />
+
+      <PartnerDetail kind={kind} id={viewing} onClose={() => setViewing(null)}
+        onEdit={can(`${cfg.perm}.update`) ? openEdit : undefined} />
 
       <Drawer
         open={editing !== null}
