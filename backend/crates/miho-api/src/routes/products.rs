@@ -135,7 +135,7 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
                 (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id) AS variant_count,
                 (SELECT MIN(v.list_price) FROM product_variants v WHERE v.product_id = p.id) AS min_price,
                 (SELECT MAX(v.list_price) FROM product_variants v WHERE v.product_id = p.id) AS max_price,
-                (SELECT i.file_id FROM product_images i WHERE i.product_id = p.id
+                (SELECT i.file_id FROM product_images i WHERE i.product_id = p.id AND i.variant_id IS NULL
                   ORDER BY i.is_primary DESC, i.sort_order LIMIT 1) AS image_file_id
            FROM products p
            JOIN units u ON u.id = p.base_unit_id
@@ -202,7 +202,7 @@ struct AttrOut {
     values: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 struct VariantOut {
     id: u64,
     sku: String,
@@ -211,7 +211,10 @@ struct VariantOut {
     list_price: Decimal,
     is_active: bool,
     /// Giá trị thuộc tính theo đúng thứ tự `attributes`.
+    #[sqlx(skip)]
     values: Vec<String>,
+    /// Ảnh riêng của SKU, là một ảnh trong `images` của SP.
+    image_file_id: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -253,8 +256,10 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
     .fetch_all(&state.db)
     .await?;
 
-    let variants: Vec<(u64, String, Option<String>, String, Decimal, bool)> = sqlx::query_as(
-        "SELECT id, sku, barcode, name, list_price, is_active FROM product_variants WHERE product_id = ? ORDER BY id",
+    let mut variants: Vec<VariantOut> = sqlx::query_as(
+        "SELECT v.id, v.sku, v.barcode, v.name, v.list_price, v.is_active, i.file_id AS image_file_id
+           FROM product_variants v LEFT JOIN product_images i ON i.variant_id = v.id
+          WHERE v.product_id = ? ORDER BY v.id",
     )
     .bind(id)
     .fetch_all(&state.db)
@@ -290,29 +295,22 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
     }
 
     let images: Vec<(u64, bool)> =
-        sqlx::query_as("SELECT file_id, is_primary FROM product_images WHERE product_id = ? ORDER BY sort_order, id")
+        sqlx::query_as(
+            "SELECT file_id, is_primary FROM product_images WHERE product_id = ? AND variant_id IS NULL ORDER BY sort_order, id",
+        )
             .bind(id)
             .fetch_all(&state.db)
             .await?;
 
+    for v in &mut variants {
+        v.values =
+            attr_order.iter().map(|a| by_variant.get(&v.id).and_then(|m| m.get(a)).cloned().unwrap_or_default()).collect();
+    }
+
     Ok(Detail {
         product,
         units,
-        variants: variants
-            .into_iter()
-            .map(|(vid, sku, barcode, name, list_price, is_active)| VariantOut {
-                values: attr_order
-                    .iter()
-                    .map(|a| by_variant.get(&vid).and_then(|m| m.get(a)).cloned().unwrap_or_default())
-                    .collect(),
-                id: vid,
-                sku,
-                barcode,
-                name,
-                list_price,
-                is_active,
-            })
-            .collect(),
+        variants,
         attributes: attr_order
             .iter()
             .map(|a| {
@@ -362,6 +360,8 @@ struct VariantReq {
     list_price: Decimal,
     #[serde(default = "yes")]
     is_active: bool,
+    /// Ảnh riêng của SKU, phải là một ảnh trong `images` của SP.
+    image_file_id: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -495,6 +495,9 @@ fn validate(req: &mut ProductReq) -> Result<u64, AppError> {
         if v.list_price.is_sign_negative() {
             err(&mut e, &format!("variants[{i}].list_price"), "Giá không được âm");
         }
+        if v.image_file_id.is_some_and(|f| !req.images.iter().any(|i| i.file_id == f)) {
+            err(&mut e, &format!("variants[{i}].image_file_id"), "Ảnh không có trong danh sách ảnh sản phẩm");
+        }
     }
     if e.is_empty() { Ok(base) } else { Err(AppError::Validation(e)) }
 }
@@ -617,6 +620,8 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
         })?;
     }
 
+    // SKU có ảnh riêng: (variant_id, file_id), ghi sau khi ghi lại bộ ảnh của SP.
+    let mut variant_images: Vec<(u64, u64)> = Vec::new();
     for combo in combos {
         let key: Vec<u64> = combo.iter().map(|(id, _)| *id).collect();
         let values: Vec<String> = combo.iter().map(|(_, v)| v.clone()).collect();
@@ -630,8 +635,8 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
             .collect();
         let price = r.map(|r| r.list_price).unwrap_or_default();
         let active = r.is_none_or(|r| r.is_active);
-        match existing.get(&key) {
-            Some(vid) => {
+        let vid = match existing.get(&key) {
+            Some(&vid) => {
                 sqlx::query(
                     "UPDATE product_variants SET sku = ?, barcode = ?, name = ?, list_price = ?, is_active = ?, search_text = ?,
                             version = version + 1
@@ -646,6 +651,7 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
                 .bind(vid)
                 .execute(&mut **tx)
                 .await?;
+                vid
             }
             None => {
                 let vid = sqlx::query(
@@ -669,7 +675,11 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
                         .execute(&mut **tx)
                         .await?;
                 }
+                vid
             }
+        };
+        if let Some(f) = r.and_then(|r| r.image_file_id) {
+            variant_images.push((vid, f));
         }
     }
 
@@ -682,6 +692,16 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
             .bind(img.file_id)
             .bind(i as i32)
             .bind(i == primary)
+            .execute(&mut **tx)
+            .await?;
+    }
+    // Ảnh riêng của SKU là dòng thêm có `variant_id` trỏ tới một ảnh trong bộ ảnh trên (không là ảnh chính);
+    // một ảnh dùng được cho nhiều SKU (vd cùng màu khác size).
+    for (vid, file_id) in variant_images {
+        sqlx::query("INSERT INTO product_images (product_id, variant_id, file_id) VALUES (?, ?, ?)")
+            .bind(product_id)
+            .bind(vid)
+            .bind(file_id)
             .execute(&mut **tx)
             .await?;
     }

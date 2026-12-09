@@ -37,6 +37,8 @@ interface VariantForm {
   barcode?: string | null;
   list_price: number;
   is_active: boolean;
+  /** Ảnh riêng của SKU, chọn trong bộ ảnh của SP. */
+  image_file_id?: number | null;
 }
 
 interface ImageItem {
@@ -79,6 +81,7 @@ export default function ProductsPage() {
   const [stockFor, setStockFor] = useState<{ id: number; sku: string } | null>(null);
   const tracking = Form.useWatch('tracking_type', form);
   const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
+  const images = (Form.useWatch('images', form) as ImageItem[] | undefined) ?? [];
 
   const list = usePaged<ProductListItem>('/products', { ...filters, page, page_size: pageSize });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/products'] });
@@ -219,7 +222,16 @@ export default function ProductsPage() {
         destroyOnClose
         extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
-        <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => save.mutate(v)}>
+        <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => {
+          // Ảnh đã xoá khỏi bộ ảnh SP thì bỏ khỏi SKU đang dùng nó.
+          const ids = new Set(((v.images ?? []) as ImageItem[]).map((i) => i.file_id));
+          save.mutate({
+            ...v,
+            variants: ((v.variants ?? []) as VariantForm[]).map((x) => ({
+              ...x, image_file_id: x.image_file_id != null && ids.has(x.image_file_id) ? x.image_file_id : null,
+            })),
+          });
+        }}>
           <Form.Item name="version" hidden><Input /></Form.Item>
           <Row gutter={12}>
             <Col span={6}><Form.Item name="code" label="Mã SP"><Input placeholder="Để trống để tự sinh" /></Form.Item></Col>
@@ -315,6 +327,15 @@ export default function ProductsPage() {
                     const vals: string[] = form.getFieldValue(['variants', f.name, 'values']) ?? [];
                     return vals.length ? vals.join(' / ') : <Typography.Text type="secondary">(không có thuộc tính)</Typography.Text>;
                   } },
+                  { title: 'Ảnh', key: 'img', width: 90, render: (_, f) => (
+                    <Form.Item name={[f.name, 'image_file_id']} noStyle>
+                      <Select allowClear placeholder="Chung" style={{ width: '100%' }} disabled={!editable || images.length === 0}
+                        options={images.map((img) => ({
+                          value: img.file_id,
+                          label: <img src={img.thumb_url} alt="" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle' }} />,
+                        }))} />
+                    </Form.Item>
+                  ) },
                   { title: 'SKU', key: 'sku', width: 200, render: (_, f) => (
                     <Form.Item name={[f.name, 'sku']} noStyle><Input placeholder="Tự sinh" /></Form.Item>
                   ) },
@@ -341,7 +362,8 @@ export default function ProductsPage() {
             )}
           </Form.List>
           <Typography.Paragraph type="secondary" style={{ marginTop: 4 }}>
-            Mỗi tổ hợp thuộc tính là một SKU. Tổ hợp không bán thì tắt "Đang bán". Vị trí & tồn tối thiểu theo kho đặt được sau khi lưu.
+            Mỗi tổ hợp thuộc tính là một SKU. Tổ hợp không bán thì tắt "Đang bán". Ảnh riêng của SKU chọn trong mục Ảnh sản phẩm
+            bên dưới (để trống thì dùng ảnh chung). Vị trí & tồn tối thiểu theo kho đặt được sau khi lưu.
           </Typography.Paragraph>
 
           <Divider orientation="left">Ảnh sản phẩm</Divider>
