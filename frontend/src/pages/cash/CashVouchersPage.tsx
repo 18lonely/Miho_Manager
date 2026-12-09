@@ -96,6 +96,8 @@ const DOC_LABEL: Record<string, string> = {
 };
 const STATUS: Record<string, [string, string]> = { DRAFT: ['default', 'Nháp'], POSTED: ['green', 'Đã ghi sổ'], CANCELLED: ['red', 'Đã huỷ'] };
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
+/** Trần đếm của máy chủ (`common::COUNT_CAP`): tổng lớn hơn số này nghĩa là "hơn 10.000". */
+const COUNT_CAP = 10_000;
 const money = {
   formatter: (x?: number) => fmtNumber(x as number),
   parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
@@ -138,6 +140,8 @@ export default function CashVouchersPage() {
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [cancelForm] = Form.useForm();
+  // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | VType | null>(null);
@@ -167,7 +171,9 @@ export default function CashVouchersPage() {
     })).data.items,
   });
 
-  const list = usePaged<VoucherRow>('/cash-vouchers', { ...filters, page, page_size: 20 });
+  const list = usePaged<VoucherRow>('/cash-vouchers', {
+    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), page, page_size: 20,
+  });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cash-vouchers'] });
 
   const fill = (v: Voucher) => {
@@ -277,14 +283,15 @@ export default function CashVouchersPage() {
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }}
           options={Object.entries(STATUS).map(([k, [, l]]) => ({ value: k, label: l }))}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" onChange={(r) => {
-          setFilters((f) => ({ ...f, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }));
-          setPage(1);
-        }} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
+          onChange={(r) => { setRange(r?.[0] && r[1] ? [r[0], r[1]] : null); setPage(1); }} />
       </FilterBar>
       <DataTable<VoucherRow> tableKey="cash-vouchers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
-        pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
+        pagination={{
+          current: page, pageSize: 20, total: list.data?.total, onChange: setPage,
+          showTotal: (n) => (n > COUNT_CAP ? `Hơn ${fmtNumber(COUNT_CAP)} phiếu` : `${fmtNumber(n)} phiếu`),
+        }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'code', width: 120, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },

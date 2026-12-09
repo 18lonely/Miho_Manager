@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::routes::cod_settlements::refresh_received;
 use crate::routes::sales_orders::{exchange_credit, refresh_payment};
@@ -96,10 +96,11 @@ struct ListRow {
 }
 
 /// Phạm vi dữ liệu: Sales (OWN) chỉ thấy phiếu của đối tác mình phụ trách hoặc do mình lập. Phiếu không gắn kho nên
-/// phạm vi WAREHOUSE không lọc. Câu truy vấn phải có `v` (phiếu) và `p` (đối tác, LEFT JOIN).
+/// phạm vi WAREHOUSE không lọc. Câu truy vấn chỉ cần có `v` (phiếu).
 fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     if user.authz.data_scope == DataScope::Own {
-        qb.push(" AND (p.owner_user_id = ").push_bind(user.id).push(" OR v.created_by = ").push_bind(user.id).push(")");
+        qb.push(" AND (v.partner_id IN (SELECT id FROM partners WHERE owner_user_id = ").push_bind(user.id)
+            .push(") OR v.created_by = ").push_bind(user.id).push(")");
     }
 }
 
@@ -131,13 +132,24 @@ async fn check_partner_scope(state: &AppState, user: &AuthUser, partner_id: Opti
     Ok(())
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+/// `partners`: id đối tác có tên khớp ô tìm (tra trước trên bảng đối tác, câu lọc phiếu không phải join).
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser, partners: &[u64]) {
     qb.push(" WHERE 1 = 1");
     push_scope(qb, user);
     if let Some(s) = non_empty(q.q.as_deref()) {
+        // Số phiếu tìm theo tiền tố; lý do (vd mã đơn bán) và người nộp / nhận vẫn tìm một phần, gói trong khoảng ngày.
         let p = like_pattern(s);
-        qb.push(" AND (v.code LIKE ").push_bind(p.clone()).push(" OR v.reason LIKE ").push_bind(p.clone())
-            .push(" OR p.name LIKE ").push_bind(p.clone()).push(" OR v.payer_receiver_name LIKE ").push_bind(p).push(")");
+        qb.push(" AND (v.code LIKE ").push_bind(prefix_pattern(s)).push(" OR v.reason LIKE ").push_bind(p.clone())
+            .push(" OR v.payer_receiver_name LIKE ").push_bind(p);
+        if !partners.is_empty() {
+            qb.push(" OR v.partner_id IN (");
+            let mut sep = qb.separated(", ");
+            for id in partners {
+                sep.push_bind(*id);
+            }
+            qb.push(")");
+        }
+        qb.push(")");
     }
     if let Some(t) = non_empty(q.voucher_type.as_deref()) {
         qb.push(" AND v.voucher_type = ").push_bind(t.to_string());
@@ -165,19 +177,34 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
 async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
     user.require("cash.voucher.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let from = " FROM cash_vouchers v JOIN cash_accounts a ON a.id = v.cash_account_id
-                 LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
-                 LEFT JOIN users u ON u.id = v.created_by";
-    let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
-    push_filters(&mut c, &q, &user);
+    // Tên đối tác tìm một phần trên bảng đối tác (nhỏ) rồi lọc `partner_id IN (…)`.
+    let partners: Vec<u64> = match non_empty(q.q.as_deref()) {
+        Some(s) => sqlx::query_scalar("SELECT id FROM partners WHERE name LIKE ?")
+            .bind(like_pattern(s))
+            .fetch_all(&state.db)
+            .await?,
+        None => Vec::new(),
+    };
+    // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `cash_vouchers` nên không join bảng tên.
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM cash_vouchers v");
+    push_filters(&mut c, &q, &user, &partners);
+    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(format!(
+    // Deferred join: lấy id của trang theo index trước, rồi mới join tên cho đúng các dòng đó.
+    let mut qb = QueryBuilder::<MySql>::new(
         "SELECT v.id, v.code, v.voucher_type, v.posting_date, a.name AS cash_account_name, ta.name AS to_cash_account_name,
                 v.category_id, p.name AS partner_name, v.payer_receiver_name, v.reason, v.amount, v.payment_method, v.status,
-                u.full_name AS created_by_name{from}"
-    ));
-    push_filters(&mut qb, &q, &user);
+                u.full_name AS created_by_name
+           FROM (SELECT v.id FROM cash_vouchers v",
+    );
+    push_filters(&mut qb, &q, &user, &partners);
     qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(
+        ") pg JOIN cash_vouchers v ON v.id = pg.id JOIN cash_accounts a ON a.id = v.cash_account_id
+           LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
+           LEFT JOIN users u ON u.id = v.created_by
+          ORDER BY v.posting_date DESC, v.id DESC",
+    );
     let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &pq)))
 }
