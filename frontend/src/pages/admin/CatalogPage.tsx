@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { App, Button, Card, Form, Input, InputNumber, Popconfirm, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
@@ -135,7 +135,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
         <Space>
           {can(`${perm}.update`) && (
             <Tooltip title="Sửa">
-              <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEdit(row)} />
+              <Button size="small" type="text" icon={<PencilSimple />} onClick={() => openEdit(row)} />
             </Tooltip>
           )}
           {can(`${perm}.delete`) && (
@@ -147,7 +147,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
               cancelText="Huỷ"
               onConfirm={() => remove.mutate(row.id)}
             >
-              <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+              <Button size="small" type="text" danger icon={<Trash />} />
             </Popconfirm>
           )}
         </Space>
@@ -178,7 +178,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
         onSearch={(v) => { setQ(v); setPage(1); }}
         onReload={() => list.refetch()}
         extra={can(`${perm}.create`) && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm</Button>
+          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm</Button>
         )}
       >
         {meta.fields.some((f) => f.name === 'is_active') && (

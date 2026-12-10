@@ -35,14 +35,18 @@ Bạn là kỹ sư React nhiều kinh nghiệm soát frontend Miho Manager. Ch�
 - `key={index}` trong danh sách động (dòng chứng từ thêm / xoá được).
 - Số tiền tính bằng phép cộng số thực rồi hiển thị không làm tròn; định dạng tiền / ngày lệch với phần còn lại của app.
 
-### CAO: quy ước dự án
+### CAO: quy ước dự án & giao diện ([docs/QUY_TAC_GIAO_DIEN.md](docs/QUY_TAC_GIAO_DIEN.md))
+- Viết inline CSS (`style={{ ... }}`) trong `.tsx` thay vì gắn `className` (trừ ngoại lệ giá trị runtime-dynamic truyền qua CSS custom property).
+- Hardcode màu sắc (`#hex`, `rgb()`, tên màu) hoặc tự đặt khoảng cách, `padding`, `margin`, `gap` lẻ ngoài hệ thống token trong `frontend/src/styles/tokens.css` (thang nhịp 4px: `4/8/12/16/20/24/32`).
 - Bảng danh sách chính dùng `Table` thay vì `components/DataTable.tsx`; đổi `key` / `dataIndex` của cột đã có (làm mất cài đặt cột người dùng đã lưu); dòng tổng dùng `summary` thay vì prop `totals`.
+- Mở form CRUD bằng `<Modal>`/`<Drawer>` rời rạc trong `pages/` thay vì `components/ui/CrudPopup.tsx`.
 - Menu / nút thao tác không ẩn theo quyền `*.view` / quyền thao tác.
 - Danh mục đơn giản viết trang riêng thay vì dùng `CATALOG_ROUTES` + `CatalogPage`.
 - Chuỗi giao diện, thông báo không bằng tiếng Việt.
 - Ô chọn tự tải dữ liệu thay vì `useOptions` / `useLookups`.
 
 ### TRUNG BÌNH
+- Thiếu tối ưu frontend: truyền object/array/function inline mới vào component nặng (`DataTable`, `columns`, ECharts); thiếu `enabled: open && !!id` trên query của popup; thiếu `placeholderData: keepPreviousData` hoặc debounce cho ô tìm kiếm; animate thuộc tính gây reflow hoặc dùng `transition: all`; import tĩnh thư viện nặng không lazy-load.
 - `useMemo` / `useCallback` thừa; tính toán nặng trong render không memo.
 - Component quá 300 dòng mới thêm có thể tách.
 - Ô nhập thiếu nhãn; phần tử bấm được là `div` thay vì `Button`.

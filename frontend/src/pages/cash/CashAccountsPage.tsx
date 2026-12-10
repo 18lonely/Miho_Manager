@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Table, Tag } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Tag } from 'antd';
+import { Plus } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 export interface CashAccount {
@@ -86,8 +87,9 @@ export default function CashAccountsPage() {
 
   return (
     <Card title="Tài khoản quỹ"
-      extra={can('cash.account.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm quỹ</Button>}>
-      <Table<CashAccount>
+      extra={can('cash.account.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm quỹ</Button>}>
+      <DataTable<CashAccount>
+        tableKey="cash-accounts"
         rowKey="id" size="middle" loading={isFetching} dataSource={data} pagination={false}
         onRow={(r) => ({ onDoubleClick: () => can('cash.account.update') && open(r) })}
         columns={[

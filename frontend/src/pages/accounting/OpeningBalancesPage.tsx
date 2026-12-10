@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Typography,
 } from 'antd';
-import { DeleteOutlined, ImportOutlined, MinusCircleOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
+import { FloppyDisk, MinusCircle, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -134,15 +134,15 @@ export default function OpeningBalancesPage() {
     <Card title="Số dư đầu kỳ tài khoản" loading={isFetching && !data}
       extra={(
         <Space>
-          {canEdit && <Button icon={<ImportOutlined />} onClick={suggest}>Lấy từ sổ quỹ & công nợ đầu kỳ</Button>}
+          {canEdit && <Button icon={<UploadSimple />} onClick={suggest}>Lấy từ sổ quỹ & công nợ đầu kỳ</Button>}
           {canEdit && entry && (
             <Popconfirm title="Xoá toàn bộ số dư đầu kỳ?" okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
               onConfirm={() => remove.mutateAsync()}>
-              <Button danger icon={<DeleteOutlined />}>Xoá</Button>
+              <Button danger icon={<Trash />}>Xoá</Button>
             </Popconfirm>
           )}
           {canEdit && (
-            <Button type="primary" icon={<SaveOutlined />} loading={save.isPending}
+            <Button type="primary" icon={<FloppyDisk />} loading={save.isPending}
               onClick={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
               Lưu
             </Button>
@@ -213,14 +213,14 @@ export default function OpeningBalancesPage() {
                   </Col>
                   <Col span={1}>
                     {canEdit && fields.length > 2 && (
-                      <Button type="text" icon={<MinusCircleOutlined />} onClick={() => removeLine(f.name)} />
+                      <Button type="text" icon={<MinusCircle />} onClick={() => removeLine(f.name)} />
                     )}
                   </Col>
                 </Row>
               ))}
               <Row gutter={8} style={{ marginBottom: 12 }}>
                 <Col span={7}>
-                  {canEdit && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>Thêm dòng</Button>}
+                  {canEdit && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
                 </Col>
                 <Col span={4}><Typography.Text strong>{fmtNumber(totalDebit)}</Typography.Text></Col>
                 <Col span={4}><Typography.Text strong>{fmtNumber(totalCredit)}</Typography.Text></Col>

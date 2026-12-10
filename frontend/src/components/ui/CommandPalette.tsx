@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, Input, Modal, Tag, Typography } from 'antd';
-import { SearchOutlined } from '@ant-design/icons';
+import { MagnifyingGlass } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import type { NavModule } from '@/layouts/navigation';
@@ -11,7 +11,7 @@ interface PaletteItem {
   path: string;
   label: string;
   moduleLabel: string;
-  icon: React.ReactNode;
+  Icon: NavModule['Icon'];
   haystack: string;
 }
 
@@ -46,7 +46,7 @@ export default function CommandPalette({
           path: defaultPathOf(m),
           label: m.label,
           moduleLabel: 'Trang chủ',
-          icon: m.icon,
+          Icon: m.Icon,
           haystack: normalize(`${m.label} tong quan dashboard`),
         });
       } else {
@@ -55,7 +55,7 @@ export default function CommandPalette({
             path: t.path,
             label: t.label,
             moduleLabel: m.label,
-            icon: m.icon,
+            Icon: m.Icon,
             haystack: normalize(`${m.label} ${t.label} ${t.keywords ?? ''}`),
           });
         }
@@ -113,7 +113,7 @@ export default function CommandPalette({
         <Input
           autoFocus
           size="large"
-          prefix={<SearchOutlined style={{ color: 'var(--text-muted)' }} />}
+          prefix={<MagnifyingGlass style={{ color: 'var(--text-muted)' }} />}
           placeholder="Tìm nhanh chức năng (vd: đơn bán, phiếu thu, kiểm kê…)"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -161,7 +161,9 @@ export default function CommandPalette({
                     />
                   )}
                   <span style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 10, fontWeight: active ? 600 : 500 }}>
-                    <span aria-hidden="true">{it.icon}</span>
+                    <span aria-hidden="true">
+                      <it.Icon size={18} weight={active ? 'fill' : 'regular'} />
+                    </span>
                     <span>{it.label}</span>
                   </span>
                   <Tag style={{ position: 'relative', zIndex: 1, marginInlineEnd: 0 }}>{it.moduleLabel}</Tag>

@@ -344,7 +344,7 @@ Sử dụng thư viện **`motion`** kết hợp bộ quy tắc & token chuẩn 
 ### 8.4 Tầng 4 — Vite Build Chunking (`vite.config.ts`)
 Cấu hình `build.rollupOptions.output.manualChunks` tách rõ các thư viện ít thay đổi để trình duyệt cache lâu dài:
 - `vendor-react`: `react`, `react-dom`, `react-router-dom`
-- `vendor-antd`: `antd`, `@ant-design/icons`
+- `vendor-antd`: `antd`
 - `vendor-query`: `@tanstack/react-query`, `axios`, `dayjs`
 - `vendor-motion`: `motion`
 - `vendor-charts`: `echarts` (chỉ tải khi vào Báo cáo / Tổng quan có biểu đồ)
@@ -353,15 +353,16 @@ Cấu hình `build.rollupOptions.output.manualChunks` tách rõ các thư viện
 
 ## 9. Tiêu chuẩn chất lượng & Quy tắc bắt buộc (The Floor)
 
-Tổng hợp các quy tắc không thể thương lượng từ cả 5 skill để kiểm soát chất lượng xuyên suốt quá trình code:
+Tổng hợp các quy tắc không thể thương lượng từ cả 5 skill để kiểm soát chất lượng xuyên suốt quá trình code (bản quy chuẩn đầy đủ kèm các phương án tối ưu hoá frontend xem tại [QUY_TAC_GIAO_DIEN.md](QUY_TAC_GIAO_DIEN.md)):
 
-1. **Token-only**: 100% màu sắc, font chữ, bo góc, bóng đổ đi qua biến `:root` (`tokens.css`) hoặc `theme.useToken()`. Cấm hardcode mã màu `#hex` hay `font-family` rải rác trong file trang.
-2. **Icon thống nhất**: Dùng 1 bộ icon SVG nhất quán (Ant Design Icons / Lucide SVG), **tuyệt đối không dùng Emoji** (`🎨`, `🚀`, `📦`) làm icon điều hướng hay trạng thái. Icon trang trí cạnh chữ gắn `aria-hidden="true"`; nút chỉ có icon bắt buộc có `aria-label` và `Tooltip`.
-3. **Đầy đủ 7 trạng thái tương tác**: Mọi thành phần tương tác phải thể hiện rõ: `default`, `hover`, `focus-visible` (hiện viền hồng tức thì), `active`, `disabled`, `loading`, `error`.
-4. **Không chồng thẻ vô nghĩa**: Cấm lồng `Card` trong `Card` gây rối mắt và tốn diện tích trên mobile.
-5. **Empty State & Error State có ích**: Khi bảng trống, hiển thị minh hoạ nhẹ + câu giải thích tiếng Việt rõ ràng + nút hành động trực tiếp (vd *"Chưa có đơn hàng nào trong 90 ngày qua"* + nút *"Tạo đơn đầu tiên"*).
-6. **Chống tràn ngang & Safe Area**: `overflow-x: clip` trên `html, body`; mọi thanh cố định trên/dưới đều tính `env(safe-area-inset-*)`.
-7. **Bảo toàn 100% nghiệp vụ & phân quyền**: Giữ nguyên mọi mã quyền `module.feature.action`, khoá `tableKey` của `DataTable` (không đổi `key`/`dataIndex` làm mất cài đặt cột của người dùng), và giữ nguyên `Idempotency-Key` + `version` optimistic locking.
+1. **Cấm Inline CSS — Chỉ dùng Class**: Không viết `style={{ ... }}` trong `.tsx`; chỉ gắn `className` (tiền tố `.miho-*`). Ngoại lệ duy nhất là giá trị runtime-dynamic truyền qua CSS custom property.
+2. **Token-only & Đồng bộ khoảng cách/padding**: 100% màu sắc, khoảng cách (`margin`/`padding`/`gap` theo thang nhịp 4px: `4/8/12/16/20/24/32`), font chữ, bo góc, bóng đổ đi qua biến `:root` (`tokens.css`) hoặc `theme.useToken()`. Cấm hardcode mã màu `#hex`, `font-family` hay `px` tự do mỗi nơi một giá trị.
+3. **Icon thống nhất**: Dùng 1 bộ icon SVG nhất quán (`@phosphor-icons/react`, mặc định `weight="regular"` và `weight="fill"` khi active), **tuyệt đối không dùng Emoji** (`🎨`, `🚀`, `📦`) làm icon điều hướng hay trạng thái. Icon trang trí cạnh chữ gắn `aria-hidden="true"`; nút chỉ có icon bắt buộc có `aria-label` và `Tooltip`.
+4. **Đầy đủ 7 trạng thái tương tác**: Mọi thành phần tương tác phải thể hiện rõ: `default`, `hover`, `focus-visible` (hiện viền hồng tức thì), `active`, `disabled`, `loading`, `error`.
+5. **Không chồng thẻ vô nghĩa**: Cấm lồng `Card` trong `Card` gây rối mắt và tốn diện tích trên mobile.
+6. **Empty State & Error State có ích**: Khi bảng trống, hiển thị minh hoạ nhẹ + câu giải thích tiếng Việt rõ ràng + nút hành động trực tiếp (vd *"Chưa có đơn hàng nào trong 90 ngày qua"* + nút *"Tạo đơn đầu tiên"*).
+7. **Chống tràn ngang & Safe Area**: `overflow-x: clip` trên `html, body`; mọi thanh cố định trên/dưới đều tính `env(safe-area-inset-*)`.
+8. **Bảo toàn 100% nghiệp vụ & phân quyền**: Giữ nguyên mọi mã quyền `module.feature.action`, khoá `tableKey` của `DataTable` (không đổi `key`/`dataIndex` làm mất cài đặt cột của người dùng), và giữ nguyên `Idempotency-Key` + `version` optimistic locking.
 
 ---
 

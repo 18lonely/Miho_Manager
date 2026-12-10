@@ -66,6 +66,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - `layouts/menu.tsx`: cây menu theo các phân hệ trong kế hoạch, mỗi mục gắn mã quyền `*.view` để ẩn hoặc hiện.
 - `api/hooks.ts`: `useLookups`, `useOptions(key)` cho ô chọn.
 - `components/DataTable.tsx`: dùng thay `Table` cho bảng danh sách chính (prop `tableKey` dạng `a-z0-9-`); thêm cài đặt cột (ẩn / thứ tự / ghim / độ rộng / mật độ) lưu theo người dùng qua `/me/table-settings`. Mã cột lấy từ `key` hoặc `dataIndex`, nên đổi chúng sẽ làm mất cài đặt đã lưu của cột đó. Dòng tổng truyền qua prop `totals` (giá trị theo mã cột), không dùng `summary` đặt ô theo vị trí.
+- **Bộ quy tắc giao diện & tối ưu hoá Frontend** ([docs/QUY_TAC_GIAO_DIEN.md](docs/QUY_TAC_GIAO_DIEN.md)): bắt buộc tuân thủ cho mọi thay đổi trong `frontend/src/` — **cấm viết inline CSS (`style={{ ... }}`)**, chỉ gắn `className` (tiền tố `.miho-*`, ngoại lệ duy nhất là giá trị runtime-dynamic truyền qua CSS custom property); **100% màu sắc, khoảng cách, margin, padding, gap, bo góc, bóng đổ, typography phải đồng bộ qua token trong `frontend/src/styles/tokens.css`** (thang nhịp 4px: `4/8/12/16/20/24/32`, cấm tự đặt giá trị tự do mỗi nơi một kiểu); và áp dụng đầy đủ các phương án tối ưu render, TanStack Query, lazy loading, ảnh WebP, DOM/virtualization, animation 60fps & Core Web Vitals.
 
 ## Triển khai
 
@@ -109,3 +110,14 @@ Phép thử: mọi dòng thay đổi phải truy được về yêu cầu của 
 - "Refactor X" → "Đảm bảo test qua trước và sau".
 
 Việc nhiều bước thì nêu kế hoạch ngắn, mỗi bước kèm cách kiểm tra (`1. [Bước] → kiểm tra: [cách]`).
+
+## Skills UI/UX & Frontend đã cài
+
+Các skill thiết kế và giao diện đã được cài trong `.claude/skills/`:
+
+- `ui-ux-pro-max` ([SKILL.md](.claude/skills/ui-ux-pro-max/SKILL.md)): Hệ thống tri thức UI/UX (bảng màu, typography, layout, UX guidelines, biểu đồ, stack-specific). Dùng khi thiết kế, xây dựng, rà soát hoặc sửa giao diện, chọn màu/font/layout hoặc tạo design system (`scripts/search.py`).
+- `impeccable` ([SKILL.md](.claude/skills/impeccable/SKILL.md)): Chuẩn mực thiết kế frontend chuyên sâu (hỗ trợ các lệnh như audit, critique, polish, animate, harden, clarify, distill...). Dùng khi hoàn thiện chất lượng thẩm mỹ, tương tác, khả năng truy cập và tinh chỉnh UI.
+- `hallmark` ([SKILL.md](.claude/skills/hallmark/SKILL.md)): Thiết kế trang web/page mới có dấu ấn riêng, tránh mẫu mặc định chung chung (hỗ trợ redesign, audit). Chỉ dùng khi tạo trang/giao diện mới hoặc khi được chỉ định rõ trên giao diện sẵn có.
+- `astryx` ([SKILL.md](.claude/skills/astryx/SKILL.md)): Hệ thống thiết kế & thư viện UI Astryx qua CLI `astryx` (cần cài `@astryxdesign/cli` nếu chưa có; giữ nguyên stack Ant Design hiện tại của dự án trừ khi có yêu cầu dùng Astryx).
+- `animate-ui` ([SKILL.md](.claude/skills/animate-ui/SKILL.md)): Chuyển động và animation cho React/Vue (Motion primitives, quy tắc spring/easing, audit animation, animated icons). Dùng khi thêm hoặc tối ưu hiệu ứng chuyển động UI.
+- `gsap-skills` (từ [greensock/gsap-skills](https://github.com/greensock/gsap-skills), gồm 8 skill: [`gsap-core`](.claude/skills/gsap-core/SKILL.md), [`gsap-timeline`](.claude/skills/gsap-timeline/SKILL.md), [`gsap-scrolltrigger`](.claude/skills/gsap-scrolltrigger/SKILL.md), [`gsap-plugins`](.claude/skills/gsap-plugins/SKILL.md), [`gsap-utils`](.claude/skills/gsap-utils/SKILL.md), [`gsap-react`](.claude/skills/gsap-react/SKILL.md), [`gsap-performance`](.claude/skills/gsap-performance/SKILL.md), [`gsap-frameworks`](.claude/skills/gsap-frameworks/SKILL.md)): Bộ skill chính thức cho GSAP (tweens, timeline, ScrollTrigger, plugin, `useGSAP` trong React và tối ưu 60fps). Dùng khi cần animation phức tạp, timeline nhiều bước hoặc chuyển động theo cuộn trang.

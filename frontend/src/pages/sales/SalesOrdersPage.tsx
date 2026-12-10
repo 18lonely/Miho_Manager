@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { MinusCircle, Package, Plus, Printer, ShoppingBag, Trash, Truck } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -15,6 +15,7 @@ import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -197,7 +198,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
   return (
     <>
       {can('sales.order_cost.create') && (
-        <Button icon={<PlusOutlined />} style={{ marginBottom: 8 }} onClick={() => open('new')}>Thêm chi phí</Button>
+        <Button icon={<Plus />} style={{ marginBottom: 8 }} onClick={() => open('new')}>Thêm chi phí</Button>
       )}
       <Table<OrderCost>
         rowKey="id" size="small" pagination={false} dataSource={detail.costs} locale={{ emptyText: 'Chưa có chi phí' }}
@@ -222,7 +223,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
               {can('sales.order_cost.delete') && (
                 <Popconfirm title="Xoá chi phí này?" description="Sinh bút toán đảo; công nợ (chưa trả) được đảo hoặc phiếu chi tự lập bị huỷ."
                   okText="Xoá" cancelText="Không" onConfirm={() => save.mutateAsync({ cost: c })}>
-                  <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+                  <Button size="small" type="link" danger icon={<Trash />} />
                 </Popconfirm>
               )}
             </Space>
@@ -430,7 +431,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                                   <Form.Item name={[p.name, 'qty']} label={`SL (${unit})`} rules={[{ required: true, message: 'Nhập SL' }]}>
                                     <InputNumber<number> min={0} style={{ width: 110 }} />
                                   </Form.Item>
-                                  {picks.length > 1 && <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(p.name)} />}
+                                  {picks.length > 1 && <MinusCircle style={{ marginTop: 38 }} onClick={() => del(p.name)} />}
                                 </>
                               )}
                               {l.tracking_type === 'SERIAL' && (
@@ -442,7 +443,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                             </Space>
                           ))}
                           {l.tracking_type === 'LOT' && (
-                            <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={() => add({})}>Thêm lô</Button>
+                            <Button type="dashed" size="small" icon={<Plus />} onClick={() => add({})}>Thêm lô</Button>
                           )}
                         </>
                       )}
@@ -677,7 +678,7 @@ export default function SalesOrdersPage() {
         placeholder="Tìm mã đơn, tên KH, SĐT, mã vận đơn"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('sales.order.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo đơn</Button>}
+        extra={can('sales.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn</Button>}
       >
         <RefSelect catalog="partners" params={{ kind: 'customer' }} placeholder="Khách hàng" style={{ width: 200 }}
           onChange={(v) => { setFilters((f) => ({ ...f, customer_id: v })); setPage(1); }} />
@@ -728,7 +729,7 @@ export default function SalesOrdersPage() {
             {detail?.status === 'DRAFT' && can('sales.order.delete') && (
               <Popconfirm title={`Xoá đơn nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}`, method: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && (
@@ -794,7 +795,7 @@ export default function SalesOrdersPage() {
                 items: [{ key: 'A4', label: 'Đơn hàng (A4)' }, { key: 'A5', label: 'Phiếu giao (A5)' }, { key: 'K80', label: 'Bill K80' }],
                 onClick: ({ key }) => printOrder(detail, key as 'A4' | 'A5' | 'K80'),
               }}>
-                <Button icon={<PrinterOutlined />}>In</Button>
+                <Button icon={<Printer />}>In</Button>
               </Dropdown>
             )}
           </Space>
@@ -950,64 +951,87 @@ export default function SalesOrdersPage() {
         ) : (
           <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             {status === 'PENDING_APPROVAL' && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
+              <Alert type="info" showIcon className="miho-form-alert" message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
             )}
-            <Row gutter={12}>
-              <Col xs={24} md={8}>
-                <Form.Item name="customer_id" label="Khách hàng" rules={[{ required: true, message: 'Chọn khách hàng' }]}>
-                  <RefSelect catalog="partners" params={{ kind: 'customer' }}
-                    onChange={(v) => { form.setFieldValue('customer_id', v); pickCustomer(v as number | null); }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item name="channel_id" label="Kênh bán" rules={[{ required: true, message: 'Chọn kênh' }]}>
-                  <RefSelect catalog="sales-channels" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item name="warehouse_id" label="Kho xuất" rules={[{ required: true, message: 'Chọn kho' }]}>
-                  <RefSelect catalog="warehouses" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item name="order_date" label="Ngày đặt">
-                  <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} allowClear={false} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item name="expected_delivery_date" label="Giao dự kiến">
-                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col xs={24} sm={12} md={4}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col xs={24} md={10}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item name="salesperson_id" label="NV phụ trách"><RefSelect catalog="users" placeholder="Theo KH / người tạo" /></Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={5}>
-                <Form.Item name="collection_method" label="Bên thu tiền">
-                  <Select options={(lookups?.COLLECTION_METHOD ?? []).map((v) => ({ value: v.code, label: v.name }))} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={5}>
-                <Form.Item name="carrier_id" label="Đơn vị vận chuyển"
-                  rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}>
-                  <RefSelect catalog="shipping-carriers" />
-                </Form.Item>
-              </Col>
-              {method === 'COD' && (
-                <Col xs={24} sm={12} md={4}>
-                  <Form.Item name="cod_amount" label="Tiền thu hộ (COD)" tooltip="Bỏ trống = tổng thanh toán">
-                    <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
+
+            <FormSection
+              title="Thông tin đơn hàng"
+              description="Khách hàng, kênh bán, kho xuất hàng và mốc thời gian xử lý"
+              icon={<ShoppingBag weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                <Col xs={24} md={8}>
+                  <Form.Item name="customer_id" label="Khách hàng" rules={[{ required: true, message: 'Chọn khách hàng' }]}>
+                    <RefSelect catalog="partners" params={{ kind: 'customer' }}
+                      onChange={(v) => { form.setFieldValue('customer_id', v); pickCustomer(v as number | null); }} />
                   </Form.Item>
                 </Col>
-              )}
-              <Col xs={24} sm={12} md={method === 'COD' ? 5 : 7}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
-              <Col xs={24} sm={12} md={method === 'COD' ? 5 : 7}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
-            </Row>
-            <Typography.Title level={5}>Dòng hàng</Typography.Title>
-            <Form.List name="lines">
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="channel_id" label="Kênh bán" rules={[{ required: true, message: 'Chọn kênh' }]}>
+                    <RefSelect catalog="sales-channels" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="warehouse_id" label="Kho xuất" rules={[{ required: true, message: 'Chọn kho' }]}>
+                    <RefSelect catalog="warehouses" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="order_date" label="Ngày đặt">
+                    <DatePicker showTime format="DD/MM/YYYY HH:mm" className="miho-full-width" allowClear={false} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="expected_delivery_date" label="Giao dự kiến">
+                    <DatePicker format="DD/MM/YYYY" className="miho-full-width" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={8}>
+                  <Form.Item name="salesperson_id" label="NV phụ trách">
+                    <RefSelect catalog="users" placeholder="Theo KH / người tạo" />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </FormSection>
+
+            <FormSection
+              title="Giao nhận & thu tiền"
+              description="Địa chỉ giao hàng, đơn vị vận chuyển, phương thức thu tiền và ghi chú"
+              icon={<Truck weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                <Col xs={24} sm={12} md={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+                <Col xs={24} sm={12} md={6}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="collection_method" label="Bên thu tiền">
+                    <Select options={(lookups?.COLLECTION_METHOD ?? []).map((v) => ({ value: v.code, label: v.name }))} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="carrier_id" label="Đơn vị vận chuyển"
+                    rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}>
+                    <RefSelect catalog="shipping-carriers" />
+                  </Form.Item>
+                </Col>
+                {method === 'COD' && (
+                  <Col xs={24} sm={12} md={6}>
+                    <Form.Item name="cod_amount" label="Tiền thu hộ (COD)" tooltip="Bỏ trống = tổng thanh toán">
+                      <InputNumber<number> min={0} className="miho-full-width tabular-nums" {...money} />
+                    </Form.Item>
+                  </Col>
+                )}
+                <Col xs={24} sm={12} md={method === 'COD' ? 6 : 6}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
+                <Col xs={24} sm={12} md={method === 'COD' ? 12 : 6}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
+              </Row>
+            </FormSection>
+
+            <FormSection
+              title="Chi tiết hàng hoá & thanh toán"
+              description="Chọn sản phẩm, đơn vị tính, số lượng, chiết khấu và thuế GTGT"
+              icon={<Package weight="duotone" />}
+            >
+              <Form.List name="lines">
               {(fields, { add, remove: del }) => (
                 <>
                   {fields.map((f, i) => {
@@ -1052,11 +1076,11 @@ export default function SalesOrdersPage() {
                         <Typography.Text style={{ display: 'inline-block', width: 120, textAlign: 'right', marginTop: 5 }}>
                           {fmtNumber(row ? row.net - row.alloc + row.tax : 0)}
                         </Typography.Text>
-                        {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
+                        {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
                       </Space>
                     );
                   })}
-                  {editable && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ discount_type: 'AMOUNT' })}>Thêm dòng</Button>}
+                  {editable && <Button type="dashed" icon={<Plus />} onClick={() => add({ discount_type: 'AMOUNT' })}>Thêm dòng</Button>}
                 </>
               )}
             </Form.List>
@@ -1075,10 +1099,11 @@ export default function SalesOrdersPage() {
                   <Descriptions.Item label="Phí vận chuyển (thu khách)">
                     <Form.Item name="shipping_fee" noStyle><InputNumber<number> min={0} style={{ width: 195 }} {...money} /></Form.Item>
                   </Descriptions.Item>
-                  <Descriptions.Item label="Tổng thanh toán"><b>{fmtNumber(calc.total)}</b></Descriptions.Item>
+                  <Descriptions.Item label="Tổng thanh toán"><b className="tabular-nums">{fmtNumber(calc.total)}</b></Descriptions.Item>
                 </Descriptions>
               </Col>
             </Row>
+            </FormSection>
           </Form>
         )}
       </CrudPopup>

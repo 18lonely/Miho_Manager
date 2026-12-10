@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -172,7 +172,7 @@ export default function LandedCostsPage() {
 
   return (
     <Card title="Chi phí mua hàng"
-      extra={can('purchase.landed_cost.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu</Button>}>
+      extra={can('purchase.landed_cost.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
       <FilterBar placeholder="Số phiếu, phiếu nhập, NCC, số hoá đơn" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}
@@ -202,7 +202,7 @@ export default function LandedCostsPage() {
             {status === 'DRAFT' && can('purchase.landed_cost.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync('delete')}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -276,11 +276,11 @@ export default function LandedCostsPage() {
                       <Form.Item name={[f.name, 'invoice_no']}><Input placeholder="Số hoá đơn" maxLength={64} /></Form.Item>
                     </Col>
                     <Col span={1}>
-                      {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
+                      {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
                     </Col>
                   </Row>
                 ))}
-                {editable && <Button icon={<PlusOutlined />} onClick={() => add({ vat_amount: 0 })}>Thêm khoản</Button>}
+                {editable && <Button icon={<Plus />} onClick={() => add({ vat_amount: 0 })}>Thêm khoản</Button>}
               </>
             )}
           </Form.List>

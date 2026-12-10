@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Form, Input, InputNumber, Popconfirm, Select, Table, Tag } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Form, Input, InputNumber, Popconfirm, Select, Tag } from 'antd';
+import { Plus } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 interface IpRule {
@@ -60,10 +61,11 @@ export default function IpRulesPage() {
 
   return (
     <Card title="Quy tắc IP"
-      extra={can('monitor.ip.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
+      extra={can('monitor.ip.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
       <Alert type="info" showIcon style={{ marginBottom: 12 }}
         message={<>IP của bạn: <b>{data?.your_ip ?? '—'}</b>. Dải cụ thể nhất chứa IP được áp; cùng dải thì Chặn &gt; Bỏ giới hạn &gt; Tin cậy. IP không có quy tắc dùng hạn mức theo IP trên màn Cấu hình hệ thống.</>} />
-      <Table<IpRule>
+      <DataTable<IpRule>
+        tableKey="ip-rules"
         rowKey="id" size="middle" loading={isFetching} dataSource={data?.items} pagination={false}
         onRow={(r) => ({ onDoubleClick: () => can('monitor.ip.update') && open(r) })}
         columns={[

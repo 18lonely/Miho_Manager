@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -245,7 +245,7 @@ export default function CodSettlementsPage() {
 
   return (
     <Card title="Đối soát COD / sàn"
-      extra={can('sales.cod.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu</Button>}>
+      extra={can('sales.cod.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
       <FilterBar placeholder="Số phiếu, mã bảng kê, đối tác, mã đơn, mã vận đơn"
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" style={{ width: 220 }}
@@ -281,7 +281,7 @@ export default function CodSettlementsPage() {
             {status === 'DRAFT' && can('sales.cod.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync('delete')}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -379,7 +379,7 @@ export default function CodSettlementsPage() {
                   { title: 'Ghi chú / lý do lệch', key: 'note', render: (_, f) => (
                     <Form.Item name={[f.name, 'note']} noStyle><Input size="small" maxLength={512} /></Form.Item>
                   ) },
-                  { title: '', key: 'act', width: 36, render: (_, f) => editable && <MinusCircleOutlined onClick={() => remove(f.name)} /> },
+                  { title: '', key: 'act', width: 36, render: (_, f) => editable && <MinusCircle onClick={() => remove(f.name)} /> },
                 ]}
               />
             )}

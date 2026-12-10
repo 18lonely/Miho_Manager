@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { PictureOutlined } from '@ant-design/icons';
+import { Image } from '@phosphor-icons/react';
 
 /**
  * Ảnh tải lười chuẩn WebP (`loading="lazy" decoding="async"`), giữ khung `aspect-ratio`
@@ -81,7 +81,7 @@ export default function LazyImage({
           />
         </>
       ) : (
-        <PictureOutlined style={{ fontSize: 20, color: 'var(--text-muted)' }} aria-hidden="true" />
+        <Image size={20} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
       )}
     </div>
   );

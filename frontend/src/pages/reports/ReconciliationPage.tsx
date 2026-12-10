@@ -1,10 +1,11 @@
-import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
+import { ArrowClockwise } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api } from '@/api/client';
 import { fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface ReconLine {
   key: string;
@@ -45,9 +46,11 @@ export default function ReconciliationPage() {
   const openLedger = (id: number) =>
     navigate(`/reports/ledger?account=${id}&from=${dayjs().startOf('month').format('YYYY-MM-DD')}&to=${dayjs().format('YYYY-MM-DD')}`);
 
-  const table = (rows: ReconLine[] | undefined, bookTitle: string, labelTitle = 'Tài khoản', empty = 'Không có dòng nào') => (
-    <Table<ReconLine>
-      rowKey="key" size="small" bordered loading={isFetching} dataSource={rows} pagination={false}
+  const table = (tableKey: string, rows: ReconLine[] | undefined, bookTitle: string, labelTitle = 'Tài khoản', empty = 'Không có dòng nào') => (
+    <DataTable<ReconLine>
+      tableKey={tableKey}
+      fillViewport={false}
+      rowKey="key" size="small" loading={isFetching} dataSource={rows} pagination={false}
       locale={{ emptyText: empty }}
       columns={[
         { title: labelTitle, dataIndex: 'label', ellipsis: true },
@@ -67,13 +70,13 @@ export default function ReconciliationPage() {
     />
   );
 
-  const debt = (title: string, d: DebtRecon | undefined) => (
+  const debt = (keyPrefix: string, title: string, d: DebtRecon | undefined) => (
     <Card size="small" title={title}>
-      {table(d ? [d.total] : undefined, 'Sổ công nợ')}
+      {table(`${keyPrefix}-total`, d ? [d.total] : undefined, 'Sổ công nợ')}
       <Typography.Paragraph type="secondary" style={{ margin: '12px 0 6px' }}>
         Đối tượng có chênh lệch giữa sổ công nợ và sổ cái:
       </Typography.Paragraph>
-      {table(d?.partners, 'Sổ công nợ', 'Đối tượng', 'Mọi đối tượng đều khớp')}
+      {table(`${keyPrefix}-partners`, d?.partners, 'Sổ công nợ', 'Đối tượng', 'Mọi đối tượng đều khớp')}
     </Card>
   );
 
@@ -83,7 +86,7 @@ export default function ReconciliationPage() {
 
   return (
     <Card title="Đối chiếu sổ chi tiết với sổ cái"
-      extra={<Button icon={<ReloadOutlined />} loading={isFetching} onClick={() => refetch()}>Tải lại</Button>}>
+      extra={<Button icon={<ArrowClockwise />} loading={isFetching} onClick={() => refetch()}>Tải lại</Button>}>
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         {data && (
           <Alert showIcon type={allMatched ? 'success' : 'warning'}
@@ -95,12 +98,12 @@ export default function ReconciliationPage() {
               : 'Số liệu tại thời điểm hiện tại, sổ cái tính mọi bút toán đã ghi sổ. Công nợ đầu kỳ và số dư đầu của quỹ chưa có bút toán (chưa nhập số dư đầu kỳ tài khoản) nên được tách riêng; chỉ phần chênh lệch còn lại mới cần kiểm tra. Bấm số dư sổ cái để mở Sổ cái của TK.'} />
         )}
         <Card size="small" title="Sổ kho ↔ TK 156 (giá trị hàng còn tồn, gồm hàng lỗi và hàng đang chuyển kho)">
-          {table(data?.stock, 'Sổ kho')}
+          {table('recon-stock', data?.stock, 'Sổ kho')}
         </Card>
-        {debt('Công nợ phải thu ↔ TK 131', data?.receivable)}
-        {debt('Công nợ phải trả ↔ TK 331', data?.payable)}
+        {debt('recon-ar', 'Công nợ phải thu ↔ TK 131', data?.receivable)}
+        {debt('recon-ap', 'Công nợ phải trả ↔ TK 331', data?.payable)}
         <Card size="small" title="Sổ quỹ ↔ TK 111 / 112 (theo TK gắn với từng tài khoản quỹ)">
-          {table(data?.cash, 'Sổ quỹ', 'Tài khoản (quỹ)', 'Chưa có tài khoản quỹ')}
+          {table('recon-cash', data?.cash, 'Sổ quỹ', 'Tài khoản (quỹ)', 'Chưa có tài khoản quỹ')}
         </Card>
       </Space>
     </Card>

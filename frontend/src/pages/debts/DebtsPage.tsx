@@ -3,13 +3,14 @@ import {
   App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
+import { CaretLeft, CaretRight, Plus } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useCursorPaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 import CrudPopup from '@/components/ui/CrudPopup';
 
@@ -174,7 +175,7 @@ export default function DebtsPage({ side }: { side: Side }) {
         extra={can('debt.opening.create') && (
           <Space>
             <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
-            <Button icon={<PlusOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
+            <Button icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
               Nhập số dư đầu kỳ
             </Button>
           </Space>
@@ -182,7 +183,8 @@ export default function DebtsPage({ side }: { side: Side }) {
       >
         <Checkbox checked={onlyOpen} onChange={(e) => { setOnlyOpen(e.target.checked); setPage(1); }}>Chỉ đối tác còn số dư</Checkbox>
       </FilterBar>
-      <Table<SummaryRow>
+      <DataTable<SummaryRow>
+        tableKey={`debts-${side.toLowerCase()}`}
         rowKey="partner_id" size="middle" loading={summary.isFetching} dataSource={summary.data?.page.items}
         scroll={{ x: 1300 }}
         pagination={{ current: page, pageSize: 20, total: summary.data?.page.total, onChange: setPage }}
@@ -230,8 +232,8 @@ export default function DebtsPage({ side }: { side: Side }) {
           footer={() => (
             <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
               <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
-              <Button icon={<LeftOutlined />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
-              <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <RightOutlined /></Button>
+              <Button icon={<CaretLeft />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
+              <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <CaretRight /></Button>
             </Space>
           )}
           columns={[

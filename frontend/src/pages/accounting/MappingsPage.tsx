@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag } from 'antd';
+import { Plus } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, RefSelect, applyFormErrors } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 interface MappingRow {
@@ -104,7 +105,7 @@ export default function MappingsPage() {
 
   return (
     <Card title="Định khoản tự động (ánh xạ tài khoản)"
-      extra={editable && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
+      extra={editable && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
       <Alert type="info" showIcon style={{ marginBottom: 12 }}
         message={'Mỗi nghiệp vụ dùng quy tắc khớp mọi điều kiện, ưu tiên cao nhất rồi nhiều điều kiện nhất; không khớp quy tắc nào thì dùng quy tắc mặc định. '
           + 'Phiếu thu / chi lấy TK Nợ / Có trên phiếu (theo quỹ và loại thu chi). Sửa ánh xạ chỉ áp dụng cho chứng từ ghi sổ sau đó, '
@@ -112,14 +113,18 @@ export default function MappingsPage() {
       <Space style={{ marginBottom: 12 }}>
         <Switch checked={onlyUsed} onChange={setOnlyUsed} /> Chỉ nghiệp vụ đang hạch toán tự động
       </Space>
-      <Table<MappingRow>
+      <DataTable<MappingRow>
+        tableKey="account-mappings"
         rowKey="id" size="small" loading={isFetching} dataSource={items} pagination={false}
         columns={[
           { title: 'Nghiệp vụ', dataIndex: 'event_code', width: 340, render: (c: string, r) => (
-            <>
-              <div>{eventLabel(c) ?? r.description ?? c} {!eventLabel(c) && <Tag>Chưa áp dụng</Tag>}</div>
-              <small style={{ color: 'var(--text-muted)' }}>{c}{eventLabel(c) && r.description ? ` · ${r.description}` : ''}</small>
-            </>
+            <span>
+              {eventLabel(c) ?? r.description ?? c}{' '}
+              {!eventLabel(c) && <Tag>Chưa áp dụng</Tag>}
+              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                {' '}· {c}{eventLabel(c) && r.description ? ` · ${r.description}` : ''}
+              </span>
+            </span>
           ) },
           { title: 'Điều kiện', dataIndex: 'conditions', render: conditionTags },
           { title: 'TK Nợ', key: 'dr', width: 220, render: (_, r) => `${r.debit_code} - ${r.debit_name}` },

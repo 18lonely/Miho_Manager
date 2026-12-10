@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
 import { App, Button, Card, Col, Form, Image, Input, InputNumber, Radio, Row, Space, Spin, Switch, Typography } from 'antd';
-import { DeleteOutlined } from '@ant-design/icons';
+import { Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -113,7 +113,7 @@ function CompanyFields({ canEdit }: { canEdit: boolean }) {
               onUploaded={(f) => form.setFieldsValue({ logo_file_id: f.id, logo_url: f.url })} />
           )}
           {canEdit && logoId && (
-            <Button icon={<DeleteOutlined />} onClick={() => form.setFieldsValue({ logo_file_id: null, logo_url: null })}>Bỏ logo</Button>
+            <Button icon={<Trash />} onClick={() => form.setFieldsValue({ logo_file_id: null, logo_url: null })}>Bỏ logo</Button>
           )}
         </Space>
       </Form.Item>

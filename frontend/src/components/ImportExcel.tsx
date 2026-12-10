@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, App, Button, DatePicker, Input, Modal, Popconfirm, Space, Switch, Table, Typography, Upload } from 'antd';
-import { DownloadOutlined, FileExcelOutlined, UploadOutlined } from '@ant-design/icons';
+import { DownloadSimple, FileXls, UploadSimple } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -131,7 +131,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
 
   return (
     <>
-      <Button icon={<FileExcelOutlined />} onClick={() => setOpen(true)}>{label}</Button>
+      <Button icon={<FileXls />} onClick={() => setOpen(true)}>{label}</Button>
       <Modal
         open={open}
         title={stock ? 'Import tồn kho từ Excel (phiếu nhập khác)'
@@ -182,7 +182,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
             </Space>
           )}
           <Space>
-            <Button icon={<DownloadOutlined />} loading={template.isPending} onClick={() => template.mutate()}>Tải file mẫu</Button>
+            <Button icon={<DownloadSimple />} loading={template.isPending} onClick={() => template.mutate()}>Tải file mẫu</Button>
             <Upload
               accept=".xlsx"
               showUploadList={false}
@@ -197,7 +197,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
                 return false;
               }}
             >
-              <Button icon={<UploadOutlined />} loading={check.isPending}>{file ? 'Chọn file khác' : 'Chọn file Excel'}</Button>
+              <Button icon={<UploadSimple />} loading={check.isPending}>{file ? 'Chọn file khác' : 'Chọn file Excel'}</Button>
             </Upload>
             {file && <Typography.Text>{file.name}</Typography.Text>}
           </Space>

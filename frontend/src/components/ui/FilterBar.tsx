@@ -1,6 +1,6 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react';
-import { Badge, Button, Drawer, Input, Space, Tooltip } from 'antd';
-import { FilterOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { Children, isValidElement, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, Drawer, Input, Tooltip, type InputRef } from 'antd';
+import { ArrowClockwise, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
 import { useIsMobile } from '@/theme';
 
 export interface FilterBarProps {
@@ -50,25 +50,44 @@ export default function FilterBar({
 }: FilterBarProps) {
   const isMobile = useIsMobile();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const inputRef = useRef<InputRef>(null);
   const hasFilters = Children.toArray(children).some(Boolean);
   const filterCount = activeFilterCount ?? countActiveChildren(children);
 
+  const triggerSearch = () => {
+    onSearch(inputRef.current?.input?.value ?? '');
+  };
+
+  const searchInput = (className: string) => (
+    <Input
+      ref={inputRef}
+      allowClear
+      defaultValue={search}
+      placeholder={placeholder ?? 'Tìm theo mã, tên…'}
+      className={className}
+      prefix={
+        <MagnifyingGlass
+          className="miho-filterbar-search-icon"
+          onClick={triggerSearch}
+          aria-hidden="true"
+        />
+      }
+      onPressEnter={(e) => onSearch(e.currentTarget.value)}
+      onChange={(e) => {
+        if (e.target.value === '') onSearch('');
+      }}
+    />
+  );
+
   if (isMobile) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Input.Search
-            allowClear
-            defaultValue={search}
-            placeholder={placeholder ?? 'Tìm theo mã, tên…'}
-            onSearch={onSearch}
-            enterButton={<SearchOutlined />}
-            style={{ flex: 1, minWidth: 0 }}
-          />
+      <div className="miho-filterbar-mobile">
+        <div className="miho-filterbar-mobile-row">
+          {searchInput('miho-filterbar-mobile-search')}
           {hasFilters && (
             <Badge count={filterCount} size="small" offset={[-4, 4]}>
               <Button
-                icon={<FilterOutlined />}
+                icon={<Funnel />}
                 type={filterCount > 0 ? 'primary' : 'default'}
                 ghost={filterCount > 0}
                 onClick={() => setSheetOpen(true)}
@@ -80,15 +99,16 @@ export default function FilterBar({
           )}
           {onReload && (
             <Tooltip title="Tải lại">
-              <Button icon={<ReloadOutlined />} onClick={onReload} aria-label="Tải lại" />
+              <Button
+                className="miho-filterbar-reload"
+                icon={<ArrowClockwise />}
+                onClick={onReload}
+                aria-label="Tải lại"
+              />
             </Tooltip>
           )}
         </div>
-        {extra && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {extra}
-          </div>
-        )}
+        {extra && <div className="miho-filterbar-mobile-extra">{extra}</div>}
         {hasFilters && (
           <Drawer
             placement="bottom"
@@ -97,13 +117,7 @@ export default function FilterBar({
             height="auto"
             title={filterCount > 0 ? `Bộ lọc (${filterCount})` : 'Bộ lọc'}
             footer={
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-                }}
-              >
+              <div className="miho-filterbar-sheet-footer">
                 {onReset && (
                   <Button
                     block
@@ -121,8 +135,8 @@ export default function FilterBar({
               </div>
             }
           >
-            <div className="miho-sheet-handle" style={{ marginTop: -8, marginBottom: 12 }} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div>
+            <div className="miho-sheet-handle" />
+            <div className="miho-filterbar-sheet-body">{children}</div>
           </Drawer>
         )}
       </div>
@@ -130,24 +144,20 @@ export default function FilterBar({
   }
 
   return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
-      <Input.Search
-        allowClear
-        defaultValue={search}
-        placeholder={placeholder ?? 'Tìm theo mã, tên…'}
-        onSearch={onSearch}
-        enterButton={<SearchOutlined />}
-        style={{ width: 280 }}
-      />
+    <div className="miho-filterbar">
+      {searchInput('miho-filterbar-search')}
       {children}
       {onReload && (
         <Tooltip title="Tải lại">
-          <Button icon={<ReloadOutlined />} onClick={onReload} aria-label="Tải lại" />
+          <Button
+            className="miho-filterbar-reload"
+            icon={<ArrowClockwise />}
+            onClick={onReload}
+            aria-label="Tải lại"
+          />
         </Tooltip>
       )}
-      <Space style={{ marginLeft: 'auto' }} wrap>
-        {extra}
-      </Space>
+      {extra && <div className="miho-filterbar-extra">{extra}</div>}
     </div>
   );
 }

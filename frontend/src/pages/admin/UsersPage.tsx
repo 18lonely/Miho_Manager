@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { App, Avatar, Button, Card, Dropdown, Form, Input, Select, Space, Table, Tag, Typography } from 'antd';
-import { DeleteOutlined, DesktopOutlined, KeyOutlined, LockOutlined, MoreOutlined, PlusOutlined, UnlockOutlined, UserOutlined } from '@ant-design/icons';
+import { App, Avatar, Button, Card, Col, Dropdown, Form, Input, Row, Select, Space, Table, Tag, Typography } from 'antd';
+import { AddressBook, DotsThreeVertical, Key, Lock, LockOpen, Monitor, Plus, ShieldCheck, Trash, User, UserCircle } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePaged } from '@/api/hooks';
@@ -9,6 +9,7 @@ import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, useOpenParam } from
 import FileUpload from '@/components/FileUpload';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 
 interface UserRow {
   id: number;
@@ -124,7 +125,7 @@ export default function UsersPage() {
         placeholder="Tìm tên đăng nhập, họ tên, email, SĐT"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('admin.user.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
+        extra={can('admin.user.create') && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
       >
         <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
           onChange={(status) => { setFilters((f) => ({ ...f, status })); setPage(1); }}
@@ -141,7 +142,7 @@ export default function UsersPage() {
           onChange: (p, s) => { setPage(p); setPageSize(s); } }}
         onRow={(r) => ({ onDoubleClick: () => can('admin.user.update') && openEdit(r.id) })}
         columns={[
-          { key: 'av', width: 48, render: (_, r) => <Avatar size="small" src={r.avatar_url ?? undefined} icon={<UserOutlined />} /> },
+          { key: 'av', width: 48, render: (_, r) => <Avatar size="small" src={r.avatar_url ?? undefined} icon={<User />} /> },
           { title: 'Tên đăng nhập', dataIndex: 'username', width: 160,
             render: (u, r) => can('admin.user.update') ? <a onClick={() => openEdit(r.id)}>{u}</a> : u },
           { title: 'Họ tên', dataIndex: 'full_name' },
@@ -154,10 +155,10 @@ export default function UsersPage() {
             key: 'a', width: 50,
             render: (_, r) => {
               const items = [
-                can('admin.user.view') && { key: 'sessions', icon: <DesktopOutlined />, label: 'Phiên đăng nhập', onClick: () => setSessionsFor(r) },
-                can('admin.user.reset_password') && { key: 'reset', icon: <KeyOutlined />, label: 'Đặt lại mật khẩu', onClick: () => { pwForm.resetFields(); setResetFor(r); } },
+                can('admin.user.view') && { key: 'sessions', icon: <Monitor />, label: 'Phiên đăng nhập', onClick: () => setSessionsFor(r) },
+                can('admin.user.reset_password') && { key: 'reset', icon: <Key />, label: 'Đặt lại mật khẩu', onClick: () => { pwForm.resetFields(); setResetFor(r); } },
                 can('admin.user.lock') && r.status === 'ACTIVE' && r.id !== me?.id && {
-                  key: 'lock', icon: <LockOutlined />, danger: true, label: 'Khoá tài khoản',
+                  key: 'lock', icon: <Lock />, danger: true, label: 'Khoá tài khoản',
                   onClick: () => modal.confirm({
                     title: `Khoá tài khoản ${r.username}?`, content: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.',
                     okText: 'Khoá', okButtonProps: { danger: true }, cancelText: 'Huỷ',
@@ -165,11 +166,11 @@ export default function UsersPage() {
                   }),
                 },
                 can('admin.user.lock') && (r.status === 'LOCKED' || r.locked_until) && {
-                  key: 'unlock', icon: <UnlockOutlined />, label: 'Mở khoá', onClick: () => action.mutate({ id: r.id, act: 'unlock' }),
+                  key: 'unlock', icon: <LockOpen />, label: 'Mở khoá', onClick: () => action.mutate({ id: r.id, act: 'unlock' }),
                 },
               ].filter(Boolean) as { key: string }[];
               return items.length ? (
-                <Dropdown menu={{ items }} trigger={['click']}><Button type="text" size="small" icon={<MoreOutlined />} /></Dropdown>
+                <Dropdown menu={{ items }} trigger={['click']}><Button type="text" size="small" icon={<DotsThreeVertical />} /></Dropdown>
               ) : null;
             },
           },
@@ -179,48 +180,85 @@ export default function UsersPage() {
       <CrudPopup
         open={editing !== null}
         variant="wide"
-        width={520}
+        width={620}
         title={editing === 'new' ? 'Thêm người dùng' : 'Sửa người dùng'}
         onClose={() => setEditing(null)}
         extra={<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
           <Form.Item name="version" hidden><Input /></Form.Item>
-          <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
-            extra={editing === 'new' ? 'Chữ không dấu, số, ".", "_", "-" — không đổi được sau khi tạo' : undefined}>
-            <Input disabled={editing !== 'new'} autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="full_name" label="Họ tên" rules={[{ required: true, message: 'Nhập họ tên' }]}><Input /></Form.Item>
           <Form.Item name="avatar_file_id" hidden><Input /></Form.Item>
           <Form.Item name="avatar_url" hidden><Input /></Form.Item>
-          <Form.Item label="Ảnh đại diện">
-            <Space>
-              <Avatar size={56} src={avatarUrl || undefined} icon={<UserOutlined />} />
-              <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Tải ảnh"
-                onUploaded={(f) => form.setFieldsValue({ avatar_file_id: f.id, avatar_url: f.url })} />
-              {avatarUrl && (
-                <Button icon={<DeleteOutlined />} onClick={() => form.setFieldsValue({ avatar_file_id: null, avatar_url: null })}>Bỏ ảnh</Button>
-              )}
-            </Space>
-          </Form.Item>
-          {editing === 'new' && (
-            <Form.Item name="password" label="Mật khẩu ban đầu" rules={PASSWORD_RULES}
-              extra="Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên">
-              <Input.Password autoComplete="new-password" />
+
+          <FormSection
+            title="Thông tin tài khoản"
+            description="Định danh đăng nhập, ảnh đại diện và mật khẩu khởi tạo"
+            icon={<UserCircle weight="duotone" />}
+          >
+            <Form.Item label="Ảnh đại diện">
+              <div className="miho-avatar-upload-row">
+                <Avatar size={56} src={avatarUrl || undefined} icon={<User />} />
+                <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Tải ảnh"
+                  onUploaded={(f) => form.setFieldsValue({ avatar_file_id: f.id, avatar_url: f.url })} />
+                {avatarUrl && (
+                  <Button icon={<Trash />} onClick={() => form.setFieldsValue({ avatar_file_id: null, avatar_url: null })}>Bỏ ảnh</Button>
+                )}
+              </div>
             </Form.Item>
-          )}
-          <Space.Compact block>
-            <Form.Item name="email" label="Email" style={{ flex: 1 }}><Input /></Form.Item>
-            <Form.Item name="phone" label="Điện thoại" style={{ flex: 1, marginLeft: 8 }}><Input /></Form.Item>
-          </Space.Compact>
-          <Form.Item name="department_id" label="Phòng ban"><RefSelect catalog="departments" /></Form.Item>
-          <Form.Item name="role_ids" label="Vai trò" rules={[{ required: true, message: 'Chọn ít nhất một vai trò' }]}>
-            <Select mode="multiple" options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} optionFilterProp="label" />
-          </Form.Item>
-          <Form.Item name="warehouse_ids" label="Kho được phép thao tác"
-            extra={<Typography.Text type="secondary">Áp dụng cho vai trò có phạm vi dữ liệu "Theo kho được gán"</Typography.Text>}>
-            <RefSelect catalog="warehouses" mode="multiple" />
-          </Form.Item>
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={12}>
+                <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
+                  extra={editing === 'new' ? 'Chữ không dấu, số, ".", "_", "-" — không đổi được sau khi tạo' : undefined}>
+                  <Input disabled={editing !== 'new'} autoComplete="off" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item name="full_name" label="Họ tên" rules={[{ required: true, message: 'Nhập họ tên' }]}>
+                  <Input />
+                </Form.Item>
+              </Col>
+              {editing === 'new' && (
+                <Col span={24}>
+                  <Form.Item name="password" label="Mật khẩu ban đầu" rules={PASSWORD_RULES}
+                    extra="Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên">
+                    <Input.Password autoComplete="new-password" />
+                  </Form.Item>
+                </Col>
+              )}
+            </Row>
+          </FormSection>
+
+          <FormSection
+            title="Liên hệ & phòng ban"
+            description="Thông tin liên lạc và đơn vị công tác nội bộ"
+            icon={<AddressBook weight="duotone" />}
+          >
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={12}>
+                <Form.Item name="email" label="Email"><Input placeholder="email@domain.com" /></Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item name="phone" label="Điện thoại"><Input placeholder="09xx xxx xxx" /></Form.Item>
+              </Col>
+              <Col span={24}>
+                <Form.Item name="department_id" label="Phòng ban"><RefSelect catalog="departments" /></Form.Item>
+              </Col>
+            </Row>
+          </FormSection>
+
+          <FormSection
+            title="Phân quyền & phạm vi kho"
+            description="Gán vai trò truy cập và danh sách kho được phép thao tác"
+            icon={<ShieldCheck weight="duotone" />}
+          >
+            <Form.Item name="role_ids" label="Vai trò" rules={[{ required: true, message: 'Chọn ít nhất một vai trò' }]}>
+              <Select mode="multiple" options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} optionFilterProp="label" />
+            </Form.Item>
+            <Form.Item name="warehouse_ids" label="Kho được phép thao tác"
+              extra={<Typography.Text type="secondary">Áp dụng cho vai trò có phạm vi dữ liệu "Theo kho được gán"</Typography.Text>}>
+              <RefSelect catalog="warehouses" mode="multiple" />
+            </Form.Item>
+          </FormSection>
         </Form>
       </CrudPopup>
 

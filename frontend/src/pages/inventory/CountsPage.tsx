@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Switch,
   Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
@@ -199,7 +199,7 @@ export default function CountsPage() {
 
   return (
     <Card title="Kiểm kê"
-      extra={can('inventory.count.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}>
+      extra={can('inventory.count.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
@@ -231,7 +231,7 @@ export default function CountsPage() {
             {status === 'DRAFT' && can('inventory.count.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync({ what: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => form.validateFields().then((v) => save.mutate({ v, thenStart: false })).catch(() => undefined)}>Lưu nháp</Button>}
@@ -242,7 +242,7 @@ export default function CountsPage() {
                 <Button type="primary" loading={save.isPending}>Lưu & bắt đầu kiểm</Button>
               </Popconfirm>
             )}
-            {counting && <Button icon={<PlusOutlined />} onClick={() => { addForm.resetFields(); setAddVariant(null); setAdding(true); }}>Thêm dòng</Button>}
+            {counting && <Button icon={<Plus />} onClick={() => { addForm.resetFields(); setAddVariant(null); setAdding(true); }}>Thêm dòng</Button>}
             {counting && <Button disabled={!dirty} loading={saveCounts.isPending} onClick={() => saveCounts.mutate({ thenSubmit: false })}>Lưu số đếm</Button>}
             {counting && (
               <Popconfirm title="Gửi duyệt chênh lệch? Mọi dòng phải đã nhập SL đếm." okText="Gửi duyệt" cancelText="Không"

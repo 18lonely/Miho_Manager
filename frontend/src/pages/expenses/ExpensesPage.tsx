@@ -3,12 +3,13 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space,
   Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CreditCard, CurrencyCircleDollar, FileText, Plus, Receipt, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
@@ -167,7 +168,7 @@ export default function ExpensesPage() {
 
   return (
     <Card title="Chi phí hoạt động"
-      extra={can('expense.expense.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm chi phí</Button>}>
+      extra={can('expense.expense.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}>
       <FilterBar placeholder="Số phiếu, diễn giải, số hoá đơn, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
         <DatePicker.RangePicker format="DD/MM/YYYY"
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
@@ -209,7 +210,7 @@ export default function ExpensesPage() {
             {status === 'DRAFT' && can('expense.expense.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync('delete')}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -228,96 +229,124 @@ export default function ExpensesPage() {
           </Space>
         )}>
         {status === 'CANCELLED' && (
-          <Alert type="error" showIcon style={{ marginBottom: 12 }}
+          <Alert type="error" showIcon className="miho-form-alert"
             message={`Đã huỷ ${fmtDateTime(detail!.cancelled_at)}: ${detail!.cancel_reason ?? ''}`} />
         )}
         <Form form={form} layout="vertical" disabled={!editable}>
-          <Row gutter={12}>
-            <Col span={6}>
-              <Form.Item name="expense_date" label="Ngày phát sinh" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
-              </Form.Item>
-            </Col>
-            <Col span={10}>
-              <Form.Item name="category_id" label="Danh mục chi phí" rules={[{ required: true, message: 'Chọn danh mục' }]}>
-                <RefSelect catalog="expense-categories" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="department_id" label="Bộ phận"><RefSelect catalog="departments" /></Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="description" label="Diễn giải" rules={[{ required: true, whitespace: true, message: 'Nhập diễn giải' }]}>
-            <Input maxLength={512} />
-          </Form.Item>
-          <Row gutter={12}>
-            <Col span={6}>
-              <Form.Item name="amount" label="Số tiền chưa VAT" rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                <InputNumber min={0} style={{ width: '100%' }} {...money} />
-              </Form.Item>
-            </Col>
-            <Col span={5}>
-              <Form.Item name="vat_amount" label="VAT"><InputNumber min={0} style={{ width: '100%' }} {...money} /></Form.Item>
-            </Col>
-            <Col span={5}>
-              <Form.Item label="Tổng thanh toán"><Typography.Text strong>{fmtNumber(amount + vat)}</Typography.Text></Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="employee_id" label="Nhân viên liên quan" extra="Bắt buộc với danh mục lương">
-                <RefSelect catalog="users" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={12}>
-            <Col span={8}>
-              <Form.Item name="invoice_no" label="Số hoá đơn"><Input maxLength={64} /></Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="invoice_series" label="Ký hiệu hoá đơn"><Input maxLength={32} /></Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="invoice_date" label="Ngày hoá đơn"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="settle_mode" label="Hình thức thanh toán">
-            <Radio.Group options={[
-              { value: 'PAY_NOW', label: 'Chi ngay (tự lập phiếu chi)' },
-              { value: 'PAYABLE', label: 'Ghi nợ phải trả NCC (trả sau bằng phiếu chi cấn trừ)' },
-            ]} />
-          </Form.Item>
-          <Row gutter={12}>
-            {mode === 'PAY_NOW' && (
-              <Col span={10}>
-                <Form.Item name="cash_account_id" label="Quỹ chi" extra="Bỏ trống = quỹ mặc định">
-                  <RefSelect catalog="cash-accounts" />
+          <FormSection
+            title="Thông tin chi phí"
+            description="Ngày phát sinh, danh mục chi phí, bộ phận và diễn giải nội dung"
+            icon={<FileText weight="duotone" />}
+          >
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={6}>
+                <Form.Item name="expense_date" label="Ngày phát sinh" rules={[{ required: true, message: 'Chọn ngày' }]}>
+                  <DatePicker format="DD/MM/YYYY" className="miho-full-width" allowClear={false} />
                 </Form.Item>
               </Col>
-            )}
-            <Col span={mode === 'PAY_NOW' ? 14 : 12}>
-              <Form.Item name="partner_id" label={mode === 'PAYABLE' ? 'Nhà cung cấp' : 'Người nhận (đối tác, tuỳ chọn)'}
-                rules={mode === 'PAYABLE' ? [{ required: true, message: 'Chọn nhà cung cấp' }] : []}>
-                <RefSelect catalog="partners" params={mode === 'PAYABLE' ? { kind: 'supplier' } : undefined} />
-              </Form.Item>
-            </Col>
-          </Row>
+              <Col xs={24} sm={10}>
+                <Form.Item name="category_id" label="Danh mục chi phí" rules={[{ required: true, message: 'Chọn danh mục' }]}>
+                  <RefSelect catalog="expense-categories" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="department_id" label="Bộ phận"><RefSelect catalog="departments" /></Form.Item>
+              </Col>
+              <Col span={24}>
+                <Form.Item name="description" label="Diễn giải" rules={[{ required: true, whitespace: true, message: 'Nhập diễn giải' }]}>
+                  <Input maxLength={512} placeholder="Mô tả nội dung khoản chi phí..." />
+                </Form.Item>
+              </Col>
+            </Row>
+          </FormSection>
+
+          <FormSection
+            title="Giá trị & hoá đơn"
+            description="Số tiền chưa VAT, thuế GTGT và thông tin hoá đơn đính kèm (nếu có)"
+            icon={<CurrencyCircleDollar weight="duotone" />}
+          >
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={6}>
+                <Form.Item name="amount" label="Số tiền chưa VAT" rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                  <InputNumber min={0} className="miho-full-width tabular-nums" {...money} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={5}>
+                <Form.Item name="vat_amount" label="VAT">
+                  <InputNumber min={0} className="miho-full-width tabular-nums" {...money} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={5}>
+                <Form.Item label="Tổng thanh toán">
+                  <Typography.Text strong className="tabular-nums">{fmtNumber(amount + vat)}</Typography.Text>
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="employee_id" label="Nhân viên liên quan" extra="Bắt buộc với danh mục lương">
+                  <RefSelect catalog="users" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="invoice_no" label="Số hoá đơn"><Input maxLength={64} /></Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="invoice_series" label="Ký hiệu hoá đơn"><Input maxLength={32} /></Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="invoice_date" label="Ngày hoá đơn">
+                  <DatePicker format="DD/MM/YYYY" className="miho-full-width" />
+                </Form.Item>
+              </Col>
+            </Row>
+          </FormSection>
+
+          <FormSection
+            title="Thanh toán & đối tượng"
+            description="Chọn chi ngay từ quỹ hoặc ghi nhận công nợ phải trả nhà cung cấp"
+            icon={<CreditCard weight="duotone" />}
+          >
+            <Form.Item name="settle_mode" label="Hình thức thanh toán">
+              <Radio.Group options={[
+                { value: 'PAY_NOW', label: 'Chi ngay (tự lập phiếu chi)' },
+                { value: 'PAYABLE', label: 'Ghi nợ phải trả NCC (trả sau bằng phiếu chi cấn trừ)' },
+              ]} />
+            </Form.Item>
+            <Row gutter={[16, 0]}>
+              {mode === 'PAY_NOW' && (
+                <Col xs={24} sm={10}>
+                  <Form.Item name="cash_account_id" label="Quỹ chi" extra="Bỏ trống = quỹ mặc định">
+                    <RefSelect catalog="cash-accounts" />
+                  </Form.Item>
+                </Col>
+              )}
+              <Col xs={24} sm={mode === 'PAY_NOW' ? 14 : 12}>
+                <Form.Item name="partner_id" label={mode === 'PAYABLE' ? 'Nhà cung cấp' : 'Người nhận (đối tác, tuỳ chọn)'}
+                  rules={mode === 'PAYABLE' ? [{ required: true, message: 'Chọn nhà cung cấp' }] : []}>
+                  <RefSelect catalog="partners" params={mode === 'PAYABLE' ? { kind: 'supplier' } : undefined} />
+                </Form.Item>
+              </Col>
+            </Row>
+          </FormSection>
         </Form>
 
         {detail && detail.status !== 'DRAFT' && (
-          <Descriptions size="small" column={2} bordered style={{ marginTop: 4 }}>
-            <Descriptions.Item label="Ghi sổ lúc">{fmtDateTime(detail.posted_at)}</Descriptions.Item>
-            <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>
-            {detail.settle_mode === 'PAY_NOW' ? (
-              <Descriptions.Item label="Phiếu chi">
-                {detail.cash_voucher_id && <Link to={`/cash/vouchers?open=${detail.cash_voucher_id}`}>{detail.voucher_code}</Link>}
-                {detail.cash_account_name && ` · ${detail.cash_account_name}`}
-              </Descriptions.Item>
-            ) : (
-              <Descriptions.Item label="Đã trả / phải trả">
-                {fmtNumber(detail.paid_amount ?? 0)} / {fmtNumber(detail.total_amount)}
-              </Descriptions.Item>
-            )}
-            <Descriptions.Item label="Bút toán">{detail.journal_codes.join(', ')}</Descriptions.Item>
-          </Descriptions>
+          <FormSection title="Thông tin ghi sổ" icon={<Receipt weight="duotone" />} variant="subtle">
+            <Descriptions size="small" column={2} bordered>
+              <Descriptions.Item label="Ghi sổ lúc">{fmtDateTime(detail.posted_at)}</Descriptions.Item>
+              <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>
+              {detail.settle_mode === 'PAY_NOW' ? (
+                <Descriptions.Item label="Phiếu chi">
+                  {detail.cash_voucher_id && <Link to={`/cash/vouchers?open=${detail.cash_voucher_id}`}>{detail.voucher_code}</Link>}
+                  {detail.cash_account_name && ` · ${detail.cash_account_name}`}
+                </Descriptions.Item>
+              ) : (
+                <Descriptions.Item label="Đã trả / phải trả">
+                  {fmtNumber(detail.paid_amount ?? 0)} / {fmtNumber(detail.total_amount)}
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label="Bút toán">{detail.journal_codes.join(', ')}</Descriptions.Item>
+            </Descriptions>
+          </FormSection>
         )}
       </CrudPopup>
 

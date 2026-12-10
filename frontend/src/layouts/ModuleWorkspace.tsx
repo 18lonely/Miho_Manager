@@ -1,13 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatedPage } from '@/motion/primitives';
 import { MOTION_SPRING } from '@/motion/tokens';
-import { prefetchRoute, tabMatchesPath, type NavModule } from './navigation';
+import { useIsMobile } from '@/theme';
+import { tabMatchesPath, type NavModule } from './navigation';
+import SubNavIsland from './SubNavIsland';
 
 /**
- * Khung phân hệ: hiển thị thanh Sub-Tab ngang dạng Pill có hiệu ứng trượt (`layoutId`)
- * cho các tính năng con bên trong phân hệ, đồng bộ URL 100% qua React Router.
+ * Khung phân hệ:
+ * - Desktop & Tablet: hiển thị Ốc đảo menu cấp 2 nổi ở cạnh trái (tự ẩn sau 10s).
+ * - Mobile: hiển thị thanh Sub-Tab ngang cuộn được dạng Pill.
  */
 export default function ModuleWorkspace({
   module,
@@ -18,18 +21,31 @@ export default function ModuleWorkspace({
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-  }, [pathname]);
+  const handleNavigate = useCallback((path: string) => navigate(path), [navigate]);
 
-  const showTabs = module && module.tabs.length > 1;
+  useEffect(() => {
+    if (isMobile) {
+      activeRef.current?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [pathname, isMobile]);
+
+  const showTabs = !!module && module.tabs.length > 1;
 
   return (
-    <div>
-      {showTabs && (
-        <div className="miho-subtabs miho-scroll-x miho-no-print" role="tablist" aria-label={module.label}>
+    <div className="miho-workspace">
+      {showTabs && !isMobile && (
+        <SubNavIsland module={module} pathname={pathname} onNavigate={handleNavigate} />
+      )}
+
+      {showTabs && isMobile && (
+        <div
+          className="miho-mobile-subtabs-island miho-scroll-x miho-no-print"
+          role="tablist"
+          aria-label={module.label}
+        >
           {module.tabs.map((tab) => {
             const active = tabMatchesPath(tab, pathname);
             return (
@@ -40,41 +56,28 @@ export default function ModuleWorkspace({
                 role="tab"
                 aria-selected={active}
                 data-active={active}
-                className="miho-subtab-btn"
-                onMouseEnter={() => prefetchRoute(tab.path)}
+                className="miho-mobile-subtab-btn"
                 onClick={() => navigate(tab.path)}
               >
                 {active && (
                   <motion.span
                     layoutId={`subtab-${module.id}`}
-                    className="miho-subtab-pill"
+                    className="miho-island-active-bg"
                     transition={MOTION_SPRING.selection}
                   />
                 )}
-                <span className="miho-subtab-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span className="miho-subtab-label">
+                  <tab.Icon size={16} weight={active ? 'fill' : 'regular'} aria-hidden="true" />
                   <span>{tab.label}</span>
-                  {tab.comingSoon && (
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        lineHeight: 1.2,
-                        padding: '1px 5px',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--bg-hover)',
-                        color: 'var(--text-muted)',
-                        fontWeight: 500,
-                      }}
-                    >
-                      Sắp có
-                    </span>
-                  )}
+                  {tab.comingSoon && <span className="miho-subtab-soon">Sắp có</span>}
                 </span>
               </button>
             );
           })}
         </div>
       )}
-      <AnimatedPage key={pathname}>{children}</AnimatedPage>
+
+      <AnimatedPage key={pathname} className="miho-page">{children}</AnimatedPage>
     </div>
   );
 }

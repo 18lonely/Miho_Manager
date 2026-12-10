@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { App, Button, Card, DatePicker, Select, Space, Tabs, Typography } from 'antd';
-import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
+import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -170,8 +170,8 @@ export default function LedgerPage() {
         footer={() => (
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
             <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
-            <Button icon={<LeftOutlined />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
-            <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <RightOutlined /></Button>
+            <Button icon={<CaretLeft />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
+            <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <CaretRight /></Button>
           </Space>
         )}
         columns={[
@@ -218,7 +218,7 @@ export default function LedgerPage() {
         <Space>
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
             onChange={(r) => { if (r?.[0] && r[1]) setRange([r[0], r[1]]); }} />
-          <Button icon={<PrinterOutlined />} onClick={print} loading={printing} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
+          <Button icon={<Printer />} onClick={print} loading={printing} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
         </Space>
       }>
       <Tabs activeKey={tab} onChange={setTab} items={[

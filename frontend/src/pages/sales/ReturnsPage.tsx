@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Table, Tag,
   Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
@@ -298,7 +298,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   return (
     <Card title={t.title}
       extra={can(`${t.perm}.create`) && (
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
+        <Button type="primary" icon={<Plus />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
       )}>
       <FilterBar placeholder={`Tìm số phiếu, chứng từ gốc, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
@@ -337,7 +337,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             {status === 'DRAFT' && can(`${t.perm}.delete`) && (
               <Popconfirm title={`Xoá phiếu nháp ${detail!.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync({ what: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -521,11 +521,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                               tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
                               <InputNumber<number> min={0} placeholder="Đơn giá" style={{ width: 140 }} disabled={!canOverride || !editable} />
                             </Form.Item>
-                            {editable && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
+                            {editable && <MinusCircle style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
                           </Space>
                         );
                       })}
-                      {editable && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>Thêm hàng giao mới</Button>}
+                      {editable && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm hàng giao mới</Button>}
                     </>
                   )}
                 </Form.List>

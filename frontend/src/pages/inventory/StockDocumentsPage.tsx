@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Printer, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -397,7 +397,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
               <ImportExcel kind="stock_receipt" label="Import tồn kho"
                 onDone={(r) => { reload(); if (r.document) open(r.document.id); }} />
             )}
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
+            <Button type="primary" icon={<Plus />} onClick={() => open('new')}>
               {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
             </Button>
           </Space>
@@ -445,7 +445,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         extra={(
           <Space>
             {detail && detail.status !== 'DRAFT' && can(`${t.perm}.print`) && (
-              <Button icon={<PrinterOutlined />} onClick={() => printDoc(detail, (
+              <Button icon={<Printer />} onClick={() => printDoc(detail, (
                 lookups?.[t.reasonType]?.find((x) => x.id === detail.reason_id)
                 ?? lookups?.STOCK_DOC_TYPE?.find((x) => x.code === detail.doc_type)
               )?.name ?? '', company)}>In</Button>
@@ -453,7 +453,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             {detail?.status === 'DRAFT' && can(`${t.perm}.delete`) && (
               <Popconfirm title={`Xoá ${t.noun} nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync({ id: detail.id, what: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -616,14 +616,14 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                           )}
                           <Form.Item name={[f.name, 'note']} label="Ghi chú dòng"><Input style={{ width: 200 }} /></Form.Item>
                           {editable && fields.length > 1 && (
-                            <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(f.name)} />
+                            <MinusCircle style={{ marginTop: 38 }} onClick={() => del(f.name)} />
                           )}
                         </Space>
                       </Card>
                     );
                   })}
                   {editable && (
-                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ stock_status: 'GOOD', serial_nos: [] })}>
+                    <Button type="dashed" icon={<Plus />} onClick={() => add({ stock_status: 'GOOD', serial_nos: [] })}>
                       Thêm dòng
                     </Button>
                   )}

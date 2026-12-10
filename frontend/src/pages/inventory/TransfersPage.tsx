@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
@@ -155,7 +155,7 @@ export default function TransfersPage() {
 
   return (
     <Card title="Chuyển kho"
-      extra={can('inventory.transfer.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}>
+      extra={can('inventory.transfer.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho nguồn" style={{ width: 170 }}
           onChange={(v) => { setFilters({ ...filters, from_warehouse_id: v }); setPage(1); }} />
@@ -190,7 +190,7 @@ export default function TransfersPage() {
             {detail?.status === 'DRAFT' && can('inventory.transfer.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync({ what: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -309,13 +309,13 @@ export default function TransfersPage() {
                               <SerialPick variantId={line.variant_id as number} warehouseId={fromWh} lotId={line.lot_id as number | undefined} />
                             </Form.Item>
                           )}
-                          {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 38 }} onClick={() => del(f.name)} />}
+                          {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 38 }} onClick={() => del(f.name)} />}
                         </Space>
                       </Card>
                     );
                   })}
                   {editable && (
-                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ serial_nos: [] })}>Thêm dòng</Button>
+                    <Button type="dashed" icon={<Plus />} onClick={() => add({ serial_nos: [] })}>Thêm dòng</Button>
                   )}
                 </>
               )}

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { App, Button, Card, DatePicker, Descriptions, Select, Space, Table, Typography } from 'antd';
-import { LeftOutlined, PrinterOutlined, RightOutlined } from '@ant-design/icons';
+import { App, Button, Card, DatePicker, Descriptions, Select, Space, Typography } from 'antd';
+import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
 
 interface BookRow {
@@ -86,7 +87,7 @@ export default function CashBookPage() {
     }
   };
   return (
-    <Card title="Sổ quỹ" extra={b && <Button icon={<PrinterOutlined />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
+    <Card title="Sổ quỹ" extra={b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
       <Space wrap style={{ marginBottom: 12 }}>
         <Select style={{ width: 280 }} value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
@@ -101,13 +102,14 @@ export default function CashBookPage() {
           <Descriptions.Item label="Số dư cuối kỳ"><b>{fmtNumber(b.closing)}</b></Descriptions.Item>
         </Descriptions>
       )}
-      <Table<BookRow>
+      <DataTable<BookRow>
+        tableKey="cash-book"
         rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={false}
         footer={() => (
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
             <Typography.Text type="secondary">Trang {book.pageNo} (100 dòng / trang)</Typography.Text>
-            <Button icon={<LeftOutlined />} disabled={!book.prev || book.isFetching} onClick={book.prev}>Trước</Button>
-            <Button disabled={!book.next || book.isFetching} onClick={book.next}>Sau <RightOutlined /></Button>
+            <Button icon={<CaretLeft />} disabled={!book.prev || book.isFetching} onClick={book.prev}>Trước</Button>
+            <Button disabled={!book.next || book.isFetching} onClick={book.next}>Sau <CaretRight /></Button>
           </Space>
         )}
         columns={[

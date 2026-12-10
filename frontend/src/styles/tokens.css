@@ -11,6 +11,11 @@
   --bg-subtle: #fdf2f6;
   --bg-hover: #fce7f3;
   --bg-glass: rgba(255, 255, 255, 0.84);
+  --island-bg: rgba(255, 246, 250, 0.68);
+  --island-trigger-bg: rgba(255, 246, 250, 0.82);
+  --island-border: rgba(225, 29, 72, 0.22);
+  --island-shadow: 0 16px 36px -8px rgba(31, 19, 25, 0.16), 0 4px 14px -2px rgba(225, 29, 72, 0.12);
+  --island-drop-shadow: drop-shadow(0 12px 24px rgba(31, 19, 25, 0.18)) drop-shadow(0 4px 10px rgba(225, 29, 72, 0.14));
 
   /* Borders */
   --border-subtle: #f3dce5;
@@ -26,6 +31,7 @@
   --color-primary: #e11d48;
   --color-primary-hover: #be123c;
   --color-primary-soft: #ffe4ec;
+  --color-on-primary: #ffffff;
   --color-accent-pink: #ec4899;
   --color-accent-pink-soft: #fce7f3;
 
@@ -52,9 +58,20 @@
   /* Elevation */
   --shadow-sm: 0 1px 2px rgba(31, 19, 25, 0.05);
   --shadow-md: 0 6px 20px -4px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(31, 19, 25, 0.04);
+  --shadow-up: 0 -4px 16px -4px rgba(31, 19, 25, 0.08), 0 -1px 3px rgba(31, 19, 25, 0.04);
   --shadow-popup: 0 20px 48px -12px rgba(31, 19, 25, 0.18), 0 0 0 1px var(--border-subtle);
 
-  /* Radius & Spacing (nhịp 4/8px) */
+  /* Spacing (nhịp 4px cố định theo QUY_TAC_GIAO_DIEN §2.2) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -66,6 +83,32 @@
   --sidebar-width: 224px;
   --sidebar-collapsed-width: 72px;
   --bottom-nav-height: 64px;
+  --island-offset: var(--space-3);
+
+  /* Z-index layers */
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-island: 40;
+  --z-island-trigger: 41;
+  --z-bottom-nav: 30;
+
+  /* Data Table tokens (Light — Modern Minimal, Rose Berry) */
+  --table-frame-border: var(--border-subtle);
+  --table-header-bg: #fef9fb;
+  --table-header-border: #f3dce5;
+  --table-cell-border-h: #f6e7ee;
+  --table-cell-border-v: transparent;
+  --table-footer-bg: #ffffff;
+  --table-summary-bg: #fdf5f8;
+  --table-row-hover: #fff2f7;
+  --table-shadow: 0 8px 28px -6px rgba(31, 19, 25, 0.06), 0 2px 8px -2px rgba(225, 29, 72, 0.04);
+  --table-scroll-shadow: 0 4px 12px -4px rgba(31, 19, 25, 0.08);
+  --table-btn-primary-shadow: 0 2px 8px -2px rgba(225, 29, 72, 0.35);
+
+  /* Scrollbar (Light — mảnh, đồng bộ Rose Berry) */
+  --scrollbar-thumb: rgba(225, 29, 72, 0.22);
+  --scrollbar-thumb-hover: rgba(225, 29, 72, 0.45);
+  --scrollbar-thumb-active: rgba(225, 29, 72, 0.65);
 }
 
 [data-theme='dark'] {
@@ -75,6 +118,11 @@
   --bg-subtle: #261b23;
   --bg-hover: rgba(251, 113, 133, 0.12);
   --bg-glass: rgba(28, 20, 26, 0.86);
+  --island-bg: rgba(34, 24, 31, 0.72);
+  --island-trigger-bg: rgba(34, 24, 31, 0.86);
+  --island-border: rgba(251, 113, 133, 0.28);
+  --island-shadow: 0 20px 44px -8px rgba(0, 0, 0, 0.65), 0 6px 18px -4px rgba(251, 113, 133, 0.16);
+  --island-drop-shadow: drop-shadow(0 16px 30px rgba(0, 0, 0, 0.7)) drop-shadow(0 4px 14px rgba(251, 113, 133, 0.2));
 
   /* Borders */
   --border-subtle: #382734;
@@ -114,5 +162,24 @@
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+  --shadow-up: 0 -6px 20px -4px rgba(0, 0, 0, 0.45);
   --shadow-popup: 0 24px 56px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-subtle);
+
+  /* Data Table tokens (Dark — Modern Minimal, Warm Plum) */
+  --table-frame-border: #382734;
+  --table-header-bg: #211820;
+  --table-header-border: #382734;
+  --table-cell-border-h: #2c1f29;
+  --table-cell-border-v: transparent;
+  --table-footer-bg: #1c141a;
+  --table-summary-bg: #241a22;
+  --table-row-hover: rgba(251, 113, 133, 0.08);
+  --table-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --table-scroll-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  --table-btn-primary-shadow: 0 2px 8px -2px rgba(251, 113, 133, 0.32);
+
+  /* Scrollbar (Dark — mảnh, đồng bộ Rose Berry) */
+  --scrollbar-thumb: rgba(251, 113, 133, 0.24);
+  --scrollbar-thumb-hover: rgba(251, 113, 133, 0.48);
+  --scrollbar-thumb-active: rgba(251, 113, 133, 0.7);
 }

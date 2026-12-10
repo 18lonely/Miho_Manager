@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Space, Table, Typography } from 'antd';
-import { PrinterOutlined } from '@ant-design/icons';
+import { Button, Card, DatePicker, Space, Typography } from 'antd';
+import { Printer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
 import { fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface PnlRow {
   key: string;
@@ -69,11 +70,12 @@ export default function ProfitPage() {
       extra={
         <Space>
           <DatePicker picker="year" value={year} allowClear={false} onChange={(v) => v && setYear(v)} />
-          <Button icon={<PrinterOutlined />} disabled={!data} onClick={() => data && printPnl(data.items, y)}>In</Button>
+          <Button icon={<Printer />} disabled={!data} onClick={() => data && printPnl(data.items, y)}>In</Button>
         </Space>
       }>
-      <Table<PnlRow>
-        rowKey="key" size="small" bordered loading={isFetching} dataSource={data?.items} pagination={false}
+      <DataTable<PnlRow>
+        tableKey="report-profit"
+        rowKey="key" size="small" loading={isFetching} dataSource={data?.items} pagination={false}
         scroll={{ x: 1900 }}
         rowClassName={(r) => (r.kind === 'RESULT' ? 'ant-table-row-selected' : '')}
         columns={[

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { App, Button, Card, DatePicker, Input, Popconfirm, Select, Space, Tag } from 'antd';
-import { PrinterOutlined, SyncOutlined } from '@ant-design/icons';
+import { ArrowsClockwise, Printer } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -127,10 +127,10 @@ export default function JournalPage() {
             <Popconfirm title="Dựng lại sổ"
               description="Xoá bút toán tự động của các kỳ đang mở và sinh lại theo ánh xạ tài khoản hiện tại?"
               okText="Dựng lại" cancelText="Không" onConfirm={() => rebuild.mutateAsync()}>
-              <Button icon={<SyncOutlined />} loading={rebuild.isPending}>Dựng lại sổ</Button>
+              <Button icon={<ArrowsClockwise />} loading={rebuild.isPending}>Dựng lại sổ</Button>
             </Popconfirm>
           )}
-          <Button icon={<PrinterOutlined />} onClick={print} disabled={!d?.total}>In sổ</Button>
+          <Button icon={<Printer />} onClick={print} disabled={!d?.total}>In sổ</Button>
         </Space>
       }>
       <Space wrap style={{ marginBottom: 12 }}>

@@ -1,0 +1,693 @@
+/* ============================================================================
+ * Hệ thống 3 Ốc đảo nổi (Floating Islands) — Desktop & Mobile
+ * - Desktop:
+ *   1. Menu chính (TopNavIsland): cố định CHÍNH GIỮA mép trên, không scrollbar,
+ *      nút thu gọn lồi ra ở chính giữa mép dưới.
+ *   2. Menu cấp 2 (SubNavIsland): nổi dọc cạnh trái, Full text <-> Icon-only,
+ *      không scrollbar, nút thu gọn lồi ra ở chính giữa cạnh phải.
+ *   3. Menu tiện ích & Avatar (UtilityIsland): nổi DỌC góc trên-phải,
+ *      không scrollbar, nút thu gọn nằm ở dưới cùng.
+ * - Nền kính xuyên thấu sâu (Glassmorphism) + bóng đổ mềm đa tầng tạo chiều sâu.
+ * - Tối ưu 60fps: chỉ animate transform + opacity (GPU-composited), không unmount DOM.
+ * ============================================================================ */
+
+/* Vị trí neo 3 Ốc đảo Desktop */
+.miho-island-dock-top {
+  position: fixed;
+  z-index: var(--z-island);
+  top: calc(var(--island-offset) + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.miho-island-dock-left {
+  position: fixed;
+  z-index: var(--z-island);
+  top: 50%;
+  left: var(--island-offset);
+  transform: translate3d(0, -50%, 0);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.miho-island-dock-right {
+  position: fixed;
+  z-index: var(--z-island);
+  top: calc(var(--island-offset) + env(safe-area-inset-top, 0px));
+  right: var(--island-offset);
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+/* Bề mặt Ốc đảo kính mờ xuyên thấu + bóng đổ mềm đa tầng */
+.miho-island-surface {
+  position: relative;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  background: var(--island-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--island-border);
+  box-shadow: var(--island-shadow);
+  user-select: none;
+  overflow: visible;
+}
+
+.miho-island-surface[data-docked='true'] {
+  pointer-events: none;
+}
+
+/* Ốc đảo 1 (Top Primary): chính giữa trên cùng, 2 đầu bo tròn, KHÔNG scroll */
+.miho-island-pill {
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  min-height: 48px;
+}
+
+.miho-island-top-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: visible;
+}
+
+.miho-island-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--border-subtle);
+  margin: 0 var(--space-1);
+  flex-shrink: 0;
+}
+
+.miho-island-divider-h {
+  width: 24px;
+  height: 1px;
+  background: var(--border-subtle);
+  margin: var(--space-1) 0;
+  flex-shrink: 0;
+}
+
+/* Mục điều hướng trên Ốc đảo 1 */
+.miho-island-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.miho-island-item[data-compact='true'] {
+  width: 40px;
+  padding: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-island-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+}
+
+.miho-island-item[data-active='true'] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.miho-island-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--border-strong);
+  z-index: 0;
+}
+
+.miho-island-item-inner {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Nút điều khiển bên trong ốc đảo */
+.miho-island-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-island-action-btn:hover {
+    color: var(--color-primary);
+    background: var(--bg-hover);
+  }
+}
+
+/* Ốc đảo có hình khối S-curve liền mạch (nền kính + viền + bóng do IslandGlassShape vẽ thành 1 khối duy nhất) */
+.miho-island-shaped {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+}
+
+.miho-island-shaped > *:not(.miho-island-glass-host):not(.miho-island-edge-dock) {
+  position: relative;
+  z-index: 1;
+}
+
+.miho-island-glass-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: visible;
+}
+
+.miho-island-glass-blur {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--miho-shape-w);
+  height: var(--miho-shape-h);
+  clip-path: var(--miho-shape-clip);
+  -webkit-clip-path: var(--miho-shape-clip);
+  background: transparent;
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.miho-island-glass-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+  filter: var(--island-drop-shadow);
+}
+
+.miho-island-glass-path {
+  fill: var(--island-bg);
+  stroke: var(--island-border);
+  stroke-width: 1.25;
+}
+
+/* Nút mũi tên thu gọn trong suốt nằm gọn trong phần bụng cong S-curve liền khối */
+.miho-island-edge-dock {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  z-index: 2;
+  transition: color 0.15s ease;
+}
+
+.miho-island-edge-dock svg {
+  flex-shrink: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-island-edge-dock:hover {
+    color: var(--color-primary-hover);
+  }
+}
+
+.miho-island-edge-dock-bottom {
+  left: 50%;
+  top: calc(100% - 2px);
+  margin-left: -36px;
+  width: 72px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+}
+
+.miho-island-edge-dock-right {
+  top: 50%;
+  left: calc(100% - 2px);
+  margin-top: -36px;
+  width: 24px;
+  height: 72px;
+  border-radius: var(--radius-pill);
+}
+
+/* Ốc đảo 2 (Left Sub-Nav): dọc, KHÔNG scrollbar, nút thu gọn lồi chính giữa cạnh phải */
+.miho-island-left {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sheet);
+  width: 216px;
+}
+
+.miho-island-left[data-compact='true'] {
+  width: 56px;
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-pill);
+  align-items: center;
+}
+
+.miho-island-left-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-1);
+  width: 100%;
+}
+
+.miho-island-left[data-compact='true'] .miho-island-left-head {
+  justify-content: center;
+  padding: 0 0 var(--space-1);
+}
+
+.miho-island-left-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miho-island-subitem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.miho-island-left[data-compact='true'] .miho-island-subitem {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  justify-content: center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-island-subitem:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+}
+
+.miho-island-subitem[data-active='true'] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.miho-island-subitem-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.miho-island-left[data-compact='true'] .miho-island-subitem-inner {
+  justify-content: center;
+  width: auto;
+}
+
+.miho-island-subitem-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.miho-island-subitem-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ốc đảo 3 (Top-Right Utility): DỌC XUỐNG góc trên-phải, nút thu gọn ở dưới cùng */
+.miho-island-utility-vertical {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-pill);
+  width: 52px;
+}
+
+.miho-island-utility-vertical .miho-user-btn {
+  min-height: 36px;
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ============================================================================
+ * Cụm mũi tên mở lại vát tròn 2 cạnh (IslandEdgeTrigger — S-curve liền khối)
+ * Dùng wrapper anchor cố định để Motion animate x/y/scale tự do không đè translate centering.
+ * ============================================================================ */
+.miho-edge-trigger-anchor {
+  position: fixed;
+  z-index: var(--z-island-trigger);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.miho-edge-trigger-anchor-top {
+  top: calc(-6px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.miho-edge-trigger-anchor-bottom {
+  bottom: calc(-6px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.miho-edge-trigger-anchor-left {
+  top: 50%;
+  left: -6px;
+  transform: translate3d(0, -50%, 0);
+}
+
+.miho-edge-trigger-anchor-right {
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  right: -6px;
+}
+
+.miho-edge-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  pointer-events: auto;
+  overflow: visible;
+}
+
+.miho-edge-trigger[data-visible='false'] {
+  pointer-events: none;
+}
+
+.miho-edge-trigger-top {
+  width: 104px;
+  height: 34px;
+  padding-top: 6px;
+}
+
+.miho-edge-trigger-bottom {
+  width: 104px;
+  height: 34px;
+  padding-bottom: 6px;
+}
+
+.miho-edge-trigger-left {
+  width: 34px;
+  height: 104px;
+  padding-left: 6px;
+}
+
+.miho-edge-trigger-right {
+  width: 34px;
+  height: 104px;
+  padding-right: 6px;
+}
+
+.miho-edge-trigger-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.miho-edge-trigger-left .miho-edge-trigger-content,
+.miho-edge-trigger-right .miho-edge-trigger-content {
+  flex-direction: column;
+}
+
+.miho-island-trigger-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  flex-shrink: 0;
+}
+
+/* Chừa khoảng thở nhẹ ở mép trên trên Desktop để nút mũi tên 24px không che nội dung đầu trang */
+@media (min-width: 768px) {
+  .miho-content {
+    max-width: none;
+    padding: var(--space-8) var(--space-5) var(--space-5);
+  }
+
+  .miho-shell:has(.miho-main .miho-dt-viewport) .miho-content {
+    padding: var(--space-8) var(--space-5) var(--space-4);
+  }
+}
+
+/* ============================================================================
+ * Ốc đảo nổi cho Mobile (< 768px) — Cảm ứng >= 44px, kính mờ xuyên thấu
+ * ============================================================================ */
+.miho-mobile-top-dock {
+  position: fixed;
+  top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+  left: var(--space-3);
+  right: var(--space-3);
+  z-index: var(--z-island);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.miho-mobile-top-island {
+  width: 100%;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-2);
+  min-height: 48px;
+}
+
+.miho-mobile-top-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--space-1);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.miho-mobile-top-title {
+  font-size: 15px;
+  color: var(--text-primary);
+  max-width: 132px;
+}
+
+.miho-mobile-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.miho-mobile-avatar-btn {
+  min-height: 36px;
+  padding: var(--space-1);
+}
+
+/* Ốc đảo Sub-tab ngang trên Mobile */
+.miho-mobile-subtabs-island {
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  margin-bottom: var(--space-3);
+  background: var(--island-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--island-border);
+  box-shadow: var(--island-shadow);
+  border-radius: var(--radius-pill);
+}
+
+.miho-mobile-subtab-btn {
+  position: relative;
+  flex-shrink: 0;
+  scroll-snap-align: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.miho-mobile-subtab-btn[data-active='true'] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* Ốc đảo Bottom Navigation nổi phía dưới trên Mobile */
+.miho-mobile-bottom-dock {
+  position: fixed;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-bottom-nav);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.miho-mobile-bottom-island {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  gap: var(--space-1);
+}
+
+.miho-mobile-bottom-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+}
+
+.miho-mobile-bottom-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: var(--space-1);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.miho-mobile-bottom-btn[data-active='true'] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.miho-mobile-bottom-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.miho-mobile-bottom-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 44px;
+  border: none;
+  border-left: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding-left: var(--space-1);
+}
+
+@media (max-width: 767px) {
+  .miho-content {
+    padding: calc(64px + env(safe-area-inset-top, 0px)) var(--space-3) calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Tôn trọng prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .miho-island-surface,
+  .miho-island-trigger,
+  .miho-island-edge-dock {
+    transition: none;
+  }
+}

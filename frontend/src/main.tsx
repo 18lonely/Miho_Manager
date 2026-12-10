@@ -13,6 +13,7 @@ import { MotionProvider } from '@/motion/MotionProvider';
 import '@/styles/tokens.css';
 import '@/styles/global.css';
 import '@/styles/antd-overrides.css';
+import '@/styles/islands.css';
 import App from './App';
 import { ThemeProvider } from './theme';
 

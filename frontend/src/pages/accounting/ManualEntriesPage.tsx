@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -181,7 +181,7 @@ export default function ManualEntriesPage() {
 
   return (
     <Card title="Bút toán thủ công"
-      extra={can('accounting.journal.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm bút toán</Button>}>
+      extra={can('accounting.journal.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm bút toán</Button>}>
       <FilterBar placeholder="Số bút toán, diễn giải" onSearch={(q) => setFilter('q', q)} onReload={reload}>
         <DatePicker.RangePicker format="DD/MM/YYYY"
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
@@ -215,7 +215,7 @@ export default function ManualEntriesPage() {
             {detail && editable && can('accounting.journal.create') && (
               <Popconfirm title={`Xoá bút toán nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => action.mutateAsync('delete')}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {canEdit && <Button loading={save.isPending} onClick={() => submit(false)}>Lưu nháp</Button>}
@@ -301,14 +301,14 @@ export default function ManualEntriesPage() {
                     </Col>
                     <Col span={1}>
                       {canEdit && fields.length > 2 && (
-                        <Button type="text" icon={<MinusCircleOutlined />} onClick={() => remove(f.name)} />
+                        <Button type="text" icon={<MinusCircle />} onClick={() => remove(f.name)} />
                       )}
                     </Col>
                   </Row>
                 ))}
                 <Row gutter={8} style={{ marginBottom: 12 }}>
                   <Col span={7}>
-                    {canEdit && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>Thêm dòng</Button>}
+                    {canEdit && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
                   </Col>
                   <Col span={4}><Typography.Text strong>{fmtNumber(totalDebit)}</Typography.Text></Col>
                   <Col span={4}><Typography.Text strong>{fmtNumber(totalCredit)}</Typography.Text></Col>

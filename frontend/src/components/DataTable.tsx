@@ -1,4 +1,16 @@
-import { useRef, useState, type ReactNode, type ThHTMLAttributes } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type TdHTMLAttributes,
+  type ThHTMLAttributes,
+} from 'react';
 import {
   App,
   Button,
@@ -7,21 +19,20 @@ import {
   Popover,
   Segmented,
   Select,
-  Space,
   Spin,
   Table,
   Tooltip,
   Typography,
 } from 'antd';
-import type { TableProps } from 'antd';
-import type { ColumnType } from 'antd/es/table';
+import type { TablePaginationConfig, TableProps } from 'antd';
+import type { ColumnGroupType, ColumnType } from 'antd/es/table';
 import {
-  AppstoreOutlined,
-  ArrowDownOutlined,
-  ArrowUpOutlined,
-  SettingOutlined,
-  TableOutlined,
-} from '@ant-design/icons';
+  ArrowDown,
+  ArrowUp,
+  SlidersHorizontal,
+  SquaresFour,
+  Table as TableIcon,
+} from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import EmptyState from '@/components/ui/EmptyState';
@@ -31,6 +42,7 @@ import { useIsMobile } from '@/theme';
 type Pin = 'left' | 'right' | 'none';
 type Density = 'small' | 'middle' | 'large';
 type MobileView = 'card' | 'table';
+type AnyCol<T> = ColumnType<T> | ColumnGroupType<T>;
 
 /** Cài đặt cột của một bảng, lưu theo người dùng (`/me/table-settings`). */
 export interface TableSettings {
@@ -47,7 +59,20 @@ export interface TotalRow {
   values: Record<string, ReactNode>;
 }
 
+export interface DataTableProps<T extends object> extends TableProps<T> {
+  tableKey: string;
+  totals?: TotalRow[];
+  /**
+   * Khóa chiều cao bảng vừa khít 1 màn hình (100dvh) trên Desktop, không cuộn cả trang,
+   * footer luôn ghim dưới đáy khung bảng. Đặt `false` cho bảng con trong popup hoặc trang nhiều khối.
+   */
+  fillViewport?: boolean;
+}
+
 const QKEY = ['table-settings'];
+const DEFAULT_COL_WIDTH = 160;
+const MIN_COL_WIDTH = 48;
+const MAX_COL_WIDTH = 1000;
 
 function useAllSettings() {
   return useQuery({
@@ -58,15 +83,26 @@ function useAllSettings() {
 }
 
 /** Mã cột: `key`, không có thì `dataIndex`, cuối cùng là vị trí cột. */
-function colId<T>(c: ColumnType<T>, i: number): string {
+function colId<T>(c: AnyCol<T>, i: number): string {
   if (c.key != null) return String(c.key);
-  if (Array.isArray(c.dataIndex)) return c.dataIndex.join('.');
-  if (c.dataIndex != null) return String(c.dataIndex);
+  if ('dataIndex' in c) {
+    if (Array.isArray(c.dataIndex)) return c.dataIndex.join('.');
+    if (c.dataIndex != null) return String(c.dataIndex);
+  }
   return `#${i}`;
 }
 
-function colLabel<T>(c: ColumnType<T>, id: string): string {
+function colLabel<T>(c: AnyCol<T>, id: string): string {
   return typeof c.title === 'string' ? c.title : id.startsWith('#') ? `Cột ${Number(id.slice(1)) + 1}` : id;
+}
+
+function numericWidth(w: number | string | undefined, fallback = DEFAULT_COL_WIDTH): number {
+  if (typeof w === 'number' && Number.isFinite(w)) return w;
+  if (typeof w === 'string') {
+    const parsed = parseFloat(w);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
 }
 
 function getValueByDataIndex<T>(record: T, dataIndex: ColumnType<T>['dataIndex']): unknown {
@@ -88,61 +124,134 @@ function renderCell<T>(col: ColumnType<T>, record: T, index: number): ReactNode 
 }
 
 function isActionCol<T>(col: ColumnType<T>, id: string): boolean {
-  if (id === 'actions' || id === 'action') return true;
+  if (id === 'actions' || id === 'action' || id === 'a') return true;
   return col.title === '' || col.title == null;
 }
 
-type ResizableProps = ThHTMLAttributes<HTMLTableCellElement> & { onResizeEnd?: (w: number) => void; onResizing?: (w: number) => void };
+type ResizableHeaderProps = ThHTMLAttributes<HTMLTableCellElement> & {
+  onResizeStart?: (clientX: number, startWidth: number, thEl: HTMLTableCellElement | null) => void;
+  onResizeReset?: () => void;
+};
 
-/** Ô tiêu đề kéo cạnh phải để đổi độ rộng cột. */
-function ResizableTitle({ onResizeEnd, onResizing, ...rest }: ResizableProps) {
+/** Ô tiêu đề cột có tay cầm kéo trực quan + double-click để đưa về độ rộng mặc định. */
+function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: ResizableHeaderProps) {
   const ref = useRef<HTMLTableCellElement>(null);
-  if (!onResizeEnd) return <th {...rest} />;
-  const start = (e: React.MouseEvent) => {
+  const [active, setActive] = useState(false);
+
+  const handleMouseEnter = (e: ReactMouseEvent<HTMLTableCellElement>) => {
+    rest.onMouseEnter?.(e);
+    const el = e.currentTarget;
+    if (el.scrollWidth > el.clientWidth + 1) {
+      const txt = el.innerText?.trim();
+      if (txt) el.title = txt;
+    } else if (!title) {
+      el.removeAttribute('title');
+    }
+  };
+
+  if (!onResizeStart) {
+    return <th {...rest} title={title} onMouseEnter={handleMouseEnter} />;
+  }
+
+  const start = (e: ReactMouseEvent<HTMLSpanElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    const x0 = e.clientX;
-    const w0 = ref.current?.offsetWidth ?? 100;
-    const width = (ev: MouseEvent) => Math.min(1200, Math.max(40, Math.round(w0 + ev.clientX - x0)));
-    const move = (ev: MouseEvent) => onResizing?.(width(ev));
-    const up = (ev: MouseEvent) => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      onResizeEnd(width(ev));
+    setActive(true);
+    const w0 = ref.current?.getBoundingClientRect().width ?? DEFAULT_COL_WIDTH;
+    onResizeStart(e.clientX, w0, ref.current);
+    const clear = () => {
+      setActive(false);
+      window.removeEventListener('mouseup', clear);
     };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    window.addEventListener('mouseup', clear);
   };
+
   return (
-    <th {...rest} ref={ref} style={{ ...rest.style, position: 'relative' }}>
+    <th
+      {...rest}
+      ref={ref}
+      title={title}
+      onMouseEnter={handleMouseEnter}
+      style={{ ...rest.style, position: 'relative' }}
+    >
       {rest.children}
       <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Kéo để đổi độ rộng cột"
+        className="miho-col-resizer"
+        data-active={active}
         onMouseDown={start}
+        onDoubleClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onResizeReset?.();
+        }}
         onClick={(e) => e.stopPropagation()}
-        style={{ position: 'absolute', top: 0, right: -4, width: 8, height: '100%', cursor: 'col-resize', zIndex: 1 }}
       />
     </th>
   );
 }
 
+/** Ô dữ liệu tự động hiển thị tooltip khi nội dung bị cắt dấu 3 chấm (...). */
+function EllipsisBodyCell({ title, onMouseEnter, ...rest }: TdHTMLAttributes<HTMLTableCellElement>) {
+  const handleEnter = (e: ReactMouseEvent<HTMLTableCellElement>) => {
+    onMouseEnter?.(e);
+    const el = e.currentTarget;
+    if (title) return;
+    // Kiểm tra tràn trên chính td hoặc phần tử con trực tiếp (a / span / tag)
+    let overflowed = el.scrollWidth > el.clientWidth + 1;
+    if (!overflowed && el.firstElementChild instanceof HTMLElement) {
+      const child = el.firstElementChild;
+      overflowed = child.scrollWidth > child.clientWidth + 1;
+    }
+    if (overflowed) {
+      const txt = el.innerText?.replace(/\s+/g, ' ').trim();
+      if (txt) el.title = txt;
+    } else {
+      el.removeAttribute('title');
+    }
+  };
+
+  return <td {...rest} title={title} onMouseEnter={handleEnter} />;
+}
+
 /**
- * Bảng dữ liệu dùng chung:
- * - Desktop: đầy đủ tính năng cài đặt cột (`/me/table-settings`), kéo độ rộng, ghim cột, dòng `totals`.
+ * Bảng dữ liệu dùng chung của Miho Manager:
+ * - Desktop: khung phân cấp rõ Heading/Value/Summary/Footer, kéo kích thước cột tự do có đường gióng 60fps,
+ *   cố định 1 dòng + cắt dấu 3 chấm (...) kèm tooltip khi tràn, khóa đúng 1 màn hình với footer luôn ghim đáy.
  * - Mobile (< 768px): tự chuyển sang Chế độ Thẻ (Mobile Card List) dễ đọc, kèm nút chuyển nhanh sang xem Bảng ngang.
  */
 export default function DataTable<T extends object>({
   tableKey,
   columns = [],
   totals,
+  fillViewport = true,
+  pagination,
+  footer,
+  scroll,
+  size: sizeProp,
   ...props
-}: TableProps<T> & { tableKey: string; totals?: TotalRow[] }) {
+}: DataTableProps<T>) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
   const [mobileView, setMobileView] = useState<MobileView>('card');
   const all = useAllSettings();
   const saved: TableSettings = all.data?.[tableKey] ?? {};
-  const [dragging, setDragging] = useState<{ id: string; w: number } | null>(null);
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
+
+  const [bodyHeight, setBodyHeight] = useState<number>(360);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Phân trang nội bộ khi caller truyền pagination={undefined} (client-side) nhưng vẫn cần hiển thị trên footer cố định
+  const [localPage, setLocalPage] = useState(1);
+  const [localPageSize, setLocalPageSize] = useState(20);
+
+  const activeFill = fillViewport && !isMobile;
 
   const save = useMutation({
     mutationFn: (s: TableSettings | null) =>
@@ -160,10 +269,103 @@ export default function DataTable<T extends object>({
       qc.invalidateQueries({ queryKey: QKEY });
     },
   });
-  const update = (patch: Partial<TableSettings>) => save.mutate({ ...saved, ...patch });
+
+  const update = useCallback(
+    (patch: Partial<TableSettings>) => save.mutate({ ...saved, ...patch }),
+    [save, saved],
+  );
+
+  // Đo chính xác chiều cao khả dụng cho vùng body của bảng khi khóa 1 màn hình
+  useLayoutEffect(() => {
+    if (!activeFill) return;
+    const slot = slotRef.current;
+    if (!slot) return;
+
+    const measure = () => {
+      const slotH = slot.getBoundingClientRect().height;
+      if (slotH <= 0) return;
+      const theadH = slot.querySelector('.ant-table-thead')?.getBoundingClientRect().height ?? 40;
+      const summaryH = slot.querySelector('.ant-table-summary')?.getBoundingClientRect().height ?? 0;
+      const next = Math.max(120, Math.floor(slotH - theadH - summaryH));
+      setBodyHeight((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(slot);
+    return () => ro.disconnect();
+  }, [activeFill, totals?.length, saved.size, sizeProp]);
+
+  // Theo dõi cuộn dọc bên trong .ant-table-body để bật đổ bóng nhẹ dưới Heading
+  useEffect(() => {
+    if (isMobile && mobileView === 'card') return;
+    const slot = slotRef.current;
+    if (!slot) return;
+    const body = slot.querySelector('.ant-table-body');
+    if (!body) {
+      setScrolled(false);
+      return;
+    }
+    const onScroll = () => setScrolled(body.scrollTop > 2);
+    onScroll();
+    body.addEventListener('scroll', onScroll, { passive: true });
+    return () => body.removeEventListener('scroll', onScroll);
+  }, [isMobile, mobileView, activeFill, bodyHeight, props.dataSource?.length]);
+
+  // Kéo cột 60fps bằng đường gióng DOM trực tiếp, chỉ commit state khi thả chuột
+  const startColumnResize = useCallback(
+    (id: string, startClientX: number, startWidth: number, thEl: HTMLTableCellElement | null) => {
+      const frame = frameRef.current;
+      const guide = guideRef.current;
+      const frameLeft = frame?.getBoundingClientRect().left ?? 0;
+      const thRight = thEl ? thEl.getBoundingClientRect().right : startClientX;
+      const clampW = (clientX: number) =>
+        Math.min(MAX_COL_WIDTH, Math.max(MIN_COL_WIDTH, Math.round(startWidth + (clientX - startClientX))));
+
+      const updateGuide = (clientX: number) => {
+        if (!guide || !frame) return;
+        const w = clampW(clientX);
+        const delta = w - startWidth;
+        const x = Math.max(0, Math.min(frame.clientWidth - 2, thRight - frameLeft + delta));
+        guide.style.left = `${x}px`;
+        guide.dataset.visible = 'true';
+      };
+
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      updateGuide(startClientX);
+
+      const onMove = (ev: MouseEvent) => updateGuide(ev.clientX);
+      const onUp = (ev: MouseEvent) => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        if (guide) guide.dataset.visible = 'false';
+        const finalWidth = clampW(ev.clientX);
+        if (finalWidth !== Math.round(startWidth)) {
+          update({ widths: { ...saved.widths, [id]: finalWidth } });
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [saved.widths, update],
+  );
+
+  const resetColumnWidth = useCallback(
+    (id: string) => {
+      if (!saved.widths || !(id in saved.widths)) return;
+      const next = { ...saved.widths };
+      delete next[id];
+      update({ widths: next });
+    },
+    [saved.widths, update],
+  );
 
   // Cột gốc kèm mã; sắp theo thứ tự đã lưu, cột mới (chưa có trong thứ tự) giữ thứ tự gốc ở cuối.
-  const base = (columns as ColumnType<T>[]).map((c, i) => ({ id: colId(c, i), col: c }));
+  const base = (columns as AnyCol<T>[]).map((c, i) => ({ id: colId(c, i), col: c }));
   const order = saved.order ?? [];
   const pos = (id: string) => {
     const i = order.indexOf(id);
@@ -173,38 +375,75 @@ export default function DataTable<T extends object>({
     .map((b, i) => ({ ...b, i }))
     .sort((a, b) => pos(a.id) - pos(b.id) || a.i - b.i);
   const hidden = new Set(saved.hidden ?? []);
-  const pinOf = (id: string, c: ColumnType<T>): Pin => {
+  const pinOf = (id: string, c: AnyCol<T>): Pin => {
     const p = saved.fixed?.[id];
     if (p) return p;
     return c.fixed === 'left' || c.fixed === true ? 'left' : c.fixed === 'right' ? 'right' : 'none';
   };
 
   const visible = ordered.filter((b) => !hidden.has(b.id));
-  const shown: ColumnType<T>[] = visible.map(({ id, col }) => {
+
+  const shown: AnyCol<T>[] = visible.map(({ id, col }) => {
     const pin = pinOf(id, col);
-    const width = dragging?.id === id ? dragging.w : saved.widths?.[id] ?? col.width;
-    // Cột nhóm (có cột con) không đổi độ rộng được: độ rộng theo các cột con.
-    if ('children' in col) return { ...col, key: id, fixed: pin === 'none' ? undefined : pin };
+    // Cột nhóm (có cột con): áp ellipsis cho từng cột con và cho phép kéo từng cột con.
+    if ('children' in col && Array.isArray(col.children)) {
+      const groupChildren: ColumnType<T>[] = (col.children as ColumnType<T>[]).map((ch, j) => {
+        const cid = colId(ch, j);
+        const cw = saved.widths?.[cid] ?? numericWidth(ch.width, 120);
+        return {
+          ...ch,
+          key: cid,
+          width: cw,
+          ellipsis: ch.ellipsis === false ? false : { showTitle: false },
+          onHeaderCell: (c) => ({
+            ...ch.onHeaderCell?.(c),
+            onResizeStart: (clientX: number, w0: number, el: HTMLTableCellElement | null) =>
+              startColumnResize(cid, clientX, w0, el),
+            onResizeReset: () => resetColumnWidth(cid),
+          } as HTMLAttributes<HTMLElement>),
+        };
+      });
+      return { ...col, key: id, fixed: pin === 'none' ? undefined : pin, children: groupChildren };
+    }
+
+    const leaf = col as ColumnType<T>;
+    const width = saved.widths?.[id] ?? numericWidth(leaf.width, DEFAULT_COL_WIDTH);
     return {
-      ...col,
+      ...leaf,
       key: id,
       width,
       fixed: pin === 'none' ? undefined : pin,
+      ellipsis: leaf.ellipsis === false ? false : { showTitle: false },
       onHeaderCell: (c) => ({
-        ...col.onHeaderCell?.(c),
-        onResizing: (w: number) => setDragging({ id, w }),
-        onResizeEnd: (w: number) => {
-          setDragging(null);
-          update({ widths: { ...saved.widths, [id]: w } });
-        },
-      } as React.HTMLAttributes<HTMLElement>),
+        ...leaf.onHeaderCell?.(c),
+        onResizeStart: (clientX: number, w0: number, el: HTMLTableCellElement | null) =>
+          startColumnResize(id, clientX, w0, el),
+        onResizeReset: () => resetColumnWidth(id),
+      } as HTMLAttributes<HTMLElement>),
     };
   });
+
   // Cột ghim trái phải đứng đầu, ghim phải đứng cuối thì Ant Design mới hiển thị đúng.
-  const rank = (c: ColumnType<T>) => (c.fixed === 'left' ? 0 : c.fixed === 'right' ? 2 : 1);
+  const rank = (c: AnyCol<T>) => (c.fixed === 'left' ? 0 : c.fixed === 'right' ? 2 : 1);
   shown.sort((a, b) => rank(a) - rank(b));
-  const anyPinned = shown.some((c) => c.fixed);
   const pinnedRight = shown.some((c) => c.fixed === 'right');
+
+  // Tính tổng chiều rộng các cột để scroll.x ổn định khi kéo cột (không co bóp cột kế bên)
+  const totalWidth = useMemo(() => {
+    let sum = 44; // cột cài đặt
+    if (props.rowSelection) sum += 44;
+    if (props.expandable) sum += 44;
+    for (const c of shown) {
+      if ('children' in c && Array.isArray(c.children)) {
+        for (const ch of c.children as ColumnType<T>[]) {
+          sum += numericWidth(ch.width, 120);
+        }
+      } else {
+        sum += numericWidth(c.width, DEFAULT_COL_WIDTH);
+      }
+    }
+    return sum;
+  }, [shown, props.rowSelection, props.expandable]);
 
   const ids = ordered.map((b) => b.id);
   const move = (id: string, d: -1 | 1) => {
@@ -223,39 +462,67 @@ export default function DataTable<T extends object>({
   };
 
   const panel = (
-    <div style={{ width: 340 }}>
-      <Space style={{ marginBottom: 8, width: '100%', justifyContent: 'space-between' }}>
+    <div className="miho-dt-settings-panel">
+      <div className="miho-dt-settings-head">
         <Segmented<Density>
           size="small"
-          value={saved.size ?? (props.size as Density | undefined) ?? 'middle'}
-          options={[{ value: 'small', label: 'Gọn' }, { value: 'middle', label: 'Vừa' }, { value: 'large', label: 'Rộng' }]}
+          value={saved.size ?? (sizeProp as Density | undefined) ?? 'middle'}
+          options={[
+            { value: 'small', label: 'Gọn' },
+            { value: 'middle', label: 'Vừa' },
+            { value: 'large', label: 'Rộng' },
+          ]}
           onChange={(size) => update({ size })}
         />
-        <Button size="small" type="link" onClick={() => save.mutate(null)}>Về mặc định</Button>
-      </Space>
-      <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+        <Button size="small" type="link" onClick={() => save.mutate(null)}>
+          Về mặc định
+        </Button>
+      </div>
+      <div className="miho-dt-settings-list">
         {ordered.map(({ id, col }, i) => (
-          <Space key={id} style={{ display: 'flex', padding: '2px 0' }}>
+          <div key={id} className="miho-dt-settings-row">
             <Checkbox
               checked={!hidden.has(id)}
               disabled={!hidden.has(id) && visible.length <= 1}
               onChange={(e) => toggle(id, e.target.checked)}
             />
-            <Typography.Text ellipsis style={{ width: 150 }}>{colLabel(col, id)}</Typography.Text>
-            <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => move(id, -1)} />
-            <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={i === ordered.length - 1} onClick={() => move(id, 1)} />
+            <Typography.Text ellipsis className="miho-dt-settings-label">
+              {colLabel(col, id)}
+            </Typography.Text>
+            <Button
+              size="small"
+              type="text"
+              icon={<ArrowUp />}
+              aria-label="Di chuyển lên"
+              disabled={i === 0}
+              onClick={() => move(id, -1)}
+            />
+            <Button
+              size="small"
+              type="text"
+              icon={<ArrowDown />}
+              aria-label="Di chuyển xuống"
+              disabled={i === ordered.length - 1}
+              onClick={() => move(id, 1)}
+            />
             <Select<Pin>
               size="small"
-              style={{ width: 80 }}
+              className="miho-dt-settings-pin"
               value={pinOf(id, col)}
-              options={[{ value: 'none', label: 'Không ghim' }, { value: 'left', label: 'Ghim trái' }, { value: 'right', label: 'Ghim phải' }]}
+              options={[
+                { value: 'none', label: 'Không ghim' },
+                { value: 'left', label: 'Ghim trái' },
+                { value: 'right', label: 'Ghim phải' },
+              ]}
               popupMatchSelectWidth={false}
               onChange={(p) => update({ fixed: { ...saved.fixed, [id]: p } })}
             />
-          </Space>
+          </div>
         ))}
       </div>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>Kéo cạnh phải tiêu đề cột để đổi độ rộng.</Typography.Text>
+      <span className="miho-dt-settings-hint">
+        Kéo cạnh phải tiêu đề cột để đổi độ rộng; nhấp đúp để đặt lại.
+      </span>
     </div>
   );
 
@@ -264,10 +531,17 @@ export default function DataTable<T extends object>({
     width: 44,
     align: 'center',
     fixed: pinnedRight ? 'right' : undefined,
+    ellipsis: false,
     title: (
-      <Popover trigger="click" placement="bottomRight" title="Cột hiển thị" content={panel}>
-        <Tooltip title="Cài đặt cột">
-          <Button type="text" size="small" icon={<SettingOutlined />} aria-label="Cài đặt cột" />
+      <Popover trigger="click" placement="bottomRight" title="Cài đặt bảng" content={panel}>
+        <Tooltip title="Cài đặt cột & mật độ">
+          <Button
+            type="text"
+            size="small"
+            className="miho-dt-settings-btn"
+            icon={<SlidersHorizontal />}
+            aria-label="Cài đặt cột"
+          />
         </Tooltip>
       </Popover>
     ),
@@ -278,51 +552,83 @@ export default function DataTable<T extends object>({
   const leaves = shown.flatMap((c) =>
     'children' in c && Array.isArray(c.children)
       ? (c.children as ColumnType<T>[]).map((ch, j) => ({ id: colId(ch, j), align: ch.align }))
-      : [{ id: String(c.key), align: c.align }],
+      : [{ id: String(c.key), align: (c as ColumnType<T>).align }],
   );
   const lead = props.rowSelection ? 1 : 0;
   const summary = totals
-    ? () => totals.map((t, r) => {
-      const cells: ReactNode[] = lead ? [<Table.Summary.Cell key="sel" index={0} />] : [];
-      let labelled = false;
-      for (let i = 0; i < leaves.length;) {
-        const { id, align } = leaves[i];
-        if (t.values[id] !== undefined) {
-          cells.push(<Table.Summary.Cell key={id} index={lead + i} align={align}><b>{t.values[id]}</b></Table.Summary.Cell>);
-          i += 1;
-          continue;
-        }
-        let j = i;
-        while (j < leaves.length && t.values[leaves[j].id] === undefined) j += 1;
-        cells.push(
-          <Table.Summary.Cell key={id} index={lead + i} colSpan={j - i}>{!labelled && <b>{t.label}</b>}</Table.Summary.Cell>,
-        );
-        labelled = true;
-        i = j;
-      }
-      cells.push(<Table.Summary.Cell key="__settings" index={lead + leaves.length} />);
-      return <Table.Summary.Row key={r}>{cells}</Table.Summary.Row>;
-    })
+    ? () => (
+        <Table.Summary fixed="bottom">
+          {totals.map((t, r) => {
+            const cells: ReactNode[] = lead ? [<Table.Summary.Cell key="sel" index={0} />] : [];
+            let labelled = false;
+            for (let i = 0; i < leaves.length; ) {
+              const { id, align } = leaves[i];
+              if (t.values[id] !== undefined) {
+                cells.push(
+                  <Table.Summary.Cell key={id} index={lead + i} align={align}>
+                    <span className={align === 'right' ? 'tabular-nums' : undefined}>{t.values[id]}</span>
+                  </Table.Summary.Cell>,
+                );
+                i += 1;
+                continue;
+              }
+              let j = i;
+              while (j < leaves.length && t.values[leaves[j].id] === undefined) j += 1;
+              cells.push(
+                <Table.Summary.Cell key={id} index={lead + i} colSpan={j - i}>
+                  {!labelled && t.label}
+                </Table.Summary.Cell>,
+              );
+              labelled = true;
+              i = j;
+            }
+            cells.push(<Table.Summary.Cell key="__settings" index={lead + leaves.length} />);
+            return <Table.Summary.Row key={r}>{cells}</Table.Summary.Row>;
+          })}
+        </Table.Summary>
+      )
     : props.summary;
 
+  // Chuẩn hoá dữ liệu và cấu hình phân trang cho Footer cố định
+  const rawRows = (props.dataSource ?? []) as T[];
+  const pagConfig: TablePaginationConfig | null =
+    pagination === false
+      ? null
+      : pagination && typeof pagination === 'object'
+        ? pagination
+        : null;
+
+  // Nếu caller truyền pagination kiểu client-side (không truyền total/onChange server-side)
+  const isClientPaginated = Boolean(pagConfig && pagConfig.total === undefined && !pagConfig.onChange);
+  const effectiveCurrent = isClientPaginated ? localPage : (pagConfig?.current ?? 1);
+  const effectivePageSize = isClientPaginated ? localPageSize : (pagConfig?.pageSize ?? 20);
+  const effectiveTotal = pagConfig?.total ?? rawRows.length;
+
+  const displayedRows = useMemo(() => {
+    if (!isClientPaginated) return rawRows;
+    const start = (effectiveCurrent - 1) * effectivePageSize;
+    return rawRows.slice(start, start + effectivePageSize);
+  }, [isClientPaginated, rawRows, effectiveCurrent, effectivePageSize]);
+
+  const selectedCount = props.rowSelection?.selectedRowKeys?.length ?? 0;
+
   const mobileSwitcher = isMobile && (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+    <div className="miho-dt-mobile-switcher">
       <Segmented<MobileView>
         size="small"
         value={mobileView}
         onChange={setMobileView}
         options={[
-          { value: 'card', icon: <AppstoreOutlined />, label: 'Thẻ' },
-          { value: 'table', icon: <TableOutlined />, label: 'Bảng' },
+          { value: 'card', icon: <SquaresFour />, label: 'Thẻ' },
+          { value: 'table', icon: <TableIcon />, label: 'Bảng' },
         ]}
       />
     </div>
   );
 
-  // Mobile Card View (< 768px) khi không có rowSelection / expandable phức tạp
+  // Mobile Card View (< 768px) khi không có rowSelection phức tạp
   if (isMobile && mobileView === 'card' && !props.rowSelection) {
-    const rows = (props.dataSource ?? []) as T[];
-    const flatCols = visible.filter(({ col }) => !('children' in col));
+    const flatCols = visible.filter(({ col }) => !('children' in col)) as { id: string; col: ColumnType<T> }[];
     const actionCols = flatCols.filter(({ id, col }) => isActionCol(col, id));
     const dataCols = flatCols.filter(({ id, col }) => !isActionCol(col, id));
     const headCol = dataCols[0];
@@ -335,29 +641,26 @@ export default function DataTable<T extends object>({
       return String(idx);
     };
 
-    const pag = props.pagination && typeof props.pagination === 'object' ? props.pagination : null;
-
     return (
       <div>
         {mobileSwitcher}
         <Spin spinning={Boolean(props.loading)}>
-          {rows.length === 0 ? (
+          {displayedRows.length === 0 ? (
             <EmptyState description="Không có dữ liệu phù hợp" />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {rows.map((row, idx) => {
+            <div className="miho-dt-mobile-list">
+              {displayedRows.map((row, idx) => {
                 const rowEvents = props.onRow?.(row, idx);
                 const onCardClick = rowEvents?.onClick as (() => void) | undefined;
                 return (
                   <PressableCard
                     key={keyOf(row, idx)}
                     index={idx}
-                    className="miho-mobile-card"
+                    className={`miho-mobile-card${onCardClick ? ' miho-mobile-card-clickable' : ''}`}
                     onClick={onCardClick}
-                    style={{ cursor: onCardClick ? 'pointer' : undefined }}
                   >
-                    <div className="miho-mobile-card-row" style={{ alignItems: 'center' }}>
-                      <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
+                    <div className="miho-mobile-card-head">
+                      <div className="miho-mobile-card-title">
                         {headCol ? renderCell(headCol.col, row, idx) : `#${idx + 1}`}
                       </div>
                       {statusCol && <div>{renderCell(statusCol.col, row, idx)}</div>}
@@ -370,8 +673,7 @@ export default function DataTable<T extends object>({
                         <div key={id} className="miho-mobile-card-row">
                           <span className="miho-mobile-card-label">{colLabel(col, id)}</span>
                           <span
-                            className={`miho-mobile-card-val ${col.align === 'right' ? 'tabular-nums' : ''}`}
-                            style={{ fontWeight: col.align === 'right' ? 600 : 400 }}
+                            className={`miho-mobile-card-val${col.align === 'right' ? ' tabular-nums miho-mobile-card-val-num' : ''}`}
                           >
                             {rendered}
                           </span>
@@ -381,14 +683,7 @@ export default function DataTable<T extends object>({
 
                     {actionCols.length > 0 && (
                       <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'flex-end',
-                          gap: 6,
-                          paddingTop: 6,
-                          marginTop: 2,
-                          borderTop: '1px solid var(--border-subtle)',
-                        }}
+                        className="miho-mobile-card-actions"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {actionCols.map(({ id, col }) => (
@@ -401,19 +696,16 @@ export default function DataTable<T extends object>({
               })}
 
               {totals && totals.length > 0 && (
-                <div
-                  className="miho-mobile-card"
-                  style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
-                >
+                <div className="miho-mobile-card miho-mobile-card-total">
                   {totals.map((t, i) => (
-                    <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div key={i} className="miho-mobile-card-total-group">
                       <Typography.Text strong>{t.label}</Typography.Text>
                       {Object.entries(t.values).map(([k, val]) => {
                         const found = dataCols.find((c) => c.id === k);
                         return (
                           <div key={k} className="miho-mobile-card-row">
                             <span className="miho-mobile-card-label">{found ? colLabel(found.col, k) : k}</span>
-                            <span className="miho-mobile-card-val tabular-nums" style={{ fontWeight: 700 }}>
+                            <span className="miho-mobile-card-val tabular-nums miho-mobile-card-val-total">
                               {val}
                             </span>
                           </div>
@@ -427,14 +719,21 @@ export default function DataTable<T extends object>({
           )}
         </Spin>
 
-        {pag && (pag.total ?? 0) > (pag.pageSize ?? 20) && (
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+        {pagConfig && effectiveTotal > effectivePageSize && (
+          <div className="miho-dt-mobile-pag">
             <Pagination
               size="small"
-              current={pag.current}
-              pageSize={pag.pageSize}
-              total={pag.total}
-              onChange={pag.onChange}
+              current={effectiveCurrent}
+              pageSize={effectivePageSize}
+              total={effectiveTotal}
+              onChange={(p, s) => {
+                if (isClientPaginated) {
+                  setLocalPage(p);
+                  setLocalPageSize(s);
+                } else {
+                  pagConfig.onChange?.(p, s);
+                }
+              }}
               showSizeChanger={false}
             />
           </div>
@@ -443,21 +742,88 @@ export default function DataTable<T extends object>({
     );
   }
 
+  // Tính nhãn tổng số dòng cho thanh Footer cố định (phong cách "Hiển thị 1–20 trên 1.248 dòng")
+  const rangeStart = effectiveTotal === 0 ? 0 : (effectiveCurrent - 1) * effectivePageSize + 1;
+  const rangeEnd = Math.min(effectiveTotal, effectiveCurrent * effectivePageSize);
+  const totalText: ReactNode = pagConfig?.showTotal
+    ? pagConfig.showTotal(effectiveTotal, [rangeStart, rangeEnd])
+    : effectiveTotal > 0
+      ? `Hiển thị ${rangeStart.toLocaleString('vi-VN')}–${rangeEnd.toLocaleString('vi-VN')} trên ${effectiveTotal.toLocaleString('vi-VN')} dòng`
+      : '0 dòng';
+
+  const resolvedScroll = {
+    ...scroll,
+    x: scroll?.x ?? totalWidth,
+    ...(activeFill ? { y: bodyHeight } : {}),
+  };
+
   return (
-    <div>
+    <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`}>
       {mobileSwitcher}
-      <Table<T>
-        {...props}
-        summary={summary}
-        size={saved.size ?? props.size}
-        scroll={
-          (anyPinned || isMobile) && !props.scroll?.x
-            ? { ...props.scroll, x: 'max-content' }
-            : props.scroll
-        }
-        components={{ ...props.components, header: { ...props.components?.header, cell: ResizableTitle } }}
-        columns={[...shown, settingsCol]}
-      />
+      <div ref={frameRef} className="miho-dt-frame" data-scrolled={scrolled}>
+        <div ref={slotRef} className="miho-dt-body-slot">
+          <Table<T>
+            {...props}
+            className={`miho-dt-inner${props.className ? ` ${props.className}` : ''}`}
+            dataSource={displayedRows}
+            pagination={false}
+            footer={undefined}
+            tableLayout="fixed"
+            summary={summary}
+            size={saved.size ?? sizeProp ?? 'middle'}
+            scroll={resolvedScroll}
+            components={{
+              ...props.components,
+              header: { ...props.components?.header, cell: ResizableTitle },
+              body: { ...props.components?.body, cell: EllipsisBodyCell },
+            }}
+            columns={[...shown, settingsCol]}
+          />
+        </div>
+
+        {/* Đường gióng dọc hiện lên khi kéo đổi độ rộng cột */}
+        <div ref={guideRef} className="miho-dt-guide" data-visible="false" />
+
+        {/* Thanh Footer luôn ghim cố định ở đáy khung bảng */}
+        <div className="miho-dt-footer">
+          {footer ? (
+            <div className="miho-dt-footer-custom">{footer(displayedRows)}</div>
+          ) : (
+            <>
+              <div className="miho-dt-footer-left">
+                {selectedCount > 0 && (
+                  <span className="miho-dt-selected-pill tabular-nums">
+                    Đã chọn {selectedCount} dòng
+                  </span>
+                )}
+                <span className="tabular-nums">{totalText}</span>
+              </div>
+              <div className="miho-dt-footer-right">
+                {pagConfig && (
+                  <Pagination
+                    size="small"
+                    current={effectiveCurrent}
+                    pageSize={effectivePageSize}
+                    total={effectiveTotal}
+                    showSizeChanger={pagConfig.showSizeChanger ?? false}
+                    pageSizeOptions={pagConfig.pageSizeOptions ?? ['20', '50', '100']}
+                    showQuickJumper={pagConfig.showQuickJumper}
+                    disabled={Boolean(props.loading)}
+                    onChange={(p, s) => {
+                      if (isClientPaginated) {
+                        setLocalPage(p);
+                        setLocalPageSize(s);
+                      } else {
+                        pagConfig.onChange?.(p, s);
+                      }
+                    }}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Empty } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Plus } from '@phosphor-icons/react';
 
 /** Trạng thái trống rõ nghĩa tiếng Việt kèm nút hành động trực tiếp. */
 export default function EmptyState({
@@ -21,7 +21,7 @@ export default function EmptyState({
       style={{ padding: '24px 12px' }}
     >
       {actionLabel && onAction && (
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAction}>
+        <Button type="primary" icon={<Plus />} onClick={onAction}>
           {actionLabel}
         </Button>
       )}

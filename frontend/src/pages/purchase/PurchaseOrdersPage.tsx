@@ -3,7 +3,7 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { ClipboardText, MinusCircle, Package, Plus, Printer, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -13,6 +13,7 @@ import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumbe
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -370,7 +371,7 @@ export default function PurchaseOrdersPage() {
         placeholder="Tìm số đơn, tên NCC"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('purchase.order.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Tạo đơn mua</Button>}
+        extra={can('purchase.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn mua</Button>}
       >
         <RefSelect catalog="partners" params={{ kind: 'supplier' }} placeholder="Nhà cung cấp" style={{ width: 220 }}
           onChange={(v) => { setFilters((f) => ({ ...f, supplier_id: v })); setPage(1); }} />
@@ -414,7 +415,7 @@ export default function PurchaseOrdersPage() {
             {detail?.status === 'DRAFT' && can('purchase.order.delete') && (
               <Popconfirm title={`Xoá đơn nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => act.mutateAsync({ path: `/purchase-orders/${id}`, method: 'delete' })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && (
@@ -454,7 +455,7 @@ export default function PurchaseOrdersPage() {
               </Popconfirm>
             )}
             {detail && can('purchase.order.print') && (
-              <Button icon={<PrinterOutlined />} onClick={() => printPo(detail)}>In</Button>
+              <Button icon={<Printer />} onClick={() => printPo(detail)}>In</Button>
             )}
           </Space>
         )}
@@ -525,33 +526,49 @@ export default function PurchaseOrdersPage() {
         ) : (
           <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             {status === 'PENDING_APPROVAL' && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
+              <Alert type="info" showIcon className="miho-form-alert" message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
             )}
-            <Row gutter={12}>
-              <Col span={8}>
-                <Form.Item name="supplier_id" label="Nhà cung cấp" rules={[{ required: true, message: 'Chọn NCC' }]}>
-                  <RefSelect catalog="partners" params={{ kind: 'supplier' }} />
-                </Form.Item>
-              </Col>
-              <Col span={4}>
-                <Form.Item name="warehouse_id" label="Kho nhận" rules={[{ required: true, message: 'Chọn kho' }]}>
-                  <RefSelect catalog="warehouses" />
-                </Form.Item>
-              </Col>
-              <Col span={4}>
-                <Form.Item name="order_date" label="Ngày đặt"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} /></Form.Item>
-              </Col>
-              <Col span={4}>
-                <Form.Item name="expected_date" label="Dự kiến nhận"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item>
-              </Col>
-              <Col span={4}>
-                <Form.Item name="buyer_user_id" label="NV mua hàng"><RefSelect catalog="users" placeholder="Người lập" /></Form.Item>
-              </Col>
-              <Col span={12}><Form.Item name="payment_terms" label="Điều khoản thanh toán"><Input /></Form.Item></Col>
-              <Col span={12}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
-            </Row>
-            <Typography.Title level={5}>Dòng hàng</Typography.Title>
-            <Form.List name="lines">
+
+            <FormSection
+              title="Thông tin đơn mua hàng"
+              description="Nhà cung cấp, kho nhận, thời gian dự kiến và điều khoản thanh toán"
+              icon={<ClipboardText weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                <Col xs={24} md={8}>
+                  <Form.Item name="supplier_id" label="Nhà cung cấp" rules={[{ required: true, message: 'Chọn NCC' }]}>
+                    <RefSelect catalog="partners" params={{ kind: 'supplier' }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="warehouse_id" label="Kho nhận" rules={[{ required: true, message: 'Chọn kho' }]}>
+                    <RefSelect catalog="warehouses" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="order_date" label="Ngày đặt">
+                    <DatePicker format="DD/MM/YYYY" className="miho-full-width" allowClear={false} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="expected_date" label="Dự kiến nhận">
+                    <DatePicker format="DD/MM/YYYY" className="miho-full-width" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={4}>
+                  <Form.Item name="buyer_user_id" label="NV mua hàng"><RefSelect catalog="users" placeholder="Người lập" /></Form.Item>
+                </Col>
+                <Col xs={24} sm={12}><Form.Item name="payment_terms" label="Điều khoản thanh toán"><Input /></Form.Item></Col>
+                <Col xs={24} sm={12}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
+              </Row>
+            </FormSection>
+
+            <FormSection
+              title="Chi tiết hàng hoá & thanh toán"
+              description="Danh sách sản phẩm đặt mua, đơn giá chưa VAT, chiết khấu và thuế"
+              icon={<Package weight="duotone" />}
+            >
+              <Form.List name="lines">
               {(fields, { add, remove: del }) => (
                 <>
                   {fields.map((f, i) => {
@@ -586,11 +603,11 @@ export default function PurchaseOrdersPage() {
                         <Typography.Text style={{ display: 'inline-block', width: 130, textAlign: 'right', marginTop: 5 }}>
                           {fmtNumber(row ? row.net - row.alloc + row.tax : 0)}
                         </Typography.Text>
-                        {editable && fields.length > 1 && <MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
+                        {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
                       </Space>
                     );
                   })}
-                  {editable && <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>Thêm dòng</Button>}
+                  {editable && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
                 </>
               )}
             </Form.List>
@@ -602,10 +619,11 @@ export default function PurchaseOrdersPage() {
                     <Form.Item name="discount_amount" noStyle><InputNumber<number> min={0} style={{ width: 160 }} {...money} /></Form.Item>
                   </Descriptions.Item>
                   <Descriptions.Item label="Thuế GTGT">{fmtNumber(calc.tax)}</Descriptions.Item>
-                  <Descriptions.Item label="Tổng thanh toán"><b>{fmtNumber(calc.total)}</b></Descriptions.Item>
+                  <Descriptions.Item label="Tổng thanh toán"><b className="tabular-nums">{fmtNumber(calc.total)}</b></Descriptions.Item>
                 </Descriptions>
               </Col>
             </Row>
+            </FormSection>
           </Form>
         )}
       </CrudPopup>

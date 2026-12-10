@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Col, DatePicker, Descriptions, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
-import { EditOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { CaretLeft, CaretRight, PencilSimple } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -120,7 +120,7 @@ export default function PartnerDetail({ kind, id, onClose, onEdit }: {
       onClose={onClose}
       loading={partner.isLoading}
       title={p ? <Space>{p.code} — {p.name}{p.status === 'INACTIVE' && <Tag>Ngưng</Tag>}</Space> : 'Chi tiết đối tác'}
-      extra={p && onEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(p.id)}>Sửa</Button>}
+      extra={p && onEdit && <Button icon={<PencilSimple />} onClick={() => onEdit(p.id)}>Sửa</Button>}
     >
       {p && <Tabs items={tabs} destroyInactiveTabPane />}
     </CrudPopup>
@@ -454,8 +454,8 @@ function Pager({ q, size }: { q: { pageNo: number; prev?: () => void; next?: () 
   return (
     <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
       <Typography.Text type="secondary">Trang {q.pageNo} ({size} dòng / trang)</Typography.Text>
-      <Button icon={<LeftOutlined />} disabled={!q.prev || q.isFetching} onClick={q.prev}>Trước</Button>
-      <Button disabled={!q.next || q.isFetching} onClick={q.next}>Sau <RightOutlined /></Button>
+      <Button icon={<CaretLeft />} disabled={!q.prev || q.isFetching} onClick={q.prev}>Trước</Button>
+      <Button disabled={!q.next || q.isFetching} onClick={q.next}>Sau <CaretRight /></Button>
     </Space>
   );
 }

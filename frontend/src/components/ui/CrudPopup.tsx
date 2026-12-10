@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { App, Button, Drawer, Modal, Space } from 'antd';
+import { App, Button, Drawer, Modal } from 'antd';
 import { useIsMobile } from '@/theme';
 
 export type CrudPopupVariant = 'compact' | 'wide' | 'confirm';
@@ -28,7 +28,7 @@ export interface CrudPopupProps {
 
 /**
  * Popup chuẩn hoá toàn bộ thao tác CRUD trong Miho Manager:
- * - Desktop: `compact` / `confirm` dùng Modal; `wide` dùng Drawer trượt phải.
+ * - Desktop: mọi biến thể (`compact`, `wide`, `confirm`) dùng Modal căn chính giữa màn hình.
  * - Mobile (< 768px): tự động chuyển thành Bottom Sheet / Full-screen Sheet có drag handle & safe-area.
  */
 export default function CrudPopup({
@@ -75,13 +75,11 @@ export default function CrudPopup({
       : onOk
         ? (
           <div
-            style={{
-              display: 'flex',
-              flexDirection: isMobile && variant === 'confirm' ? 'column-reverse' : 'row',
-              justifyContent: 'flex-end',
-              gap: 8,
-              paddingBottom: isMobile ? 'env(safe-area-inset-bottom, 0px)' : 0,
-            }}
+            className={[
+              'miho-crud-footer',
+              isMobile ? 'miho-crud-footer--mobile' : '',
+              isMobile && variant === 'confirm' ? 'miho-crud-footer--mobile-confirm' : '',
+            ].filter(Boolean).join(' ')}
           >
             {!hideCancel && (
               <Button block={isMobile && variant === 'confirm'} onClick={handleClose} disabled={confirmLoading}>
@@ -114,7 +112,7 @@ export default function CrudPopup({
         height={variant === 'wide' ? '92dvh' : 'auto'}
         title={
           <div>
-            <div className="miho-sheet-handle" style={{ margin: '0 auto 10px' }} />
+            <div className="miho-sheet-handle" />
             <div>{title}</div>
           </div>
         }
@@ -122,9 +120,9 @@ export default function CrudPopup({
         footer={defaultFooter}
         styles={{
           wrapper: { height: variant === 'wide' ? '92dvh' : 'auto', maxHeight: '92dvh' },
-          header: { paddingTop: 10 },
-          body: { padding: '12px 16px', overflowY: 'auto' },
-          footer: { padding: '10px 16px' },
+          header: { paddingTop: 12 },
+          body: { padding: '16px', overflowX: 'hidden', overflowY: 'auto' },
+          footer: { padding: '12px 16px' },
         }}
       >
         {open ? children : null}
@@ -132,39 +130,24 @@ export default function CrudPopup({
     );
   }
 
-  // Desktop: `wide` dùng Drawer phải
-  if (variant === 'wide') {
-    return (
-      <Drawer
-        placement="right"
-        open={open}
-        onClose={handleClose}
-        destroyOnHidden
-        loading={loading}
-        width={width ?? 860}
-        title={title}
-        extra={extra}
-        footer={defaultFooter}
-      >
-        {open ? children : null}
-      </Drawer>
-    );
-  }
+  // Desktop: tất cả biến thể đều dùng Modal căn chính giữa màn hình
+  const resolvedWidth = width ?? (variant === 'wide' ? 860 : variant === 'confirm' ? 420 : 560);
 
-  // Desktop: `compact` / `confirm` dùng Modal căn giữa
   return (
     <Modal
       open={open}
       onCancel={handleClose}
+      centered
       destroyOnHidden
       loading={loading}
-      width={width ?? (variant === 'confirm' ? 420 : 560)}
+      width={resolvedWidth}
+      className={variant === 'wide' ? 'miho-crud-modal miho-crud-modal--wide' : 'miho-crud-modal'}
       title={
         extra ? (
-          <Space style={{ width: '100%', justifyContent: 'space-between', paddingRight: 28 }}>
+          <div className="miho-crud-modal-title-row">
             <span>{title}</span>
-            {extra}
-          </Space>
+            <div className="miho-crud-modal-title-extra">{extra}</div>
+          </div>
         ) : (
           title
         )

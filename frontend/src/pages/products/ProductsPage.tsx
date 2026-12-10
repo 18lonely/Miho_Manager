@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  App, Button, Card, Checkbox, Col, Divider, Form, Image, Input, InputNumber, Popconfirm, Radio, Row, Select,
+  App, Button, Card, Checkbox, Col, Form, Image, Input, InputNumber, Popconfirm, Radio, Row, Select,
   Space, Switch, Table, Tag, Tooltip, Typography,
 } from 'antd';
-import { DeleteOutlined, HomeOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { Barcode, Images, MinusCircle, Package, Plus, Scales, SlidersHorizontal, Stack, Trash, Warehouse } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useOptions, usePaged } from '@/api/hooks';
@@ -14,6 +14,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumb
 import DataTable from '@/components/DataTable';
 import LazyImage from '@/components/ui/LazyImage';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 
 interface ProductListItem {
   id: number;
@@ -176,7 +177,7 @@ export default function ProductsPage() {
         extra={can('product.product.create') && (
           <>
             <ImportExcel kind="product" onDone={reload} />
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+            <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
           </>
         )}
       >
@@ -216,7 +217,7 @@ export default function ProductsPage() {
             render: (_, r) => can('product.product.delete') && (
               <Popconfirm title={`Xoá ${r.code}?`} description="Chỉ xoá được SP chưa phát sinh chứng từ / bảng giá."
                 okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }} onConfirm={() => remove.mutateAsync(r.id)}>
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                <Button type="text" size="small" danger icon={<Trash />} />
               </Popconfirm>
             ),
           },
@@ -243,141 +244,206 @@ export default function ProductsPage() {
           });
         }}>
           <Form.Item name="version" hidden><Input /></Form.Item>
-          <Row gutter={12}>
-            <Col span={6}><Form.Item name="code" label="Mã SP"><Input placeholder="Để trống để tự sinh" /></Form.Item></Col>
-            <Col span={12}>
-              <Form.Item name="name" label="Tên sản phẩm" rules={[{ required: true, message: 'Nhập tên sản phẩm' }]}><Input /></Form.Item>
-            </Col>
-            <Col span={6}>
-              <Form.Item name="is_active" label="Đang bán" valuePropName="checked"><Switch /></Form.Item>
-            </Col>
-            <Col span={8}><Form.Item name="category_id" label="Danh mục"><RefSelect catalog="product-categories" /></Form.Item></Col>
-            <Col span={8}><Form.Item name="brand_id" label="Thương hiệu"><LookupSelect type="BRAND" /></Form.Item></Col>
-            <Col span={8}>
-              <Form.Item name="base_unit_id" label="ĐVT cơ sở (đơn vị lưu tồn)" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                <RefSelect catalog="units" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="tracking_type" label="Kiểu theo dõi"><Select options={TRACKING} /></Form.Item>
-            </Col>
-            <Col span={8}>
-              {tracking === 'LOT' && (
-                <Form.Item name="expiry_warning_days" label="Cảnh báo trước hạn dùng (ngày)">
-                  <InputNumber min={0} style={{ width: '100%' }} />
+
+          <FormSection
+            title="Thông tin cơ bản"
+            description="Định danh sản phẩm, phân loại danh mục và đơn vị tính cơ sở"
+            icon={<Package weight="duotone" />}
+          >
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={8}>
+                <Form.Item name="code" label="Mã sản phẩm">
+                  <Input placeholder="Để trống để tự sinh" />
                 </Form.Item>
+              </Col>
+              <Col xs={24} sm={16}>
+                <Form.Item name="name" label="Tên sản phẩm" rules={[{ required: true, message: 'Nhập tên sản phẩm' }]}>
+                  <Input placeholder="Nhập tên sản phẩm" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="category_id" label="Danh mục">
+                  <RefSelect catalog="product-categories" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="brand_id" label="Thương hiệu">
+                  <LookupSelect type="BRAND" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="base_unit_id" label="ĐVT cơ sở (lưu tồn)" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                  <RefSelect catalog="units" />
+                </Form.Item>
+              </Col>
+              <Col span={24}>
+                <Form.Item name="description" label="Mô tả">
+                  <Input.TextArea rows={2} placeholder="Mô tả ngắn gọn đặc tính, quy cách sản phẩm..." />
+                </Form.Item>
+              </Col>
+              <Col span={24}>
+                <div className="miho-switch-row">
+                  <div>
+                    <div className="miho-switch-row-label">Trạng thái đang bán</div>
+                    <div className="miho-switch-row-desc">Tắt nếu ngưng kinh doanh sản phẩm này</div>
+                  </div>
+                  <Form.Item name="is_active" valuePropName="checked">
+                    <Switch />
+                  </Form.Item>
+                </div>
+              </Col>
+            </Row>
+          </FormSection>
+
+          <FormSection
+            title="Theo dõi tồn kho & thuế suất"
+            description="Cấu hình quản lý lô/hạn dùng, serial và mức thuế mặc định khi mua bán"
+            icon={<Scales weight="duotone" />}
+          >
+            <Row gutter={[16, 0]}>
+              <Col xs={24} sm={8}>
+                <Form.Item name="tracking_type" label="Kiểu theo dõi">
+                  <Select options={TRACKING} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="sale_tax_rate_id" label="Thuế suất bán">
+                  <RefSelect catalog="tax-rates" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={8}>
+                <Form.Item name="purchase_tax_rate_id" label="Thuế suất mua">
+                  <RefSelect catalog="tax-rates" />
+                </Form.Item>
+              </Col>
+              {tracking === 'LOT' && (
+                <Col xs={24} sm={8}>
+                  <Form.Item name="expiry_warning_days" label="Cảnh báo trước hạn dùng (ngày)">
+                    <InputNumber min={0} className="miho-full-width tabular-nums" />
+                  </Form.Item>
+                </Col>
               )}
-            </Col>
-            <Col span={8} />
-            <Col span={8}><Form.Item name="sale_tax_rate_id" label="Thuế suất bán"><RefSelect catalog="tax-rates" /></Form.Item></Col>
-            <Col span={8}><Form.Item name="purchase_tax_rate_id" label="Thuế suất mua"><RefSelect catalog="tax-rates" /></Form.Item></Col>
-            <Col span={24}><Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item></Col>
-          </Row>
+            </Row>
+          </FormSection>
 
-          <Divider orientation="left">Đơn vị quy đổi</Divider>
-          <Form.List name="units">
-            {(fields, { add, remove: del }) => (
-              <>
-                {fields.map((f) => (
-                  <Space key={f.key} align="baseline" wrap>
-                    <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                      <RefSelect catalog="units" placeholder="ĐVT" style={{ width: 140 }} />
-                    </Form.Item>
-                    <Form.Item name={[f.name, 'factor']} rules={[{ required: true, message: 'Nhập hệ số' }]}>
-                      <InputNumber min={0} placeholder="= ? ĐVT cơ sở" style={{ width: 140 }} />
-                    </Form.Item>
-                    <Form.Item name={[f.name, 'barcode']}><Input placeholder="Barcode" style={{ width: 150 }} /></Form.Item>
-                    <Form.Item name={[f.name, 'list_price']}>
-                      <InputNumber min={0} placeholder="Giá bán riêng" style={{ width: 140 }} {...money} />
-                    </Form.Item>
-                    <Form.Item name={[f.name, 'is_default_sale']} valuePropName="checked"><Checkbox>Mặc định bán</Checkbox></Form.Item>
-                    <Form.Item name={[f.name, 'is_default_purchase']} valuePropName="checked"><Checkbox>Mặc định mua</Checkbox></Form.Item>
-                    <MinusCircleOutlined onClick={() => del(f.name)} />
-                  </Space>
-                ))}
-                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ factor: 1 })}>Thêm ĐVT quy đổi</Button>
-                <Typography.Paragraph type="secondary" style={{ marginTop: 4 }}>
-                  Vd: Thùng = 24 Lon thì chọn "Thùng", hệ số 24. Không nhập giá riêng thì giá = giá SKU × hệ số.
-                </Typography.Paragraph>
-              </>
-            )}
-          </Form.List>
+          <FormSection
+            title="Đơn vị quy đổi"
+            description="Vd: Thùng = 24 Lon thì chọn Thùng, hệ số 24. Không nhập giá riêng thì giá = giá SKU × hệ số."
+            icon={<Stack weight="duotone" />}
+          >
+            <Form.List name="units">
+              {(fields, { add, remove: del }) => (
+                <>
+                  {fields.map((f) => (
+                    <div key={f.key} className="miho-form-list-row">
+                      <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                        <RefSelect catalog="units" placeholder="ĐVT" style={{ width: 140 }} />
+                      </Form.Item>
+                      <Form.Item name={[f.name, 'factor']} rules={[{ required: true, message: 'Nhập hệ số' }]}>
+                        <InputNumber min={0} placeholder="= ? ĐVT cơ sở" className="tabular-nums" style={{ width: 140 }} />
+                      </Form.Item>
+                      <Form.Item name={[f.name, 'barcode']}><Input placeholder="Barcode" style={{ width: 150 }} /></Form.Item>
+                      <Form.Item name={[f.name, 'list_price']}>
+                        <InputNumber min={0} placeholder="Giá bán riêng" className="tabular-nums" style={{ width: 140 }} {...money} />
+                      </Form.Item>
+                      <Form.Item name={[f.name, 'is_default_sale']} valuePropName="checked"><Checkbox>Mặc định bán</Checkbox></Form.Item>
+                      <Form.Item name={[f.name, 'is_default_purchase']} valuePropName="checked"><Checkbox>Mặc định mua</Checkbox></Form.Item>
+                      <Button type="text" danger size="small" icon={<MinusCircle />} aria-label="Xoá dòng" onClick={() => del(f.name)} />
+                    </div>
+                  ))}
+                  <Button type="dashed" icon={<Plus />} onClick={() => add({ factor: 1 })}>Thêm ĐVT quy đổi</Button>
+                </>
+              )}
+            </Form.List>
+          </FormSection>
 
-          <Divider orientation="left">Thuộc tính biến thể</Divider>
-          <Form.List name="attributes">
-            {(fields, { add, remove: del }) => (
-              <>
-                {fields.map((f) => (
-                  <Space key={f.key} align="baseline" style={{ display: 'flex' }}>
-                    <Form.Item name={[f.name, 'name']} rules={[{ required: true, message: 'Nhập tên thuộc tính' }]}>
-                      <Input placeholder="Vd: Màu" style={{ width: 160 }} />
-                    </Form.Item>
-                    <Form.Item name={[f.name, 'values']} rules={[{ required: true, message: 'Nhập giá trị' }]}>
-                      <Select mode="tags" placeholder="Gõ giá trị rồi Enter, vd: Đỏ, Xanh" style={{ width: 560 }} open={false}
-                        tokenSeparators={[',']} />
-                    </Form.Item>
-                    <MinusCircleOutlined onClick={() => del(f.name)} />
-                  </Space>
-                ))}
-                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ values: [] })}>Thêm thuộc tính</Button>
-              </>
-            )}
-          </Form.List>
+          <FormSection
+            title="Thuộc tính biến thể"
+            description="Khai báo các thuộc tính như Màu sắc, Kích cỡ để tự động sinh tổ hợp SKU"
+            icon={<SlidersHorizontal weight="duotone" />}
+          >
+            <Form.List name="attributes">
+              {(fields, { add, remove: del }) => (
+                <>
+                  {fields.map((f) => (
+                    <div key={f.key} className="miho-form-list-row">
+                      <Form.Item name={[f.name, 'name']} rules={[{ required: true, message: 'Nhập tên thuộc tính' }]}>
+                        <Input placeholder="Vd: Màu" style={{ width: 160 }} />
+                      </Form.Item>
+                      <Form.Item name={[f.name, 'values']} rules={[{ required: true, message: 'Nhập giá trị' }]} style={{ flex: 1, minWidth: 240 }}>
+                        <Select mode="tags" placeholder="Gõ giá trị rồi Enter, vd: Đỏ, Xanh" className="miho-full-width" open={false}
+                          tokenSeparators={[',']} />
+                      </Form.Item>
+                      <Button type="text" danger size="small" icon={<MinusCircle />} aria-label="Xoá thuộc tính" onClick={() => del(f.name)} />
+                    </div>
+                  ))}
+                  <Button type="dashed" icon={<Plus />} onClick={() => add({ values: [] })}>Thêm thuộc tính</Button>
+                </>
+              )}
+            </Form.List>
+          </FormSection>
 
-          <Divider orientation="left">Biến thể (SKU)</Divider>
-          <Form.List name="variants">
-            {(fields) => (
-              <Table
-                size="small"
-                rowKey="key"
-                pagination={false}
-                dataSource={fields}
-                columns={[
-                  { title: 'Biến thể', key: 'v', render: (_, f) => {
-                    const vals: string[] = form.getFieldValue(['variants', f.name, 'values']) ?? [];
-                    return vals.length ? vals.join(' / ') : <Typography.Text type="secondary">(không có thuộc tính)</Typography.Text>;
-                  } },
-                  { title: 'Ảnh', key: 'img', width: 90, render: (_, f) => (
-                    <Form.Item name={[f.name, 'image_file_id']} noStyle>
-                      <Select allowClear placeholder="Chung" style={{ width: '100%' }} disabled={!editable || images.length === 0}
-                        options={images.map((img) => ({
-                          value: img.file_id,
-                          label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle', borderRadius: 4 }} />,
-                        }))} />
-                    </Form.Item>
-                  ) },
-                  { title: 'SKU', key: 'sku', width: 200, render: (_, f) => (
-                    <Form.Item name={[f.name, 'sku']} noStyle><Input placeholder="Tự sinh" /></Form.Item>
-                  ) },
-                  { title: 'Barcode', key: 'bc', width: 170, render: (_, f) => (
-                    <Form.Item name={[f.name, 'barcode']} noStyle><Input /></Form.Item>
-                  ) },
-                  { title: 'Giá niêm yết (chưa VAT)', key: 'p', width: 170, render: (_, f) => (
-                    <Form.Item name={[f.name, 'list_price']} noStyle><InputNumber min={0} style={{ width: '100%' }} {...money} /></Form.Item>
-                  ) },
-                  { title: 'Đang bán', key: 'a', width: 80, render: (_, f) => (
-                    <Form.Item name={[f.name, 'is_active']} valuePropName="checked" noStyle><Switch size="small" /></Form.Item>
-                  ) },
-                  { key: 'stock', width: 50, render: (_, f) => {
-                    const v: VariantForm = form.getFieldValue(['variants', f.name]);
-                    return v?.id ? (
-                      <Tooltip title="Vị trí & tồn tối thiểu theo kho">
-                        <Button size="small" icon={<HomeOutlined />} disabled={false}
-                          onClick={() => setStockFor({ id: v.id!, sku: v.sku ?? '' })} />
-                      </Tooltip>
-                    ) : null;
-                  } },
-                ]}
-              />
-            )}
-          </Form.List>
-          <Typography.Paragraph type="secondary" style={{ marginTop: 4 }}>
-            Mỗi tổ hợp thuộc tính là một SKU. Tổ hợp không bán thì tắt "Đang bán". Ảnh riêng của SKU chọn trong mục Ảnh sản phẩm
-            bên dưới (để trống thì dùng ảnh chung). Vị trí & tồn tối thiểu theo kho đặt được sau khi lưu.
-          </Typography.Paragraph>
+          <FormSection
+            title="Biến thể (SKU)"
+            description="Mỗi tổ hợp thuộc tính là một SKU. Tổ hợp không bán thì tắt Đang bán; ảnh riêng lấy từ mục Hình ảnh bên dưới."
+            icon={<Barcode weight="duotone" />}
+          >
+            <Form.List name="variants">
+              {(fields) => (
+                <Table
+                  size="small"
+                  rowKey="key"
+                  pagination={false}
+                  scroll={{ x: 'max-content' }}
+                  dataSource={fields}
+                  columns={[
+                    { title: 'Biến thể', key: 'v', render: (_, f) => {
+                      const vals: string[] = form.getFieldValue(['variants', f.name, 'values']) ?? [];
+                      return vals.length ? vals.join(' / ') : <Typography.Text type="secondary">(không có thuộc tính)</Typography.Text>;
+                    } },
+                    { title: 'Ảnh', key: 'img', width: 90, render: (_, f) => (
+                      <Form.Item name={[f.name, 'image_file_id']} noStyle>
+                        <Select allowClear placeholder="Chung" className="miho-full-width" disabled={!editable || images.length === 0}
+                          options={images.map((img) => ({
+                            value: img.file_id,
+                            label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle', borderRadius: 4 }} />,
+                          }))} />
+                      </Form.Item>
+                    ) },
+                    { title: 'SKU', key: 'sku', width: 190, render: (_, f) => (
+                      <Form.Item name={[f.name, 'sku']} noStyle><Input placeholder="Tự sinh" /></Form.Item>
+                    ) },
+                    { title: 'Barcode', key: 'bc', width: 160, render: (_, f) => (
+                      <Form.Item name={[f.name, 'barcode']} noStyle><Input /></Form.Item>
+                    ) },
+                    { title: 'Giá niêm yết (chưa VAT)', key: 'p', width: 170, render: (_, f) => (
+                      <Form.Item name={[f.name, 'list_price']} noStyle><InputNumber min={0} className="miho-full-width tabular-nums" {...money} /></Form.Item>
+                    ) },
+                    { title: 'Đang bán', key: 'a', width: 80, render: (_, f) => (
+                      <Form.Item name={[f.name, 'is_active']} valuePropName="checked" noStyle><Switch size="small" /></Form.Item>
+                    ) },
+                    { key: 'stock', width: 50, render: (_, f) => {
+                      const v: VariantForm = form.getFieldValue(['variants', f.name]);
+                      return v?.id ? (
+                        <Tooltip title="Vị trí & tồn tối thiểu theo kho">
+                          <Button size="small" icon={<Warehouse />} disabled={false}
+                            onClick={() => setStockFor({ id: v.id!, sku: v.sku ?? '' })} />
+                        </Tooltip>
+                      ) : null;
+                    } },
+                  ]}
+                />
+              )}
+            </Form.List>
+          </FormSection>
 
-          <Divider orientation="left">Ảnh sản phẩm</Divider>
-          <Form.Item name="images" noStyle><ImagesField disabled={!editable} /></Form.Item>
+          <FormSection
+            title="Hình ảnh sản phẩm"
+            description="Tải ảnh sản phẩm và chọn ảnh đại diện chính hiển thị trên danh sách"
+            icon={<Images weight="duotone" />}
+          >
+            <Form.Item name="images" noStyle><ImagesField disabled={!editable} /></Form.Item>
+          </FormSection>
         </Form>
       </CrudPopup>
 
@@ -403,7 +469,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
               <div>
                 <Radio value={i}>Ảnh chính</Radio>
                 {!disabled && (
-                  <Button type="text" size="small" danger icon={<DeleteOutlined />}
+                  <Button type="text" size="small" danger icon={<Trash />}
                     onClick={() => onChange?.(value.filter((_, j) => j !== i))} />
                 )}
               </div>

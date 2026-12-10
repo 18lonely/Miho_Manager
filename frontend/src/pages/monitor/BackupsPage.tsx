@@ -1,9 +1,10 @@
-import { Alert, App, Button, Card, Col, Popconfirm, Progress, Row, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import { CloudUploadOutlined, DownloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Col, Popconfirm, Progress, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import { CloudArrowUp, DownloadSimple, ShieldCheck } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { fmtDateTime } from '@/components/common';
+import DataTable from '@/components/DataTable';
 
 interface Job {
   id: number;
@@ -124,7 +125,7 @@ export default function BackupsPage() {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card title="Sao lưu" extra={can('monitor.backup.run') && (
         <Popconfirm title="Sao lưu CSDL ngay bây giờ?" okText="Sao lưu" cancelText="Huỷ" onConfirm={() => run.mutate()}>
-          <Button type="primary" icon={<CloudUploadOutlined />} loading={run.isPending} disabled={busy}>Sao lưu ngay</Button>
+          <Button type="primary" icon={<CloudArrowUp />} loading={run.isPending} disabled={busy}>Sao lưu ngay</Button>
         </Popconfirm>
       )}>
         <Typography.Paragraph type="secondary">
@@ -155,7 +156,7 @@ export default function BackupsPage() {
       </Card>
 
       <Card title="Job sao lưu" size="small">
-        <Table<Job> rowKey="id" size="small" pagination={false} dataSource={data?.jobs} loading={isFetching && !data}
+        <DataTable<Job> tableKey="backup-jobs" fillViewport={false} rowKey="id" size="small" pagination={false} dataSource={data?.jobs} loading={isFetching && !data}
           columns={[
             { title: 'Tên', dataIndex: 'name' },
             { title: 'Lịch (giờ VN)', dataIndex: 'cron', render: fmtCron },
@@ -170,7 +171,7 @@ export default function BackupsPage() {
       </Card>
 
       <Card title="Lịch sử sao lưu" size="small">
-        <Table<Run> rowKey="id" size="small" dataSource={runs} loading={isFetching && !data} pagination={{ pageSize: 20 }}
+        <DataTable<Run> tableKey="backup-runs" fillViewport={false} rowKey="id" size="small" dataSource={runs} loading={isFetching && !data} pagination={{ pageSize: 20 }}
           scroll={{ x: 1100 }}
           columns={[
             { title: '#', dataIndex: 'id', width: 60 },
@@ -213,13 +214,13 @@ export default function BackupsPage() {
                 <Space>
                   {can('monitor.backup.restore') && (
                     <Tooltip title="Kiểm tra khôi phục vào CSDL tạm">
-                      <Button size="small" icon={<SafetyCertificateOutlined />} loading={check.isPending && check.variables === r.id}
+                      <Button size="small" icon={<ShieldCheck />} loading={check.isPending && check.variables === r.id}
                         disabled={['QUEUED', 'RUNNING'].includes(r.restore_status ?? '')} onClick={() => check.mutate(r.id)} />
                     </Tooltip>
                   )}
                   {can('monitor.backup.download') && (
                     <Tooltip title="Tải bản sao lưu (đã mã hoá)">
-                      <Button size="small" icon={<DownloadOutlined />} loading={download.isPending && download.variables?.id === r.id}
+                      <Button size="small" icon={<DownloadSimple />} loading={download.isPending && download.variables?.id === r.id}
                         onClick={() => download.mutate(r)} />
                     </Tooltip>
                   )}

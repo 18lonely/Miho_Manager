@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Col, Form, Input, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { App, Button, Card, Col, Form, Input, Popconfirm, Row, Select, Space, Switch, Tag } from 'antd';
+import { Plus } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, applyFormErrors } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 export interface GlAccount {
@@ -96,11 +97,12 @@ export default function AccountsPage() {
 
   return (
     <Card title="Hệ thống tài khoản (TT99/2025)"
-      extra={can('accounting.account.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm TK cấp 1</Button>}>
+      extra={can('accounting.account.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm TK cấp 1</Button>}>
       <Space style={{ marginBottom: 12 }}>
         <Input.Search allowClear placeholder="Tìm theo số hiệu, tên TK" style={{ width: 300 }} onSearch={setSearch} />
       </Space>
-      <Table<Node>
+      <DataTable<Node>
+        tableKey="gl-accounts"
         rowKey="id" size="small" loading={isFetching} dataSource={tree} pagination={false}
         expandable={{ defaultExpandAllRows: true }} key={tree.length}
         columns={[

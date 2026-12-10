@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Card, DatePicker, Descriptions, Select, Space, Table, Tag, Typography } from 'antd';
-import { LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import type { Dayjs } from 'dayjs';
 import { useCursorPaged } from '@/api/hooks';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
@@ -93,8 +93,8 @@ export default function ActivityPage() {
         footer={() => (
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
             <Typography.Text type="secondary">Trang {list.pageNo}</Typography.Text>
-            <Button icon={<LeftOutlined />} disabled={!list.prev || list.isFetching} onClick={list.prev}>Trước</Button>
-            <Button disabled={!list.next || list.isFetching} onClick={list.next}>Sau <RightOutlined /></Button>
+            <Button icon={<CaretLeft />} disabled={!list.prev || list.isFetching} onClick={list.prev}>Trước</Button>
+            <Button disabled={!list.next || list.isFetching} onClick={list.next}>Sau <CaretRight /></Button>
             <Select value={pageSize} onChange={setPageSize} style={{ width: 120 }}
               options={[20, 50, 100, 200].map((n) => ({ value: n, label: `${n} / trang` }))} />
           </Space>

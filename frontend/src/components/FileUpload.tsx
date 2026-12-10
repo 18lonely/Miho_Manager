@@ -1,5 +1,5 @@
 import { App, Button, Upload } from 'antd';
-import { UploadOutlined } from '@ant-design/icons';
+import { UploadSimple } from '@phosphor-icons/react';
 import { api, problemOf } from '@/api/client';
 
 export interface UploadedFile {
@@ -48,7 +48,7 @@ export default function FileUpload({ onUploaded, accept = ACCEPT, label = 'Tải
         }
       }}
     >
-      <Button icon={<UploadOutlined />}>{label}</Button>
+      <Button icon={<UploadSimple />}>{label}</Button>
     </Upload>
   );
 }

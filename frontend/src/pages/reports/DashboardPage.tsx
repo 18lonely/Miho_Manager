@@ -1,17 +1,17 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Button, Card, Col, DatePicker, Empty, Row, Space, Tag, Typography } from 'antd';
 import {
-  ArrowRightOutlined,
-  AuditOutlined,
-  BankOutlined,
-  ExclamationCircleOutlined,
-  FundOutlined,
-  HomeOutlined,
-  RiseOutlined,
-  ShoppingCartOutlined,
-  SwapOutlined,
-  WalletOutlined,
-} from '@ant-design/icons';
+  ArrowRight,
+  ArrowsLeftRight,
+  Bank,
+  ChartLineUp,
+  ClipboardText,
+  ShoppingCart,
+  TrendUp,
+  Wallet,
+  Warehouse,
+  WarningCircle,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -218,7 +218,7 @@ export default function DashboardPage() {
                     title="Doanh thu thuần"
                     numericValue={d.profit.net_revenue}
                     sub={`Giá vốn ${money(d.profit.cogs)}`}
-                    icon={<RiseOutlined />}
+                    icon={<TrendUp size={18} />}
                     accent="var(--color-primary)"
                     accentSoft="var(--color-primary-soft)"
                     onClick={() => navigate('/reports/profit')}
@@ -230,7 +230,7 @@ export default function DashboardPage() {
                     title="Lãi gộp"
                     numericValue={d.profit.gross_profit}
                     sub={`Biên lãi gộp ${pct(d.profit.gross_margin)}`}
-                    icon={<FundOutlined />}
+                    icon={<ChartLineUp size={18} />}
                     accent="var(--color-comp-emerald)"
                     accentSoft="var(--color-comp-emerald-soft)"
                     onClick={() => navigate('/reports/profit')}
@@ -246,7 +246,7 @@ export default function DashboardPage() {
                     title="Số đơn bán"
                     numericValue={d.orders.count}
                     sub={`Giá trị TB/đơn ${money(d.orders.aov)}`}
-                    icon={<ShoppingCartOutlined />}
+                    icon={<ShoppingCart size={18} />}
                     accent="var(--color-triadic-azure)"
                     accentSoft="var(--color-triadic-azure-soft)"
                     onClick={() => navigate('/sales/orders')}
@@ -258,7 +258,7 @@ export default function DashboardPage() {
                     title="Tỷ lệ huỷ / trả"
                     textValue={`${pct(d.orders.cancel_rate)} / ${pct(d.orders.return_rate)}`}
                     sub={`${money(d.orders.cancelled)} đơn huỷ · ${money(d.orders.returned)} đơn trả / đổi`}
-                    icon={<SwapOutlined />}
+                    icon={<ArrowsLeftRight size={18} />}
                     accent="var(--color-analog-coral)"
                     accentSoft="var(--color-analog-coral-soft)"
                     onClick={() => navigate('/sales/returns')}
@@ -286,7 +286,7 @@ export default function DashboardPage() {
                   title="Tiền các quỹ"
                   numericValue={d.cash.total}
                   sub={d.cash.accounts.map((a) => `${a.name}: ${money(a.balance)}`).join(' · ')}
-                  icon={<WalletOutlined />}
+                  icon={<Wallet size={18} />}
                   accent="var(--color-triadic-amber)"
                   accentSoft="var(--color-triadic-amber-soft)"
                   onClick={() => navigate('/cash/book')}
@@ -300,7 +300,7 @@ export default function DashboardPage() {
                   title="Công nợ phải thu"
                   numericValue={d.receivable.balance}
                   sub={`Quá hạn ${money(d.receivable.overdue)}`}
-                  icon={<AuditOutlined />}
+                  icon={<ClipboardText size={18} />}
                   accent="var(--color-triadic-azure)"
                   accentSoft="var(--color-triadic-azure-soft)"
                   onClick={() => navigate('/debts/receivable')}
@@ -314,7 +314,7 @@ export default function DashboardPage() {
                   title="Công nợ phải trả"
                   numericValue={d.payable.balance}
                   sub={`Quá hạn ${money(d.payable.overdue)}`}
-                  icon={<BankOutlined />}
+                  icon={<Bank size={18} />}
                   accent="var(--color-analog-orchid)"
                   accentSoft="var(--color-analog-orchid-soft)"
                   onClick={() => navigate('/debts/payable')}
@@ -328,7 +328,7 @@ export default function DashboardPage() {
                   title="Giá trị tồn kho"
                   numericValue={d.stock_value}
                   sub="Tổng giá vốn hàng tồn"
-                  icon={<HomeOutlined />}
+                  icon={<Warehouse size={18} />}
                   accent="var(--color-comp-emerald)"
                   accentSoft="var(--color-comp-emerald-soft)"
                   onClick={() => navigate('/inventory/stock')}
@@ -361,7 +361,7 @@ export default function DashboardPage() {
         <Card
           title={
             <Space size={8}>
-              <ExclamationCircleOutlined style={{ color: 'var(--color-analog-coral)' }} />
+              <WarningCircle style={{ color: 'var(--color-analog-coral)' }} />
               <span>Cảnh báo cần xử lý</span>
               {alerts.length > 0 && <Tag color="error">{alerts.length}</Tag>}
             </Space>
@@ -403,7 +403,7 @@ export default function DashboardPage() {
                   <Button
                     type="link"
                     size="small"
-                    icon={<ArrowRightOutlined />}
+                    icon={<ArrowRight />}
                     iconPosition="end"
                     onClick={() => navigate(a.link)}
                   >

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { IconContext } from '@phosphor-icons/react';
 import { ConfigProvider, theme } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 
@@ -111,8 +112,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           controlHeight: isMobile ? 44 : 36,
         },
         Table: {
-          headerBg: mode === 'dark' ? '#261b23' : '#fdf2f6',
-          rowHoverBg: mode === 'dark' ? 'rgba(251, 113, 133, 0.12)' : '#fce7f3',
+          headerBg: mode === 'dark' ? '#211820' : '#fef9fb',
+          headerColor: mode === 'dark' ? '#9c8290' : '#8c6d7b',
+          borderColor: mode === 'dark' ? '#2c1f29' : '#f6e7ee',
+          rowHoverBg: mode === 'dark' ? 'rgba(251, 113, 133, 0.08)' : '#fff2f7',
+          rowSelectedBg: mode === 'dark' ? 'rgba(251, 113, 133, 0.16)' : '#ffe4ec',
+          rowSelectedHoverBg: mode === 'dark' ? 'rgba(251, 113, 133, 0.22)' : '#fce7f3',
         },
         Card: {
           borderRadiusLG: 12,
@@ -127,11 +132,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [mode, toggle, isMobile, isTablet],
   );
 
+  const iconCtxValue = useMemo(
+    () => ({ size: 16, weight: 'regular' as const }),
+    [],
+  );
+
   return (
     <ThemeContext.Provider value={ctxValue}>
-      <ConfigProvider locale={viVN} theme={antdTheme}>
-        {children}
-      </ConfigProvider>
+      <IconContext.Provider value={iconCtxValue}>
+        <ConfigProvider locale={viVN} theme={antdTheme}>
+          {children}
+        </ConfigProvider>
+      </IconContext.Provider>
     </ThemeContext.Provider>
   );
 }

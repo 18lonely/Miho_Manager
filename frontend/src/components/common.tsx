@@ -23,7 +23,12 @@ export function LookupTag({ type, code, id }: { type: string; code?: string | nu
 }
 
 export function ActiveTag({ active }: { active: boolean }) {
-  return active ? <Tag color="green">Đang dùng</Tag> : <Tag>Ngừng dùng</Tag>;
+  return (
+    <span className={`miho-status-pill ${active ? 'miho-status-pill-active' : 'miho-status-pill-inactive'}`}>
+      <span className="miho-status-dot" aria-hidden="true" />
+      {active ? 'Đang dùng' : 'Ngừng dùng'}
+    </span>
+  );
 }
 
 /** Ô chọn màu trả về chuỗi #RRGGBB (hoặc null). */

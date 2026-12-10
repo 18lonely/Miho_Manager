@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { App, Button, Card, Checkbox, Collapse, Form, Input, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 interface RoleRow {
@@ -147,8 +148,9 @@ export default function RolesPage() {
 
   return (
     <Card title="Vai trò & phân quyền"
-      extra={can('admin.role.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm vai trò</Button>}>
-      <Table<RoleRow>
+      extra={can('admin.role.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm vai trò</Button>}>
+      <DataTable<RoleRow>
+        tableKey="admin-roles"
         rowKey="id"
         loading={roles.isFetching}
         dataSource={roles.data}
@@ -164,11 +166,11 @@ export default function RolesPage() {
             key: 'a', width: 96, align: 'right',
             render: (_, r) => (
               <Space>
-                <Button size="small" type="text" icon={<EditOutlined />} onClick={() => open(r)} />
+                <Button size="small" type="text" icon={<PencilSimple />} onClick={() => open(r)} />
                 {can('admin.role.delete') && !r.is_system && (
                   <Popconfirm title="Xoá vai trò này?" okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }}
                     onConfirm={() => remove.mutate(r.id)}>
-                    <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                    <Button size="small" type="text" danger icon={<Trash />} />
                   </Popconfirm>
                 )}
               </Space>

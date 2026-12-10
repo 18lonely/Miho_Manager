@@ -13,6 +13,8 @@ export const MOTION_SPRING = {
   highlight: { type: 'spring', stiffness: 500, damping: 40 } as const,
   /** Mở Popup dạng compact/confirm */
   dialog: { type: 'spring', stiffness: 260, damping: 26 } as const,
+  /** Thu phóng / bung mở Ốc đảo nổi (Animate UI spring mượt, nảy nhẹ) */
+  island: { type: 'spring', stiffness: 360, damping: 28, mass: 0.9 } as const,
   /** Đếm số KPI trên Dashboard (không overshoot) */
   number: { type: 'spring', stiffness: 90, damping: 50 } as const,
 } as const;

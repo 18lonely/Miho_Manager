@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Form, Input, List, Space, Spin, Table, Tag, Typography } from 'antd';
-import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
+import { Alert, App, Button, Card, Form, Input, List, Space, Spin, Tag, Typography } from 'antd';
+import { CheckCircle, WarningCircle, XCircle } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 interface Period {
@@ -52,9 +53,9 @@ const COST_METHOD: Record<string, string> = {
 const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
 
 function CheckIcon({ c }: { c: Check }) {
-  if (c.ok) return <CheckCircleFilled style={{ color: 'var(--color-comp-emerald)' }} />;
-  if (c.blocking) return <CloseCircleFilled style={{ color: 'var(--color-danger)' }} />;
-  return <ExclamationCircleFilled style={{ color: 'var(--color-triadic-amber)' }} />;
+  if (c.ok) return <CheckCircle style={{ color: 'var(--color-comp-emerald)' }} />;
+  if (c.blocking) return <XCircle style={{ color: 'var(--color-danger)' }} />;
+  return <WarningCircle style={{ color: 'var(--color-triadic-amber)' }} />;
 }
 
 /** Hộp thoại đóng kỳ: chạy checklist, hiện lãi / lỗ dự kiến, xác nhận để kết chuyển 911 và đóng kỳ. */
@@ -149,7 +150,7 @@ export default function PeriodsPage() {
       <Typography.Paragraph type="secondary">
         Kỳ theo tháng, tự tạo khi có chứng từ đầu tiên trong tháng. Đóng kỳ theo thứ tự thời gian; chỉ mở lại được kỳ đã đóng gần nhất.
       </Typography.Paragraph>
-      <Table<Period> rowKey="id" size="small" loading={isFetching} dataSource={data} pagination={false}
+      <DataTable<Period> tableKey="accounting-periods" rowKey="id" size="small" loading={isFetching} dataSource={data} pagination={false}
         columns={[
           { title: 'Kỳ', dataIndex: 'code', width: 100 },
           { title: 'Từ ngày', dataIndex: 'start_date', width: 110, render: fmtDate },

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { App, Badge, Button, Empty, List, Popover, Typography } from 'antd';
-import { BellOutlined } from '@ant-design/icons';
+import { App, Button, Empty, List, Popover, Typography } from 'antd';
+import { Bell } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, getAccessToken, refreshSession } from '@/api/client';
@@ -66,8 +66,13 @@ async function listen(signal: AbortSignal, onEvent: () => void) {
   }
 }
 
+interface NotificationBellProps {
+  onOpenChange?: (open: boolean) => void;
+  onUnreadChange?: (unread: number) => void;
+}
+
 /** Chuông thông báo trên thanh đầu trang: số chưa đọc, danh sách gần nhất, hiện popup khi có thông báo mới. */
-export default function NotificationBell() {
+export default function NotificationBell({ onOpenChange, onUnreadChange }: NotificationBellProps = {}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { notification } = App.useApp();
@@ -126,34 +131,53 @@ export default function NotificationBell() {
     reload();
   };
 
+  const unread = data?.unread ?? 0;
+
+  useEffect(() => {
+    onUnreadChange?.(unread);
+  }, [unread, onUnreadChange]);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+
   const content = (
-    <div style={{ width: 'min(380px, calc(100vw - 32px))' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <Typography.Text strong>Thông báo</Typography.Text>
-        <Button type="link" size="small" disabled={!data?.unread} onClick={readAll}>Đánh dấu đã đọc tất cả</Button>
+    <div className="miho-notice-panel">
+      <div className="miho-notice-head">
+        <Typography.Text strong>
+          Thông báo{unread > 0 ? ` (${unread})` : ''}
+        </Typography.Text>
+        <Button type="link" size="small" disabled={!unread} onClick={readAll}>
+          Đánh dấu đã đọc tất cả
+        </Button>
       </div>
       {items.length ? (
         <List
           size="small"
-          style={{ maxHeight: 420, overflowY: 'auto' }}
+          className="miho-notice-list"
           dataSource={items}
           loadMore={hasNextPage && (
-            <div style={{ textAlign: 'center', marginTop: 8 }}>
-              <Button size="small" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>Xem thêm</Button>
+            <div className="miho-notice-more">
+              <Button size="small" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                Xem thêm
+              </Button>
             </div>
           )}
           renderItem={(n) => (
-            <List.Item style={{ cursor: 'pointer', paddingInline: 4 }} onClick={() => go(n)}>
+            <List.Item className="miho-notice-item" onClick={() => go(n)}>
               <List.Item.Meta
                 title={<Typography.Text strong={!n.read_at} type={n.read_at ? 'secondary' : undefined}>{n.title}</Typography.Text>}
                 description={
                   <>
                     {n.body && <div>{n.body}</div>}
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fmtDateTime(n.created_at)}</Typography.Text>
+                    <Typography.Text type="secondary" className="miho-notice-time">
+                      {fmtDateTime(n.created_at)}
+                    </Typography.Text>
                   </>
                 }
               />
-              {!n.read_at && <Badge status="processing" />}
+              {!n.read_at && <span className="miho-notice-unread-dot" aria-hidden="true" />}
             </List.Item>
           )}
         />
@@ -164,10 +188,19 @@ export default function NotificationBell() {
   );
 
   return (
-    <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen} content={content} arrow={false}>
-      <Badge count={data?.unread ?? 0} size="small" offset={[-2, 2]}>
-        <Button type="text" shape="circle" icon={<BellOutlined style={{ fontSize: 18 }} />} aria-label="Thông báo" />
-      </Badge>
+    <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={handleOpenChange} content={content} arrow={false}>
+      <Button
+        type="text"
+        shape="circle"
+        className="miho-icon-btn-dot"
+        icon={
+          <span className="miho-status-icon">
+            <Bell size={20} weight={open || unread > 0 ? 'fill' : 'regular'} />
+            {unread > 0 && <span className="miho-status-dot miho-status-dot-danger" aria-hidden="true" />}
+          </span>
+        }
+        aria-label={unread > 0 ? `Thông báo (${unread} chưa đọc)` : 'Thông báo'}
+      />
     </Popover>
   );
 }

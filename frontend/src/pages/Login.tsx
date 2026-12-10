@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Form, Input, Typography } from 'antd';
-import { LockOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
+import { Lock, Moon, Sun, User } from '@phosphor-icons/react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
@@ -71,7 +71,7 @@ export default function Login() {
         <Button
           type="text"
           shape="circle"
-          icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          icon={mode === 'dark' ? <Sun /> : <Moon />}
           title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
           aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
           onClick={toggle}
@@ -123,7 +123,7 @@ export default function Login() {
             >
               <Input
                 size="large"
-                prefix={<UserOutlined style={{ color: 'var(--text-muted)' }} />}
+                prefix={<User style={{ color: 'var(--text-muted)' }} />}
                 autoFocus
                 autoComplete="username"
                 placeholder="Nhập tên đăng nhập"
@@ -136,7 +136,7 @@ export default function Login() {
             >
               <Input.Password
                 size="large"
-                prefix={<LockOutlined style={{ color: 'var(--text-muted)' }} />}
+                prefix={<Lock style={{ color: 'var(--text-muted)' }} />}
                 autoComplete="current-password"
                 placeholder="Nhập mật khẩu"
               />
@@ -176,7 +176,7 @@ export default function Login() {
                 label="Tên đăng nhập"
                 rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
               >
-                <Input prefix={<UserOutlined />} autoFocus />
+                <Input prefix={<User />} autoFocus />
               </Form.Item>
               <Form.Item name="note" label="Ghi chú cho quản trị (vd số điện thoại liên hệ)">
                 <Input maxLength={255} />

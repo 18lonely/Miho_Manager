@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
-import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
+import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -106,7 +106,7 @@ export default function PriceListsPage() {
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
         extra={can('sales.price_list.create') && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit('new')}>Thêm bảng giá</Button>
+          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm bảng giá</Button>
         )}
       >
         <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" style={{ width: 180 }}
@@ -138,7 +138,7 @@ export default function PriceListsPage() {
             render: (_, r) => can('sales.price_list.delete') && (
               <Popconfirm title={`Xoá bảng giá ${r.code}?`} okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }}
                 onConfirm={() => remove.mutateAsync(r.id)}>
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                <Button type="text" size="small" danger icon={<Trash />} />
               </Popconfirm>
             ),
           },
@@ -205,10 +205,10 @@ export default function PriceListsPage() {
                           formatter={(v) => fmtNumber(v as number)} parser={(v) => Number((v ?? '').replace(/\D/g, ''))} />
                       </Form.Item>
                     </Col>
-                    <Col><MinusCircleOutlined style={{ marginTop: 9 }} onClick={() => del(f.name)} /></Col>
+                    <Col><MinusCircle style={{ marginTop: 9 }} onClick={() => del(f.name)} /></Col>
                   </Row>
                 ))}
-                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add()}>Thêm dòng giá</Button>
+                <Button type="dashed" icon={<Plus />} onClick={() => add()}>Thêm dòng giá</Button>
               </>
             )}
           </Form.List>

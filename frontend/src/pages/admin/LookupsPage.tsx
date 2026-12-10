@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography, theme } from 'antd';
-import { DeleteOutlined, EditOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
+import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Popconfirm, Row, Space, Switch, Tag, Tooltip, Typography, theme } from 'antd';
+import { Lock, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import type { LookupValue } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, ColorField, ColorTag, applyFormErrors } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 
 interface LookupType {
@@ -77,7 +78,7 @@ export default function LookupsPage() {
   return (
     <Row gutter={16}>
       <Col xs={24} md={8} lg={7}>
-        <Card title="Loại danh mục" loading={types.isLoading} styles={{ body: { padding: 0 } }}>
+        <Card title="Loại danh mục" loading={types.isLoading} style={{ height: '100%', display: 'flex', flexDirection: 'column' }} styles={{ body: { padding: 0, flex: 1, overflowY: 'auto', minHeight: 0 } }}>
           <List
             dataSource={types.data}
             renderItem={(t) => (
@@ -86,7 +87,7 @@ export default function LookupsPage() {
                 style={{ cursor: 'pointer', padding: '10px 16px', background: t.id === current?.id ? token.controlItemBgActive : undefined }}
               >
                 <Space>
-                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><LockOutlined style={{ color: 'var(--text-muted)' }} /></Tooltip>}
+                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><Lock style={{ color: 'var(--text-muted)' }} /></Tooltip>}
                   <span>{t.name}</span>
                 </Space>
                 <Badge count={t.value_count} showZero color="var(--bg-subtle)" style={{ color: 'var(--text-secondary)' }} />
@@ -98,9 +99,10 @@ export default function LookupsPage() {
       <Col xs={24} md={16} lg={17}>
         <Card
           title={current ? <Space>{current.name}<Typography.Text type="secondary" code>{current.code}</Typography.Text></Space> : 'Giá trị'}
-          extra={canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm giá trị</Button>}
+          extra={canAdd && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm giá trị</Button>}
         >
-          <Table<LookupValue>
+          <DataTable<LookupValue>
+            tableKey="lookup-values"
             rowKey="id"
             size="middle"
             loading={values.isFetching}
@@ -115,11 +117,11 @@ export default function LookupsPage() {
                 key: 'a', width: 96, align: 'right',
                 render: (_, r) => (
                   <Space>
-                    {can('catalog.lookup.update') && <Button size="small" type="text" icon={<EditOutlined />} onClick={() => open(r)} />}
+                    {can('catalog.lookup.update') && <Button size="small" type="text" icon={<PencilSimple />} onClick={() => open(r)} />}
                     {can('catalog.lookup.delete') && !r.is_system && (
                       <Popconfirm title="Xoá giá trị này?" okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }}
                         onConfirm={() => remove.mutate(r.id)}>
-                        <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                        <Button size="small" type="text" danger icon={<Trash />} />
                       </Popconfirm>
                     )}
                   </Space>

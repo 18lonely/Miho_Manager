@@ -3,12 +3,13 @@ import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select,
   Space, Table, Tag, Typography,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Bank, ListChecks, Plus, Printer, Trash, UserSwitch, Wallet } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FormSection from '@/components/ui/FormSection';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
@@ -270,9 +271,9 @@ export default function CashVouchersPage() {
         onReload={() => list.refetch()}
         extra={can('cash.voucher.create') && (
           <Space>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
-            <Button icon={<PlusOutlined />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
+            <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
+            <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
+            <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
           </Space>
         )}
       >
@@ -318,7 +319,7 @@ export default function CashVouchersPage() {
             {detail?.status === 'DRAFT' && can('cash.voucher.delete') && (
               <Popconfirm title={`Xoá phiếu nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => act.mutateAsync({ path: `/cash-vouchers/${detail.id}`, del: true })}>
-                <Button danger icon={<DeleteOutlined />}>Xoá nháp</Button>
+                <Button danger icon={<Trash />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && (
@@ -337,7 +338,7 @@ export default function CashVouchersPage() {
               <Button danger onClick={() => { cancelForm.resetFields(); setCancelling(true); }}>Huỷ phiếu</Button>
             )}
             {detail && detail.status !== 'DRAFT' && can('cash.voucher.print') && (
-              <Button icon={<PrinterOutlined />} onClick={() => printVoucher(detail, company)}>In</Button>
+              <Button icon={<Printer />} onClick={() => printVoucher(detail, company)}>In</Button>
             )}
           </Space>
         )}
@@ -387,90 +388,128 @@ export default function CashVouchersPage() {
           </>
         ) : (
           <Form form={form} layout="vertical">
-            <Row gutter={12}>
-              <Col span={8}>
-                <Form.Item name="cash_account_id" label={vtype === 'TRANSFER' ? 'Quỹ chuyển' : 'Quỹ'} rules={[{ required: true, message: 'Chọn quỹ' }]}>
-                  <RefSelect catalog="cash-accounts" />
-                </Form.Item>
-              </Col>
-              {vtype === 'TRANSFER' ? (
-                <Col span={8}>
-                  <Form.Item name="to_cash_account_id" label="Quỹ nhận" rules={[{ required: true, message: 'Chọn quỹ nhận' }]}>
+            <FormSection
+              title="Quỹ & giá trị giao dịch"
+              description="Chọn tài khoản quỹ, phân loại thu/chi, ngày chứng từ và số tiền"
+              icon={<Wallet weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                <Col xs={24} sm={8}>
+                  <Form.Item name="cash_account_id" label={vtype === 'TRANSFER' ? 'Quỹ chuyển' : 'Quỹ'} rules={[{ required: true, message: 'Chọn quỹ' }]}>
                     <RefSelect catalog="cash-accounts" />
                   </Form.Item>
                 </Col>
-              ) : (
-                <Col span={8}>
-                  <Form.Item name="category_id" label={vtype === 'RECEIPT' ? 'Loại thu' : 'Loại chi'} rules={[{ required: true, message: 'Chọn loại' }]}>
-                    <LookupSelect type={vtype === 'PAYMENT' ? 'CASH_OUT_TYPE' : 'CASH_IN_TYPE'} />
-                  </Form.Item>
-                </Col>
-              )}
-              <Col span={4}>
-                <Form.Item name="doc_date" label="Ngày"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} /></Form.Item>
-              </Col>
-              <Col span={4}>
-                <Form.Item name="amount" label="Số tiền" rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                  <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
-                </Form.Item>
-              </Col>
-              {vtype !== 'TRANSFER' && (
-                <>
-                  <Col span={5}>
-                    <Form.Item name="object_type" label="Đối tượng">
-                      <Select options={OBJECTS} onChange={() => { form.setFieldsValue({ partner_id: undefined, employee_id: undefined }); setAlloc({}); }} />
+                {vtype === 'TRANSFER' ? (
+                  <Col xs={24} sm={8}>
+                    <Form.Item name="to_cash_account_id" label="Quỹ nhận" rules={[{ required: true, message: 'Chọn quỹ nhận' }]}>
+                      <RefSelect catalog="cash-accounts" />
                     </Form.Item>
                   </Col>
-                  {partnerKind && (
-                    <Col span={9}>
-                      <Form.Item name="partner_id" label="Tên đối tượng" rules={[{ required: true, message: 'Chọn đối tượng' }]}>
-                        <RefSelect catalog="partners" params={{ kind: partnerKind }} onChange={(v) => { form.setFieldValue('partner_id', v); setAlloc({}); }} />
-                      </Form.Item>
-                    </Col>
-                  )}
-                  {objectType === 'EMPLOYEE' && (
-                    <Col span={9}>
-                      <Form.Item name="employee_id" label="Nhân viên" rules={[{ required: true, message: 'Chọn nhân viên' }]}>
-                        <RefSelect catalog="users" />
-                      </Form.Item>
-                    </Col>
-                  )}
-                  <Col span={partnerKind || objectType === 'EMPLOYEE' ? 10 : 19}>
-                    <Form.Item name="payer_receiver_name" label={vtype === 'RECEIPT' ? 'Người nộp tiền' : 'Người nhận tiền'}><Input /></Form.Item>
+                ) : (
+                  <Col xs={24} sm={8}>
+                    <Form.Item name="category_id" label={vtype === 'RECEIPT' ? 'Loại thu' : 'Loại chi'} rules={[{ required: true, message: 'Chọn loại' }]}>
+                      <LookupSelect type={vtype === 'PAYMENT' ? 'CASH_OUT_TYPE' : 'CASH_IN_TYPE'} />
+                    </Form.Item>
                   </Col>
-                </>
-              )}
-              <Col span={16}><Form.Item name="reason" label="Lý do" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item></Col>
-              <Col span={8}><Form.Item name="payer_receiver_address" label="Địa chỉ"><Input /></Form.Item></Col>
-              <Col span={5}>
-                <Form.Item name="payment_method" label="Hình thức">
-                  <Select options={[{ value: 'CASH', label: 'Tiền mặt' }, { value: 'TRANSFER', label: 'Chuyển khoản' }]} />
-                </Form.Item>
-              </Col>
-              <Col span={7}><Form.Item name="bank_reference" label="Mã giao dịch ngân hàng"><Input /></Form.Item></Col>
-              <Col span={4}>
-                <Form.Item name="attached_doc_count" label="Kèm chứng từ gốc"><InputNumber<number> min={0} style={{ width: '100%' }} /></Form.Item>
-              </Col>
-              {vtype !== 'TRANSFER' && (
-                <Col span={8}>
-                  <Form.Item name="counter_account_id" label="TK đối ứng" tooltip="Bỏ trống = mặc định theo loại thu / chi">
-                    <RefSelect catalog="gl-accounts" placeholder={detail ? `Đang dùng: ${vtype === 'RECEIPT' ? detail.credit_account_code : detail.debit_account_code}` : 'Theo loại thu / chi'} />
+                )}
+                <Col xs={12} sm={4}>
+                  <Form.Item name="doc_date" label="Ngày">
+                    <DatePicker format="DD/MM/YYYY" className="miho-full-width" allowClear={false} />
                   </Form.Item>
                 </Col>
-              )}
-            </Row>
+                <Col xs={12} sm={4}>
+                  <Form.Item name="amount" label="Số tiền" rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                    <InputNumber<number> min={0} className="miho-full-width tabular-nums" {...money} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </FormSection>
+
+            <FormSection
+              title="Đối tượng & nội dung"
+              description="Thông tin người nộp/nhận tiền, địa chỉ và lý do phát sinh"
+              icon={<UserSwitch weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                {vtype !== 'TRANSFER' && (
+                  <>
+                    <Col xs={24} sm={6}>
+                      <Form.Item name="object_type" label="Đối tượng">
+                        <Select options={OBJECTS} onChange={() => { form.setFieldsValue({ partner_id: undefined, employee_id: undefined }); setAlloc({}); }} />
+                      </Form.Item>
+                    </Col>
+                    {partnerKind && (
+                      <Col xs={24} sm={9}>
+                        <Form.Item name="partner_id" label="Tên đối tượng" rules={[{ required: true, message: 'Chọn đối tượng' }]}>
+                          <RefSelect catalog="partners" params={{ kind: partnerKind }} onChange={(v) => { form.setFieldValue('partner_id', v); setAlloc({}); }} />
+                        </Form.Item>
+                      </Col>
+                    )}
+                    {objectType === 'EMPLOYEE' && (
+                      <Col xs={24} sm={9}>
+                        <Form.Item name="employee_id" label="Nhân viên" rules={[{ required: true, message: 'Chọn nhân viên' }]}>
+                          <RefSelect catalog="users" />
+                        </Form.Item>
+                      </Col>
+                    )}
+                    <Col xs={24} sm={partnerKind || objectType === 'EMPLOYEE' ? 9 : 18}>
+                      <Form.Item name="payer_receiver_name" label={vtype === 'RECEIPT' ? 'Người nộp tiền' : 'Người nhận tiền'}><Input /></Form.Item>
+                    </Col>
+                  </>
+                )}
+                <Col xs={24} sm={16}>
+                  <Form.Item name="reason" label="Lý do" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item>
+                </Col>
+                <Col xs={24} sm={8}>
+                  <Form.Item name="payer_receiver_address" label="Địa chỉ"><Input /></Form.Item>
+                </Col>
+              </Row>
+            </FormSection>
+
+            <FormSection
+              title="Thanh toán & hạch toán"
+              description="Hình thức thanh toán, mã giao dịch ngân hàng và tài khoản đối ứng"
+              icon={<Bank weight="duotone" />}
+            >
+              <Row gutter={[16, 0]}>
+                <Col xs={24} sm={6}>
+                  <Form.Item name="payment_method" label="Hình thức">
+                    <Select options={[{ value: 'CASH', label: 'Tiền mặt' }, { value: 'TRANSFER', label: 'Chuyển khoản' }]} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={6}>
+                  <Form.Item name="bank_reference" label="Mã giao dịch ngân hàng"><Input /></Form.Item>
+                </Col>
+                <Col xs={24} sm={4}>
+                  <Form.Item name="attached_doc_count" label="Kèm chứng từ gốc">
+                    <InputNumber<number> min={0} className="miho-full-width tabular-nums" />
+                  </Form.Item>
+                </Col>
+                {vtype !== 'TRANSFER' && (
+                  <Col xs={24} sm={8}>
+                    <Form.Item name="counter_account_id" label="TK đối ứng" tooltip="Bỏ trống = mặc định theo loại thu / chi">
+                      <RefSelect catalog="gl-accounts" placeholder={detail ? `Đang dùng: ${vtype === 'RECEIPT' ? detail.credit_account_code : detail.debit_account_code}` : 'Theo loại thu / chi'} />
+                    </Form.Item>
+                  </Col>
+                )}
+              </Row>
+            </FormSection>
+
             {allocatable && (
-              <>
-                <Space style={{ marginBottom: 8 }}>
-                  <Typography.Title level={5} style={{ margin: 0 }}>Cấn trừ chứng từ còn nợ</Typography.Title>
+              <FormSection
+                title="Cấn trừ chứng từ còn nợ"
+                description={`Đã phân bổ ${fmtNumber(allocTotal)} / ${fmtNumber(amount ?? 0)}${allocTotal < (amount ?? 0) ? ` · còn ${fmtNumber((amount ?? 0) - allocTotal)} ghi trả trước` : ''}`}
+                icon={<ListChecks weight="duotone" />}
+                extra={(
                   <Button size="small" onClick={autoAllocate} disabled={!amount}>Tự phân bổ (hạn cũ trước)</Button>
-                  <Typography.Text type={allocTotal > (amount ?? 0) ? 'danger' : 'secondary'}>
-                    Đã phân bổ {fmtNumber(allocTotal)} / {fmtNumber(amount ?? 0)}
-                    {allocTotal < (amount ?? 0) && ` · còn ${fmtNumber((amount ?? 0) - allocTotal)} ghi trả trước`}
-                  </Typography.Text>
-                </Space>
+                )}
+              >
+                {allocTotal > (amount ?? 0) && (
+                  <Alert type="error" showIcon className="miho-form-alert"
+                    message={`Số tiền phân bổ (${fmtNumber(allocTotal)}) vượt quá số tiền phiếu (${fmtNumber(amount ?? 0)})`} />
+                )}
                 {detail && detail.allocations.length > 0 && Object.keys(alloc).length === 0 && (
-                  <Alert type="info" showIcon style={{ marginBottom: 8 }}
+                  <Alert type="info" showIcon className="miho-form-alert"
                     message={`Phiếu nháp đang cấn trừ: ${detail.allocations.map((a) => `${a.doc_code ?? a.doc_id} ${fmtNumber(a.amount)}`).join('; ')}. Lưu lại sẽ thay bằng phân bổ bên dưới.`} />
                 )}
                 <Table<OpenItem>
@@ -486,12 +525,12 @@ export default function CashVouchersPage() {
                     { title: 'Diễn giải', dataIndex: 'description' },
                     { title: 'Còn nợ', dataIndex: 'open_amount', width: 120, align: 'right', render: fmtNumber },
                     { title: 'Cấn trừ', key: 'a', width: 150, render: (_, r) => (
-                      <InputNumber<number> min={0} max={Number(r.open_amount)} style={{ width: '100%' }} {...money}
+                      <InputNumber<number> min={0} max={Number(r.open_amount)} className="miho-full-width tabular-nums" {...money}
                         value={alloc[r.id]} onChange={(v) => setAlloc((m) => ({ ...m, [r.id]: v ?? 0 }))} />
                     ) },
                   ]}
                 />
-              </>
+              </FormSection>
             )}
           </Form>
         )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Card, DatePicker, Select, Space, Switch, Tag, Typography } from 'antd';
-import { LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCursorPaged, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
@@ -121,8 +121,8 @@ function StockCardDrawer({ target, onClose }: {
         footer={() => (
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
             <Typography.Text type="secondary">Trang {card.pageNo} (100 dòng / trang)</Typography.Text>
-            <Button icon={<LeftOutlined />} disabled={!card.prev || card.isFetching} onClick={card.prev}>Trước</Button>
-            <Button disabled={!card.next || card.isFetching} onClick={card.next}>Sau <RightOutlined /></Button>
+            <Button icon={<CaretLeft />} disabled={!card.prev || card.isFetching} onClick={card.prev}>Trước</Button>
+            <Button disabled={!card.next || card.isFetching} onClick={card.next}>Sau <CaretRight /></Button>
           </Space>
         )}
         columns={[
