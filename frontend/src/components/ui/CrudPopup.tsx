@@ -109,19 +109,24 @@ export default function CrudPopup({
         placement="bottom"
         open={open}
         onClose={handleClose}
-        destroyOnClose
+        destroyOnHidden
         loading={loading}
-        height={variant === 'wide' ? '94dvh' : 'auto'}
-        title={title}
+        height={variant === 'wide' ? '92dvh' : 'auto'}
+        title={
+          <div>
+            <div className="miho-sheet-handle" style={{ margin: '0 auto 10px' }} />
+            <div>{title}</div>
+          </div>
+        }
         extra={extra}
         footer={defaultFooter}
         styles={{
-          wrapper: { maxHeight: '94dvh' },
-          body: { padding: '12px 16px' },
+          wrapper: { height: variant === 'wide' ? '92dvh' : 'auto', maxHeight: '92dvh' },
+          header: { paddingTop: 10 },
+          body: { padding: '12px 16px', overflowY: 'auto' },
           footer: { padding: '10px 16px' },
         }}
       >
-        <div className="miho-sheet-handle" style={{ marginTop: -4, marginBottom: 12 }} />
         {open ? children : null}
       </Drawer>
     );
@@ -134,7 +139,7 @@ export default function CrudPopup({
         placement="right"
         open={open}
         onClose={handleClose}
-        destroyOnClose
+        destroyOnHidden
         loading={loading}
         width={width ?? 860}
         title={title}
@@ -151,7 +156,7 @@ export default function CrudPopup({
     <Modal
       open={open}
       onCancel={handleClose}
-      destroyOnClose
+      destroyOnHidden
       loading={loading}
       width={width ?? (variant === 'confirm' ? 420 : 560)}
       title={

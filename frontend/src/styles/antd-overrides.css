@@ -60,12 +60,12 @@
 .ant-modal .ant-modal-content {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popup);
-  background: var(--bg-surface);
+  background: var(--bg-surface) !important;
   border: 1px solid var(--border-subtle);
 }
 
 .ant-drawer .ant-drawer-content {
-  background: var(--bg-surface);
+  background: var(--bg-surface) !important;
 }
 
 .ant-drawer-bottom .ant-drawer-content-wrapper {

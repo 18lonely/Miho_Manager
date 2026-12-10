@@ -38,7 +38,6 @@ export default function Login() {
   };
 
   const openForgot = () => {
-    forgotForm.resetFields();
     setForgotMsg(null);
     setForgotError(null);
     setForgot(true);

@@ -106,7 +106,7 @@ export default function CommandPalette({
       footer={null}
       closable={false}
       width={540}
-      destroyOnClose
+      destroyOnHidden
       styles={{ body: { padding: 12 } }}
     >
       <div onKeyDown={onKeyDown}>
