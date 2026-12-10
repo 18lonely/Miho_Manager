@@ -1,0 +1,100 @@
+/* Reset nhẹ, Typography Roboto duy nhất, overflow-x: clip, focus-visible và Mobile Ergonomics */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+/* Số liệu tài chính, KPI, bảng luôn căn thẳng cột */
+.tabular-nums,
+.ant-statistic-content-value,
+.ant-table-cell[style*='text-align: right'] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus-visible chuẩn accessibility */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* Ẩn thanh cuộn nhưng vẫn cho vuốt ngang trên thanh tab mobile */
+.miho-scroll-x {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.miho-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shimmer skeleton cho LazyImage và PageSkeleton */
+@keyframes miho-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.miho-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    var(--bg-hover) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: miho-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miho-shimmer {
+    animation: none;
+  }
+}
+
+/* Mobile ergonomics (< 768px): chống iOS Safari auto-zoom input & đảm bảo vùng chạm 44px */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select,
+  .ant-input,
+  .ant-input-number-input,
+  .ant-select-selection-search-input,
+  .ant-picker-input > input {
+    font-size: 16px !important;
+  }
+}
+
+/* Chế độ in: giữ font Roboto, nền trắng sạch */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .miho-no-print {
+    display: none !important;
+  }
+}

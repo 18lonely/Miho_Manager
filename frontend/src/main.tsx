@@ -3,9 +3,16 @@ import ReactDOM from 'react-dom/client';
 import { App as AntApp } from 'antd';
 import dayjs from 'dayjs';
 import 'dayjs/locale/vi';
+import '@fontsource/roboto/400.css';
+import '@fontsource/roboto/500.css';
+import '@fontsource/roboto/700.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from '@/auth/AuthContext';
+import { MotionProvider } from '@/motion/MotionProvider';
+import '@/styles/tokens.css';
+import '@/styles/global.css';
+import '@/styles/antd-overrides.css';
 import App from './App';
 import { ThemeProvider } from './theme';
 
@@ -17,16 +24,18 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ThemeProvider>
-      <AntApp>
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </BrowserRouter>
-        </QueryClientProvider>
-      </AntApp>
-    </ThemeProvider>
+    <MotionProvider>
+      <ThemeProvider>
+        <AntApp>
+          <QueryClientProvider client={queryClient}>
+            <BrowserRouter>
+              <AuthProvider>
+                <App />
+              </AuthProvider>
+            </BrowserRouter>
+          </QueryClientProvider>
+        </AntApp>
+      </ThemeProvider>
+    </MotionProvider>
   </React.StrictMode>,
 );

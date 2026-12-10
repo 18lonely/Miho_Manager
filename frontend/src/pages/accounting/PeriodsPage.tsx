@@ -51,9 +51,9 @@ const COST_METHOD: Record<string, string> = {
 const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
 
 function CheckIcon({ c }: { c: Check }) {
-  if (c.ok) return <CheckCircleFilled style={{ color: '#52c41a' }} />;
-  if (c.blocking) return <CloseCircleFilled style={{ color: '#ff4d4f' }} />;
-  return <ExclamationCircleFilled style={{ color: '#faad14' }} />;
+  if (c.ok) return <CheckCircleFilled style={{ color: 'var(--color-comp-emerald)' }} />;
+  if (c.blocking) return <CloseCircleFilled style={{ color: 'var(--color-danger)' }} />;
+  return <ExclamationCircleFilled style={{ color: 'var(--color-triadic-amber)' }} />;
 }
 
 /** Hộp thoại đóng kỳ: chạy checklist, hiện lãi / lỗ dự kiến, xác nhận để kết chuyển 911 và đóng kỳ. */

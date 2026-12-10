@@ -1,10 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, ColorPicker, Input, Select, Space, Tag, Tooltip, type FormInstance } from 'antd';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ColorPicker, Select, Tag, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { problemOf } from '@/api/client';
 import { useLookups, useOptions } from '@/api/hooks';
+export { default as FilterBar } from '@/components/ui/FilterBar';
 
 /** Nhãn màu theo cấu hình danh mục. */
 export function ColorTag({ text, color, bg }: { text: ReactNode; color?: string | null; bg?: string | null }) {
@@ -106,38 +106,6 @@ export function LookupSelect({
         .filter((v) => v.is_active || (Array.isArray(value) ? value.includes(v.id) : v.id === value))
         .map((v) => ({ value: v.id, label: v.name }))}
     />
-  );
-}
-
-/** Thanh lọc chung: ô tìm kiếm + bộ lọc thêm + nút làm mới. */
-export function FilterBar({
-  search, onSearch, placeholder, children, onReload, extra,
-}: {
-  search?: string;
-  onSearch: (v: string) => void;
-  placeholder?: string;
-  children?: ReactNode;
-  onReload?: () => void;
-  extra?: ReactNode;
-}) {
-  return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
-      <Input.Search
-        allowClear
-        defaultValue={search}
-        placeholder={placeholder ?? 'Tìm theo mã, tên…'}
-        onSearch={onSearch}
-        enterButton={<SearchOutlined />}
-        style={{ width: 280 }}
-      />
-      {children}
-      {onReload && (
-        <Tooltip title="Tải lại">
-          <Button icon={<ReloadOutlined />} onClick={onReload} />
-        </Tooltip>
-      )}
-      <Space style={{ marginLeft: 'auto' }}>{extra}</Space>
-    </div>
   );
 }
 

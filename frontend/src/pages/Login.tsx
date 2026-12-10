@@ -1,16 +1,19 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Form, Input, Modal, Typography, theme } from 'antd';
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Form, Input, Tooltip, Typography } from 'antd';
+import { LockOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
+import CrudPopup from '@/components/ui/CrudPopup';
+import { AnimatedPage } from '@/motion/primitives';
+import { useThemeMode } from '@/theme';
 
 export default function Login() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const { mode, toggle } = useThemeMode();
   const [error, setError] = useState<string | null>(null);
-  const { token } = theme.useToken();
   const [submitting, setSubmitting] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
@@ -54,41 +57,127 @@ export default function Login() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: token.colorBgLayout }}>
-      <Card style={{ width: 380 }}>
-        <Typography.Title level={3} style={{ textAlign: 'center', marginBottom: 4 }}>
-          Miho Manager
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ textAlign: 'center' }}>
-          Đăng nhập để tiếp tục
-        </Typography.Paragraph>
-        {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-        <Form layout="vertical" onFinish={onFinish} autoComplete="on">
-          <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}>
-            <Input prefix={<UserOutlined />} autoFocus autoComplete="username" />
-          </Form.Item>
-          <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, message: 'Nhập mật khẩu' }]}>
-            <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={submitting}>
-            Đăng nhập
-          </Button>
-          <Button type="link" block style={{ marginTop: 8 }} onClick={openForgot}>
-            Quên mật khẩu?
-          </Button>
-        </Form>
-      </Card>
-      <Modal open={forgot} title="Quên mật khẩu" onCancel={() => setForgot(false)} destroyOnClose
-        okText={forgotMsg ? 'Đóng' : 'Gửi yêu cầu'} cancelButtonProps={{ hidden: !!forgotMsg }} confirmLoading={sending}
-        onOk={() => (forgotMsg ? setForgot(false) : forgotForm.submit())}>
-        {forgotMsg ? <Alert type="success" showIcon message={forgotMsg} /> : (
+    <div
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 16,
+        backgroundColor: 'var(--bg-canvas)',
+        backgroundImage: 'var(--gradient-surface)',
+        position: 'relative',
+      }}
+    >
+      <div style={{ position: 'fixed', top: 16, right: 16 }}>
+        <Tooltip title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}>
+          <Button
+            type="text"
+            shape="circle"
+            icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+            aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+            onClick={toggle}
+          />
+        </Tooltip>
+      </div>
+
+      <AnimatedPage style={{ width: '100%', maxWidth: 400 }}>
+        <Card
+          style={{
+            borderRadius: 'var(--radius-lg)',
+            boxShadow: 'var(--shadow-md)',
+            borderColor: 'var(--border-subtle)',
+          }}
+          styles={{ body: { padding: '28px 24px 20px' } }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 22 }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--gradient-brand)',
+                color: '#ffffff',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 700,
+                fontSize: 22,
+                marginBottom: 12,
+                boxShadow: 'var(--shadow-md)',
+              }}
+            >
+              M
+            </div>
+            <Typography.Title level={3} style={{ margin: '0 0 4px', color: 'var(--text-primary)' }}>
+              Miho Manager
+            </Typography.Title>
+            <Typography.Text style={{ color: 'var(--text-secondary)' }}>
+              Đăng nhập hệ thống quản trị nội bộ
+            </Typography.Text>
+          </div>
+
+          {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
+
+          <Form layout="vertical" onFinish={onFinish} autoComplete="on" requiredMark={false}>
+            <Form.Item
+              name="username"
+              label="Tên đăng nhập"
+              rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
+            >
+              <Input
+                size="large"
+                prefix={<UserOutlined style={{ color: 'var(--text-muted)' }} />}
+                autoFocus
+                autoComplete="username"
+                placeholder="Nhập tên đăng nhập"
+              />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="Mật khẩu"
+              rules={[{ required: true, message: 'Nhập mật khẩu' }]}
+            >
+              <Input.Password
+                size="large"
+                prefix={<LockOutlined style={{ color: 'var(--text-muted)' }} />}
+                autoComplete="current-password"
+                placeholder="Nhập mật khẩu"
+              />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} style={{ marginTop: 4 }}>
+              Đăng nhập
+            </Button>
+            <Button type="link" block style={{ marginTop: 8 }} onClick={openForgot}>
+              Quên mật khẩu?
+            </Button>
+          </Form>
+        </Card>
+      </AnimatedPage>
+
+      <CrudPopup
+        open={forgot}
+        title="Quên mật khẩu"
+        variant="compact"
+        width={460}
+        onClose={() => setForgot(false)}
+        okText={forgotMsg ? 'Đóng' : 'Gửi yêu cầu'}
+        hideCancel={!!forgotMsg}
+        confirmLoading={sending}
+        onOk={() => (forgotMsg ? setForgot(false) : forgotForm.submit())}
+      >
+        {forgotMsg ? (
+          <Alert type="success" showIcon message={forgotMsg} />
+        ) : (
           <>
-            <Typography.Paragraph type="secondary">
+            <Typography.Paragraph style={{ color: 'var(--text-secondary)' }}>
               Yêu cầu được gửi tới quản trị hệ thống. Quản trị đặt mật khẩu tạm rồi báo lại cho bạn; bạn đổi mật khẩu ở lần đăng nhập tới.
             </Typography.Paragraph>
             {forgotError && <Alert type="error" message={forgotError} showIcon style={{ marginBottom: 16 }} />}
             <Form form={forgotForm} layout="vertical" onFinish={sendForgot}>
-              <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}>
+              <Form.Item
+                name="username"
+                label="Tên đăng nhập"
+                rules={[{ required: true, message: 'Nhập tên đăng nhập' }]}
+              >
                 <Input prefix={<UserOutlined />} autoFocus />
               </Form.Item>
               <Form.Item name="note" label="Ghi chú cho quản trị (vd số điện thoại liên hệ)">
@@ -97,7 +186,7 @@ export default function Login() {
             </Form>
           </>
         )}
-      </Modal>
+      </CrudPopup>
     </div>
   );
 }

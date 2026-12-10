@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Col, DatePicker, Descriptions, Drawer, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
+import { Button, Col, DatePicker, Descriptions, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { EditOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { api } from '@/api/client';
 import { useCursorPaged, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { LookupTag, fmtDateTime, fmtNumber } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { DOC_LABEL, agingLabels } from '@/pages/debts/DebtsPage';
 import type { PartnerKind } from './PartnersPage';
 
@@ -112,11 +113,17 @@ export default function PartnerDetail({ kind, id, onClose, onEdit }: {
   ] : [];
 
   return (
-    <Drawer open={id !== null} width={1100} onClose={onClose} destroyOnClose loading={partner.isLoading}
+    <CrudPopup
+      open={id !== null}
+      variant="wide"
+      width={1100}
+      onClose={onClose}
+      loading={partner.isLoading}
       title={p ? <Space>{p.code} — {p.name}{p.status === 'INACTIVE' && <Tag>Ngưng</Tag>}</Space> : 'Chi tiết đối tác'}
-      extra={p && onEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(p.id)}>Sửa</Button>}>
+      extra={p && onEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(p.id)}>Sửa</Button>}
+    >
       {p && <Tabs items={tabs} destroyInactiveTabPane />}
-    </Drawer>
+    </CrudPopup>
   );
 }
 
@@ -187,14 +194,14 @@ function DebtTab({ p, side }: { p: Partner; side: Side }) {
         <Col span={6}><Statistic title={side === 'AR' ? 'Dư nợ hiện tại' : 'Còn nợ NCC'} value={fmtNumber(balance)} loading={summary.isLoading} /></Col>
         <Col span={6}>
           <Statistic title="Quá hạn" value={fmtNumber(s?.overdue ?? 0)} loading={summary.isLoading}
-            valueStyle={Number(s?.overdue) > 0 ? { color: '#cf1322' } : undefined} />
+            valueStyle={Number(s?.overdue) > 0 ? { color: 'var(--color-danger)' } : undefined} />
         </Col>
         <Col span={6}><Statistic title={side === 'AR' ? 'Khách trả trước' : 'Đã trả trước'} value={fmtNumber(s?.open_advance ?? 0)} loading={summary.isLoading} /></Col>
         {side === 'AR' && (
           <Col span={6}>
             <Statistic title="Hạn mức còn lại" loading={summary.isLoading}
               value={p.credit_limit == null ? 'Không giới hạn' : fmtNumber(Number(p.credit_limit) - balance)}
-              valueStyle={p.credit_limit != null && Number(p.credit_limit) < balance ? { color: '#cf1322' } : undefined} />
+              valueStyle={p.credit_limit != null && Number(p.credit_limit) < balance ? { color: 'var(--color-danger)' } : undefined} />
           </Col>
         )}
       </Row>

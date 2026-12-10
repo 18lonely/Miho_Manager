@@ -117,7 +117,7 @@ export default function MappingsPage() {
           { title: 'Nghiệp vụ', dataIndex: 'event_code', width: 340, render: (c: string, r) => (
             <>
               <div>{eventLabel(c) ?? r.description ?? c} {!eventLabel(c) && <Tag>Chưa áp dụng</Tag>}</div>
-              <small style={{ color: '#888' }}>{c}{eventLabel(c) && r.description ? ` · ${r.description}` : ''}</small>
+              <small style={{ color: 'var(--text-muted)' }}>{c}{eventLabel(c) && r.description ? ` · ${r.description}` : ''}</small>
             </>
           ) },
           { title: 'Điều kiện', dataIndex: 'conditions', render: conditionTags },

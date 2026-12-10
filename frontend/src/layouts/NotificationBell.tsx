@@ -127,7 +127,7 @@ export default function NotificationBell() {
   };
 
   const content = (
-    <div style={{ width: 380 }}>
+    <div style={{ width: 'min(380px, calc(100vw - 32px))' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Typography.Text strong>Thông báo</Typography.Text>
         <Button type="link" size="small" disabled={!data?.unread} onClick={readAll}>Đánh dấu đã đọc tất cả</Button>

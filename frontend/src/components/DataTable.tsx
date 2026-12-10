@@ -1,13 +1,36 @@
 import { useRef, useState, type ReactNode, type ThHTMLAttributes } from 'react';
-import { App, Button, Checkbox, Popover, Segmented, Select, Space, Table, Tooltip, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Checkbox,
+  Pagination,
+  Popover,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tooltip,
+  Typography,
+} from 'antd';
 import type { TableProps } from 'antd';
 import type { ColumnType } from 'antd/es/table';
-import { ArrowDownOutlined, ArrowUpOutlined, SettingOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  SettingOutlined,
+  TableOutlined,
+} from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
+import EmptyState from '@/components/ui/EmptyState';
+import { PressableCard } from '@/motion/primitives';
+import { useIsMobile } from '@/theme';
 
 type Pin = 'left' | 'right' | 'none';
 type Density = 'small' | 'middle' | 'large';
+type MobileView = 'card' | 'table';
 
 /** Cài đặt cột của một bảng, lưu theo người dùng (`/me/table-settings`). */
 export interface TableSettings {
@@ -46,6 +69,29 @@ function colLabel<T>(c: ColumnType<T>, id: string): string {
   return typeof c.title === 'string' ? c.title : id.startsWith('#') ? `Cột ${Number(id.slice(1)) + 1}` : id;
 }
 
+function getValueByDataIndex<T>(record: T, dataIndex: ColumnType<T>['dataIndex']): unknown {
+  if (dataIndex == null) return undefined;
+  const path = Array.isArray(dataIndex) ? dataIndex : [dataIndex];
+  let cur: unknown = record;
+  for (const key of path) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[String(key)];
+  }
+  return cur;
+}
+
+function renderCell<T>(col: ColumnType<T>, record: T, index: number): ReactNode {
+  const val = getValueByDataIndex(record, col.dataIndex);
+  if (col.render) return col.render(val, record, index) as ReactNode;
+  if (val == null || val === '') return null;
+  return String(val);
+}
+
+function isActionCol<T>(col: ColumnType<T>, id: string): boolean {
+  if (id === 'actions' || id === 'action') return true;
+  return col.title === '' || col.title == null;
+}
+
 type ResizableProps = ThHTMLAttributes<HTMLTableCellElement> & { onResizeEnd?: (w: number) => void; onResizing?: (w: number) => void };
 
 /** Ô tiêu đề kéo cạnh phải để đổi độ rộng cột. */
@@ -80,14 +126,20 @@ function ResizableTitle({ onResizeEnd, onResizing, ...rest }: ResizableProps) {
 }
 
 /**
- * Bảng dữ liệu dùng chung: như `Table` của Ant Design, thêm nút cài đặt ở cuối dòng tiêu đề
- * (ẩn / hiện, sắp xếp, ghim cột, mật độ hiển thị) và kéo cạnh tiêu đề để đổi độ rộng cột.
- * Cài đặt lưu theo người dùng với khoá `tableKey`.
- * `totals`: các dòng tổng cuối bảng, đặt giá trị theo mã cột nên ẩn / đổi thứ tự / ghim cột không làm lệch.
+ * Bảng dữ liệu dùng chung:
+ * - Desktop: đầy đủ tính năng cài đặt cột (`/me/table-settings`), kéo độ rộng, ghim cột, dòng `totals`.
+ * - Mobile (< 768px): tự chuyển sang Chế độ Thẻ (Mobile Card List) dễ đọc, kèm nút chuyển nhanh sang xem Bảng ngang.
  */
-export default function DataTable<T extends object>({ tableKey, columns = [], totals, ...props }: TableProps<T> & { tableKey: string; totals?: TotalRow[] }) {
+export default function DataTable<T extends object>({
+  tableKey,
+  columns = [],
+  totals,
+  ...props
+}: TableProps<T> & { tableKey: string; totals?: TotalRow[] }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const isMobile = useIsMobile();
+  const [mobileView, setMobileView] = useState<MobileView>('card');
   const all = useAllSettings();
   const saved: TableSettings = all.data?.[tableKey] ?? {};
   const [dragging, setDragging] = useState<{ id: string; w: number } | null>(null);
@@ -215,7 +267,7 @@ export default function DataTable<T extends object>({ tableKey, columns = [], to
     title: (
       <Popover trigger="click" placement="bottomRight" title="Cột hiển thị" content={panel}>
         <Tooltip title="Cài đặt cột">
-          <Button type="text" size="small" icon={<SettingOutlined />} />
+          <Button type="text" size="small" icon={<SettingOutlined />} aria-label="Cài đặt cột" />
         </Tooltip>
       </Popover>
     ),
@@ -253,14 +305,159 @@ export default function DataTable<T extends object>({ tableKey, columns = [], to
     })
     : props.summary;
 
+  const mobileSwitcher = isMobile && (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+      <Segmented<MobileView>
+        size="small"
+        value={mobileView}
+        onChange={setMobileView}
+        options={[
+          { value: 'card', icon: <AppstoreOutlined />, label: 'Thẻ' },
+          { value: 'table', icon: <TableOutlined />, label: 'Bảng' },
+        ]}
+      />
+    </div>
+  );
+
+  // Mobile Card View (< 768px) khi không có rowSelection / expandable phức tạp
+  if (isMobile && mobileView === 'card' && !props.rowSelection) {
+    const rows = (props.dataSource ?? []) as T[];
+    const flatCols = visible.filter(({ col }) => !('children' in col));
+    const actionCols = flatCols.filter(({ id, col }) => isActionCol(col, id));
+    const dataCols = flatCols.filter(({ id, col }) => !isActionCol(col, id));
+    const headCol = dataCols[0];
+    const statusCol = dataCols.find(({ id }) => id === 'status' || id === 'is_active');
+    const bodyCols = dataCols.filter((c) => c !== headCol && c !== statusCol);
+
+    const keyOf = (r: T, idx: number) => {
+      if (typeof props.rowKey === 'function') return String(props.rowKey(r));
+      if (typeof props.rowKey === 'string') return String((r as Record<string, unknown>)[props.rowKey] ?? idx);
+      return String(idx);
+    };
+
+    const pag = props.pagination && typeof props.pagination === 'object' ? props.pagination : null;
+
+    return (
+      <div>
+        {mobileSwitcher}
+        <Spin spinning={Boolean(props.loading)}>
+          {rows.length === 0 ? (
+            <EmptyState description="Không có dữ liệu phù hợp" />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {rows.map((row, idx) => {
+                const rowEvents = props.onRow?.(row, idx);
+                const onCardClick = rowEvents?.onClick as (() => void) | undefined;
+                return (
+                  <PressableCard
+                    key={keyOf(row, idx)}
+                    index={idx}
+                    className="miho-mobile-card"
+                    onClick={onCardClick}
+                    style={{ cursor: onCardClick ? 'pointer' : undefined }}
+                  >
+                    <div className="miho-mobile-card-row" style={{ alignItems: 'center' }}>
+                      <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
+                        {headCol ? renderCell(headCol.col, row, idx) : `#${idx + 1}`}
+                      </div>
+                      {statusCol && <div>{renderCell(statusCol.col, row, idx)}</div>}
+                    </div>
+
+                    {bodyCols.map(({ id, col }) => {
+                      const rendered = renderCell(col, row, idx);
+                      if (rendered == null || rendered === '' || rendered === false) return null;
+                      return (
+                        <div key={id} className="miho-mobile-card-row">
+                          <span className="miho-mobile-card-label">{colLabel(col, id)}</span>
+                          <span
+                            className={`miho-mobile-card-val ${col.align === 'right' ? 'tabular-nums' : ''}`}
+                            style={{ fontWeight: col.align === 'right' ? 600 : 400 }}
+                          >
+                            {rendered}
+                          </span>
+                        </div>
+                      );
+                    })}
+
+                    {actionCols.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'flex-end',
+                          gap: 6,
+                          paddingTop: 6,
+                          marginTop: 2,
+                          borderTop: '1px solid var(--border-subtle)',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {actionCols.map(({ id, col }) => (
+                          <div key={id}>{renderCell(col, row, idx)}</div>
+                        ))}
+                      </div>
+                    )}
+                  </PressableCard>
+                );
+              })}
+
+              {totals && totals.length > 0 && (
+                <div
+                  className="miho-mobile-card"
+                  style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
+                >
+                  {totals.map((t, i) => (
+                    <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <Typography.Text strong>{t.label}</Typography.Text>
+                      {Object.entries(t.values).map(([k, val]) => {
+                        const found = dataCols.find((c) => c.id === k);
+                        return (
+                          <div key={k} className="miho-mobile-card-row">
+                            <span className="miho-mobile-card-label">{found ? colLabel(found.col, k) : k}</span>
+                            <span className="miho-mobile-card-val tabular-nums" style={{ fontWeight: 700 }}>
+                              {val}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </Spin>
+
+        {pag && (pag.total ?? 0) > (pag.pageSize ?? 20) && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+            <Pagination
+              size="small"
+              current={pag.current}
+              pageSize={pag.pageSize}
+              total={pag.total}
+              onChange={pag.onChange}
+              showSizeChanger={false}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <Table<T>
-      {...props}
-      summary={summary}
-      size={saved.size ?? props.size}
-      scroll={anyPinned && !props.scroll?.x ? { ...props.scroll, x: 'max-content' } : props.scroll}
-      components={{ ...props.components, header: { ...props.components?.header, cell: ResizableTitle } }}
-      columns={[...shown, settingsCol]}
-    />
+    <div>
+      {mobileSwitcher}
+      <Table<T>
+        {...props}
+        summary={summary}
+        size={saved.size ?? props.size}
+        scroll={
+          (anyPinned || isMobile) && !props.scroll?.x
+            ? { ...props.scroll, x: 'max-content' }
+            : props.scroll
+        }
+        components={{ ...props.components, header: { ...props.components?.header, cell: ResizableTitle } }}
+        columns={[...shown, settingsCol]}
+      />
+    </div>
   );
 }

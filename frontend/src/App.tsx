@@ -1,48 +1,60 @@
-import type { ReactNode } from 'react';
-import { Spin } from 'antd';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
-import MainLayout from '@/layouts/MainLayout';
-import ChangePassword from '@/pages/ChangePassword';
-import Login from '@/pages/Login';
-import Placeholder from '@/pages/Placeholder';
-import AccountsPage from '@/pages/accounting/AccountsPage';
-import JournalPage from '@/pages/accounting/JournalPage';
-import ManualEntriesPage from '@/pages/accounting/ManualEntriesPage';
-import LedgerPage from '@/pages/accounting/LedgerPage';
-import MappingsPage from '@/pages/accounting/MappingsPage';
-import OpeningBalancesPage from '@/pages/accounting/OpeningBalancesPage';
-import PeriodsPage from '@/pages/accounting/PeriodsPage';
-import CatalogPage from '@/pages/admin/CatalogPage';
-import CashAccountsPage from '@/pages/cash/CashAccountsPage';
-import CashBookPage from '@/pages/cash/CashBookPage';
-import CashVouchersPage from '@/pages/cash/CashVouchersPage';
-import DebtsPage from '@/pages/debts/DebtsPage';
-import ExpensesPage from '@/pages/expenses/ExpensesPage';
-import LookupsPage from '@/pages/admin/LookupsPage';
-import RolesPage from '@/pages/admin/RolesPage';
-import SettingsPage from '@/pages/admin/SettingsPage';
-import UsersPage from '@/pages/admin/UsersPage';
-import StockDocumentsPage from '@/pages/inventory/StockDocumentsPage';
-import StockPage from '@/pages/inventory/StockPage';
-import TransfersPage from '@/pages/inventory/TransfersPage';
-import DamagesPage from '@/pages/inventory/DamagesPage';
-import CountsPage from '@/pages/inventory/CountsPage';
-import WarehousesPage from '@/pages/inventory/WarehousesPage';
-import ActivityPage from '@/pages/monitor/ActivityPage';
-import BackupsPage from '@/pages/monitor/BackupsPage';
-import IpRulesPage from '@/pages/monitor/IpRulesPage';
-import PartnersPage from '@/pages/partners/PartnersPage';
-import ProductsPage from '@/pages/products/ProductsPage';
-import PurchaseOrdersPage from '@/pages/purchase/PurchaseOrdersPage';
-import LandedCostsPage from '@/pages/purchase/LandedCostsPage';
-import PriceListsPage from '@/pages/sales/PriceListsPage';
-import SalesOrdersPage from '@/pages/sales/SalesOrdersPage';
-import ReturnsPage from '@/pages/sales/ReturnsPage';
-import CodSettlementsPage from '@/pages/sales/CodSettlementsPage';
-import DashboardPage from '@/pages/reports/DashboardPage';
-import ProfitPage from '@/pages/reports/ProfitPage';
-import ReconciliationPage from '@/pages/reports/ReconciliationPage';
+import PageSkeleton from '@/components/ui/PageSkeleton';
+import AppShell from '@/layouts/AppShell';
+import { defaultPathOf, filterModules, NAV_MODULES } from '@/layouts/navigation';
+
+// Lazy loading tầng 1: toàn bộ màn hình tách chunk riêng để tải nhanh trên mobile 4G.
+const Login = lazy(() => import('@/pages/Login'));
+const ChangePassword = lazy(() => import('@/pages/ChangePassword'));
+const Placeholder = lazy(() => import('@/pages/Placeholder'));
+
+const DashboardPage = lazy(() => import('@/pages/reports/DashboardPage'));
+const ProfitPage = lazy(() => import('@/pages/reports/ProfitPage'));
+const ReconciliationPage = lazy(() => import('@/pages/reports/ReconciliationPage'));
+
+const SalesOrdersPage = lazy(() => import('@/pages/sales/SalesOrdersPage'));
+const ReturnsPage = lazy(() => import('@/pages/sales/ReturnsPage'));
+const CodSettlementsPage = lazy(() => import('@/pages/sales/CodSettlementsPage'));
+const PriceListsPage = lazy(() => import('@/pages/sales/PriceListsPage'));
+
+const PartnersPage = lazy(() => import('@/pages/partners/PartnersPage'));
+const ProductsPage = lazy(() => import('@/pages/products/ProductsPage'));
+
+const PurchaseOrdersPage = lazy(() => import('@/pages/purchase/PurchaseOrdersPage'));
+const LandedCostsPage = lazy(() => import('@/pages/purchase/LandedCostsPage'));
+
+const StockPage = lazy(() => import('@/pages/inventory/StockPage'));
+const StockDocumentsPage = lazy(() => import('@/pages/inventory/StockDocumentsPage'));
+const TransfersPage = lazy(() => import('@/pages/inventory/TransfersPage'));
+const DamagesPage = lazy(() => import('@/pages/inventory/DamagesPage'));
+const CountsPage = lazy(() => import('@/pages/inventory/CountsPage'));
+const WarehousesPage = lazy(() => import('@/pages/inventory/WarehousesPage'));
+
+const CashVouchersPage = lazy(() => import('@/pages/cash/CashVouchersPage'));
+const CashBookPage = lazy(() => import('@/pages/cash/CashBookPage'));
+const CashAccountsPage = lazy(() => import('@/pages/cash/CashAccountsPage'));
+const DebtsPage = lazy(() => import('@/pages/debts/DebtsPage'));
+const ExpensesPage = lazy(() => import('@/pages/expenses/ExpensesPage'));
+
+const JournalPage = lazy(() => import('@/pages/accounting/JournalPage'));
+const ManualEntriesPage = lazy(() => import('@/pages/accounting/ManualEntriesPage'));
+const LedgerPage = lazy(() => import('@/pages/accounting/LedgerPage'));
+const AccountsPage = lazy(() => import('@/pages/accounting/AccountsPage'));
+const MappingsPage = lazy(() => import('@/pages/accounting/MappingsPage'));
+const PeriodsPage = lazy(() => import('@/pages/accounting/PeriodsPage'));
+const OpeningBalancesPage = lazy(() => import('@/pages/accounting/OpeningBalancesPage'));
+
+const CatalogPage = lazy(() => import('@/pages/admin/CatalogPage'));
+const LookupsPage = lazy(() => import('@/pages/admin/LookupsPage'));
+const UsersPage = lazy(() => import('@/pages/admin/UsersPage'));
+const RolesPage = lazy(() => import('@/pages/admin/RolesPage'));
+const SettingsPage = lazy(() => import('@/pages/admin/SettingsPage'));
+
+const ActivityPage = lazy(() => import('@/pages/monitor/ActivityPage'));
+const BackupsPage = lazy(() => import('@/pages/monitor/BackupsPage'));
+const IpRulesPage = lazy(() => import('@/pages/monitor/IpRulesPage'));
 
 /** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
 const CATALOG_ROUTES: Record<string, string> = {
@@ -58,7 +70,13 @@ const CATALOG_ROUTES: Record<string, string> = {
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <Spin fullscreen />;
+  if (loading) {
+    return (
+      <div style={{ padding: 24, maxWidth: 960, margin: '48px auto' }}>
+        <PageSkeleton />
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (user.must_change_password && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />;
@@ -66,58 +84,76 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Chuyển hướng đường dẫn gốc của phân hệ (vd /sales) sang tab đầu tiên người dùng có quyền xem. */
+function ModuleIndexRedirect({ moduleId }: { moduleId: string }) {
+  const { can } = useAuth();
+  const mod = filterModules(can).find((m) => m.id === moduleId);
+  if (mod) return <Navigate to={defaultPathOf(mod)} replace />;
+  return <Navigate to="/" replace />;
+}
+
+function Lazy({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+}
+
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/change-password" element={<ChangePassword />} />
-        <Route path="/admin/users" element={<UsersPage />} />
-        <Route path="/admin/roles" element={<RolesPage />} />
-        <Route path="/admin/lookups" element={<LookupsPage />} />
-        <Route path="/admin/settings" element={<SettingsPage />} />
-        <Route path="/inventory/warehouses" element={<WarehousesPage />} />
-        <Route path="/inventory/stock" element={<StockPage />} />
-        <Route path="/inventory/receipts" element={<StockDocumentsPage key="receipt" kind="receipt" />} />
-        <Route path="/inventory/issues" element={<StockDocumentsPage key="issue" kind="issue" />} />
-        <Route path="/inventory/transfers" element={<TransfersPage />} />
-        <Route path="/inventory/damages" element={<DamagesPage />} />
-        <Route path="/inventory/counts" element={<CountsPage />} />
-        <Route path="/products/list" element={<ProductsPage />} />
-        <Route path="/purchase/orders" element={<PurchaseOrdersPage />} />
-        <Route path="/purchase/landed-costs" element={<LandedCostsPage />} />
-        <Route path="/sales/orders" element={<SalesOrdersPage />} />
-        <Route path="/sales/returns" element={<ReturnsPage key="customer" kind="customer" />} />
-        <Route path="/sales/exchanges" element={<ReturnsPage key="exchange" kind="exchange" />} />
-        <Route path="/sales/cod" element={<CodSettlementsPage />} />
-        <Route path="/purchase/returns" element={<ReturnsPage key="supplier" kind="supplier" />} />
-        <Route path="/expenses/list" element={<ExpensesPage />} />
-        <Route path="/cash/vouchers" element={<CashVouchersPage />} />
-        <Route path="/cash/book" element={<CashBookPage />} />
-        <Route path="/cash/accounts" element={<CashAccountsPage />} />
-        <Route path="/debts/receivable" element={<DebtsPage key="AR" side="AR" />} />
-        <Route path="/debts/payable" element={<DebtsPage key="AP" side="AP" />} />
-        <Route path="/sales/price-lists" element={<PriceListsPage />} />
-        <Route path="/partners/customers" element={<PartnersPage key="customer" kind="customer" />} />
-        <Route path="/partners/suppliers" element={<PartnersPage key="supplier" kind="supplier" />} />
-        <Route path="/partners/collectors" element={<PartnersPage key="collector" kind="collector" />} />
-        <Route path="/accounting/journal" element={<JournalPage />} />
-        <Route path="/accounting/manual-entries" element={<ManualEntriesPage />} />
-        <Route path="/accounting/accounts" element={<AccountsPage />} />
-        <Route path="/accounting/mappings" element={<MappingsPage />} />
-        <Route path="/accounting/periods" element={<PeriodsPage />} />
-        <Route path="/accounting/opening" element={<OpeningBalancesPage />} />
-        <Route path="/reports/profit" element={<ProfitPage />} />
-        <Route path="/reports/ledger" element={<LedgerPage />} />
-        <Route path="/reports/reconciliation" element={<ReconciliationPage />} />
-        <Route path="/monitor/activity" element={<ActivityPage />} />
-        <Route path="/monitor/backups" element={<BackupsPage />} />
-        <Route path="/monitor/ip-rules" element={<IpRulesPage />} />
-        {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
-          <Route key={path} path={path} element={<CatalogPage key={key} catalogKey={key} />} />
+      <Route path="/login" element={<Lazy><Login /></Lazy>} />
+      <Route element={<RequireAuth><AppShell /></RequireAuth>}>
+        <Route path="/" element={<Lazy><DashboardPage /></Lazy>} />
+        <Route path="/change-password" element={<Lazy><ChangePassword /></Lazy>} />
+
+        {/* Điều hướng gốc 1 cấp -> tab đầu tiên có quyền */}
+        {NAV_MODULES.filter((m) => m.tabs.length > 0).map((m) => (
+          <Route key={m.rootPath} path={m.rootPath} element={<ModuleIndexRedirect moduleId={m.id} />} />
         ))}
-        <Route path="*" element={<Placeholder />} />
+
+        <Route path="/admin/users" element={<Lazy><UsersPage /></Lazy>} />
+        <Route path="/admin/roles" element={<Lazy><RolesPage /></Lazy>} />
+        <Route path="/admin/lookups" element={<Lazy><LookupsPage /></Lazy>} />
+        <Route path="/admin/settings" element={<Lazy><SettingsPage /></Lazy>} />
+        <Route path="/inventory/warehouses" element={<Lazy><WarehousesPage /></Lazy>} />
+        <Route path="/inventory/stock" element={<Lazy><StockPage /></Lazy>} />
+        <Route path="/inventory/receipts" element={<Lazy><StockDocumentsPage key="receipt" kind="receipt" /></Lazy>} />
+        <Route path="/inventory/issues" element={<Lazy><StockDocumentsPage key="issue" kind="issue" /></Lazy>} />
+        <Route path="/inventory/transfers" element={<Lazy><TransfersPage /></Lazy>} />
+        <Route path="/inventory/damages" element={<Lazy><DamagesPage /></Lazy>} />
+        <Route path="/inventory/counts" element={<Lazy><CountsPage /></Lazy>} />
+        <Route path="/products/list" element={<Lazy><ProductsPage /></Lazy>} />
+        <Route path="/purchase/orders" element={<Lazy><PurchaseOrdersPage /></Lazy>} />
+        <Route path="/purchase/landed-costs" element={<Lazy><LandedCostsPage /></Lazy>} />
+        <Route path="/sales/orders" element={<Lazy><SalesOrdersPage /></Lazy>} />
+        <Route path="/sales/returns" element={<Lazy><ReturnsPage key="customer" kind="customer" /></Lazy>} />
+        <Route path="/sales/exchanges" element={<Lazy><ReturnsPage key="exchange" kind="exchange" /></Lazy>} />
+        <Route path="/sales/cod" element={<Lazy><CodSettlementsPage /></Lazy>} />
+        <Route path="/purchase/returns" element={<Lazy><ReturnsPage key="supplier" kind="supplier" /></Lazy>} />
+        <Route path="/expenses/list" element={<Lazy><ExpensesPage /></Lazy>} />
+        <Route path="/cash/vouchers" element={<Lazy><CashVouchersPage /></Lazy>} />
+        <Route path="/cash/book" element={<Lazy><CashBookPage /></Lazy>} />
+        <Route path="/cash/accounts" element={<Lazy><CashAccountsPage /></Lazy>} />
+        <Route path="/debts/receivable" element={<Lazy><DebtsPage key="AR" side="AR" /></Lazy>} />
+        <Route path="/debts/payable" element={<Lazy><DebtsPage key="AP" side="AP" /></Lazy>} />
+        <Route path="/sales/price-lists" element={<Lazy><PriceListsPage /></Lazy>} />
+        <Route path="/partners/customers" element={<Lazy><PartnersPage key="customer" kind="customer" /></Lazy>} />
+        <Route path="/partners/suppliers" element={<Lazy><PartnersPage key="supplier" kind="supplier" /></Lazy>} />
+        <Route path="/partners/collectors" element={<Lazy><PartnersPage key="collector" kind="collector" /></Lazy>} />
+        <Route path="/accounting/journal" element={<Lazy><JournalPage /></Lazy>} />
+        <Route path="/accounting/manual-entries" element={<Lazy><ManualEntriesPage /></Lazy>} />
+        <Route path="/accounting/accounts" element={<Lazy><AccountsPage /></Lazy>} />
+        <Route path="/accounting/mappings" element={<Lazy><MappingsPage /></Lazy>} />
+        <Route path="/accounting/periods" element={<Lazy><PeriodsPage /></Lazy>} />
+        <Route path="/accounting/opening" element={<Lazy><OpeningBalancesPage /></Lazy>} />
+        <Route path="/reports/profit" element={<Lazy><ProfitPage /></Lazy>} />
+        <Route path="/reports/ledger" element={<Lazy><LedgerPage /></Lazy>} />
+        <Route path="/reports/reconciliation" element={<Lazy><ReconciliationPage /></Lazy>} />
+        <Route path="/monitor/activity" element={<Lazy><ActivityPage /></Lazy>} />
+        <Route path="/monitor/backups" element={<Lazy><BackupsPage /></Lazy>} />
+        <Route path="/monitor/ip-rules" element={<Lazy><IpRulesPage /></Lazy>} />
+        {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
+          <Route key={path} path={path} element={<Lazy><CatalogPage key={key} catalogKey={key} /></Lazy>} />
+        ))}
+        <Route path="*" element={<Lazy><Placeholder /></Lazy>} />
       </Route>
     </Routes>
   );

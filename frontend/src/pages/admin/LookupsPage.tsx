@@ -85,10 +85,10 @@ export default function LookupsPage() {
                 style={{ cursor: 'pointer', padding: '10px 16px', background: t.id === current?.id ? token.controlItemBgActive : undefined }}
               >
                 <Space>
-                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><LockOutlined style={{ color: '#999' }} /></Tooltip>}
+                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><LockOutlined style={{ color: 'var(--text-muted)' }} /></Tooltip>}
                   <span>{t.name}</span>
                 </Space>
-                <Badge count={t.value_count} showZero color="#d9d9d9" style={{ color: '#555' }} />
+                <Badge count={t.value_count} showZero color="var(--bg-subtle)" style={{ color: 'var(--text-secondary)' }} />
               </List.Item>
             )}
           />

@@ -336,7 +336,7 @@ export default function ProductsPage() {
                       <Select allowClear placeholder="Chung" style={{ width: '100%' }} disabled={!editable || images.length === 0}
                         options={images.map((img) => ({
                           value: img.file_id,
-                          label: <img src={img.thumb_url} alt="" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle' }} />,
+                          label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle', borderRadius: 4 }} />,
                         }))} />
                     </Form.Item>
                   ) },

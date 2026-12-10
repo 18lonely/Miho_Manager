@@ -1,0 +1,118 @@
+/* Hệ thống Design Tokens — Rose Berry Palette (Light & Dark)
+ * Khai báo tập trung tại :root và [data-theme="dark"], không hardcode hex rải rác trong component. */
+
+:root {
+  /* Typography */
+  --font-sans: 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Surfaces (Light — Rose-Tinted Neutrals) */
+  --bg-canvas: #fff8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #fdf2f6;
+  --bg-hover: #fce7f3;
+  --bg-glass: rgba(255, 255, 255, 0.84);
+
+  /* Borders */
+  --border-subtle: #f3dce5;
+  --border-strong: #e8c2d2;
+  --border-focus: #e11d48;
+
+  /* Text (WCAG 2.1 AA >= 4.5:1) */
+  --text-primary: #1f1319;
+  --text-secondary: #644a56;
+  --text-muted: #8c6d7b;
+
+  /* Brand & Color Harmony */
+  --color-primary: #e11d48;
+  --color-primary-hover: #be123c;
+  --color-primary-soft: #ffe4ec;
+  --color-accent-pink: #ec4899;
+  --color-accent-pink-soft: #fce7f3;
+
+  --color-analog-coral: #ea580c;
+  --color-analog-coral-soft: #fff7ed;
+  --color-analog-orchid: #9333ea;
+  --color-analog-orchid-soft: #faf5ff;
+
+  --color-triadic-amber: #d97706;
+  --color-triadic-amber-soft: #fffbeb;
+  --color-triadic-azure: #2563eb;
+  --color-triadic-azure-soft: #eff6ff;
+
+  --color-comp-emerald: #059669;
+  --color-comp-emerald-soft: #ecfdf5;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fef2f2;
+
+  /* Brand Gradient (Rose -> Coral nhẹ) */
+  --gradient-brand: linear-gradient(135deg, #e11d48 0%, #ec4899 60%, #fb7185 100%);
+  --gradient-surface: radial-gradient(circle at 12% 12%, rgba(236, 72, 153, 0.12), transparent 46%),
+    radial-gradient(circle at 88% 85%, rgba(234, 88, 12, 0.08), transparent 44%);
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(31, 19, 25, 0.05);
+  --shadow-md: 0 6px 20px -4px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(31, 19, 25, 0.04);
+  --shadow-popup: 0 20px 48px -12px rgba(31, 19, 25, 0.18), 0 0 0 1px var(--border-subtle);
+
+  /* Radius & Spacing (nhịp 4/8px) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-sheet: 20px;
+  --radius-pill: 9999px;
+
+  /* Layout metrics */
+  --header-height: 56px;
+  --sidebar-width: 224px;
+  --sidebar-collapsed-width: 72px;
+  --bottom-nav-height: 64px;
+}
+
+[data-theme='dark'] {
+  /* Surfaces (Dark — Warm Plum Charcoal) */
+  --bg-canvas: #120d11;
+  --bg-surface: #1c141a;
+  --bg-subtle: #261b23;
+  --bg-hover: rgba(251, 113, 133, 0.12);
+  --bg-glass: rgba(28, 20, 26, 0.86);
+
+  /* Borders */
+  --border-subtle: #382734;
+  --border-strong: #52394c;
+  --border-focus: #fb7185;
+
+  /* Text */
+  --text-primary: #fceff4;
+  --text-secondary: #c9b2be;
+  --text-muted: #9c8290;
+
+  /* Brand & Harmony (Dark) */
+  --color-primary: #fb7185;
+  --color-primary-hover: #fda4af;
+  --color-primary-soft: rgba(251, 113, 133, 0.16);
+  --color-accent-pink: #f472b6;
+  --color-accent-pink-soft: rgba(244, 114, 182, 0.16);
+
+  --color-analog-coral: #fb923c;
+  --color-analog-coral-soft: rgba(251, 146, 60, 0.16);
+  --color-analog-orchid: #c084fc;
+  --color-analog-orchid-soft: rgba(192, 132, 252, 0.16);
+
+  --color-triadic-amber: #fbbf24;
+  --color-triadic-amber-soft: rgba(251, 191, 36, 0.16);
+  --color-triadic-azure: #60a5fa;
+  --color-triadic-azure-soft: rgba(96, 165, 250, 0.16);
+
+  --color-comp-emerald: #34d399;
+  --color-comp-emerald-soft: rgba(52, 211, 153, 0.16);
+  --color-danger: #f87171;
+  --color-danger-soft: rgba(248, 113, 113, 0.16);
+
+  --gradient-brand: linear-gradient(135deg, #e11d48 0%, #f472b6 65%, #fb7185 100%);
+  --gradient-surface: radial-gradient(circle at 12% 12%, rgba(244, 114, 182, 0.14), transparent 46%),
+    radial-gradient(circle at 88% 85%, rgba(251, 146, 60, 0.1), transparent 44%);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+  --shadow-popup: 0 24px 56px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-subtle);
+}
