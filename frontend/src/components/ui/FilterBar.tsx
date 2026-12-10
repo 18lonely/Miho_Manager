@@ -1,4 +1,4 @@
-import { Children, isValidElement, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, Drawer, Input, Tooltip, type InputRef } from 'antd';
 import { ArrowClockwise, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
 import { useIsMobile } from '@/theme';
@@ -50,9 +50,32 @@ export default function FilterBar({
 }: FilterBarProps) {
   const isMobile = useIsMobile();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [spinning, setSpinning] = useState(false);
+  const spinTimerRef = useRef<number | null>(null);
   const inputRef = useRef<InputRef>(null);
   const hasFilters = Children.toArray(children).some(Boolean);
   const filterCount = activeFilterCount ?? countActiveChildren(children);
+
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleReload = useCallback(() => {
+    if (!onReload) return;
+    setSpinning(true);
+    if (spinTimerRef.current !== null) {
+      window.clearTimeout(spinTimerRef.current);
+    }
+    spinTimerRef.current = window.setTimeout(() => {
+      setSpinning(false);
+      spinTimerRef.current = null;
+    }, 360);
+    onReload();
+  }, [onReload]);
 
   const triggerSearch = () => {
     onSearch(inputRef.current?.input?.value ?? '');
@@ -101,8 +124,9 @@ export default function FilterBar({
             <Tooltip title="Tải lại">
               <Button
                 className="miho-filterbar-reload"
+                data-spinning={spinning ? 'true' : 'false'}
                 icon={<ArrowClockwise />}
-                onClick={onReload}
+                onClick={handleReload}
                 aria-label="Tải lại"
               />
             </Tooltip>
@@ -151,8 +175,9 @@ export default function FilterBar({
         <Tooltip title="Tải lại">
           <Button
             className="miho-filterbar-reload"
+            data-spinning={spinning ? 'true' : 'false'}
             icon={<ArrowClockwise />}
-            onClick={onReload}
+            onClick={handleReload}
             aria-label="Tải lại"
           />
         </Tooltip>

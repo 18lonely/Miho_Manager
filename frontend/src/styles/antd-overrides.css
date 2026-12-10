@@ -699,12 +699,24 @@
   border-radius: var(--radius-sm);
   border-color: var(--border-subtle);
   background: var(--bg-surface);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filterbar-search .ant-input-affix-wrapper:focus-within,
+.miho-filterbar-mobile-search.ant-input-affix-wrapper:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.miho-filterbar-search .ant-input-affix-wrapper:focus-within .miho-filterbar-search-icon,
+.miho-filterbar-mobile-search.ant-input-affix-wrapper:focus-within .miho-filterbar-search-icon {
+  color: var(--color-primary);
 }
 
 .miho-filterbar-search-icon {
   color: var(--text-muted);
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out-expo);
 }
 
 .miho-filterbar .ant-select .ant-select-selector,
@@ -718,7 +730,78 @@
   border-color: transparent;
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  box-shadow: none;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filterbar-reload .ant-btn-icon > svg {
+  transition: transform var(--dur-slow) var(--ease-out-expo);
+}
+
+.miho-filterbar-reload[data-spinning='true'] .ant-btn-icon > svg {
+  transform: rotate(360deg);
+}
+
+/* Nhóm Filter Pills nổi khối (học từ DesignBookmark Filter Bar) */
+.miho-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+
+.miho-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filter-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-filter-pill:hover:not([data-active='true']) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+}
+
+.miho-filter-pill[data-active='true'] {
+  background: var(--bg-surface);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm), var(--shadow-rim);
+}
+
+/* Accordion mượt bằng grid-template-rows (không cần đo chiều cao bằng JS) */
+.miho-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.miho-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1322,6 +1405,208 @@
   }
 }
 
+/* Nút link đồng bộ Rose Berry thay vì xanh dương mặc định (thắng specificity AntD 5) */
+.ant-btn.ant-btn-link,
+.ant-btn.ant-btn-color-link.ant-btn-variant-link {
+  color: var(--color-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-btn.ant-btn-link:hover:not(:disabled):not(.ant-btn-disabled),
+  .ant-btn.ant-btn-color-link.ant-btn-variant-link:hover:not(:disabled):not(.ant-btn-disabled) {
+    color: var(--color-primary-hover);
+  }
+}
+
+.ant-btn.ant-btn-link:active:not(:disabled):not(.ant-btn-disabled),
+.ant-btn.ant-btn-color-link.ant-btn-variant-link:active:not(:disabled):not(.ant-btn-disabled) {
+  color: var(--color-primary-hover);
+}
+
+/* Chống trễ màu nền input khi đổi theme Light <-> Dark */
+.ant-input-affix-wrapper {
+  transition: border-color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+/* Lớp kính mờ & viền sáng đồng tâm cho Dropdown, Select, Popover (Phase 2) */
+.ant-dropdown .ant-dropdown-menu,
+.ant-select-dropdown,
+.ant-popover .ant-popover-inner {
+  background: var(--bg-glass) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popup), var(--shadow-rim);
+}
+
+.ant-dropdown .ant-dropdown-menu {
+  padding: var(--space-1);
+}
+
+.ant-dropdown .ant-dropdown-menu-item,
+.ant-select-dropdown .ant-select-item {
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+/* Dark mode: giảm độ gắt viền card/section nhờ phân tầng bề mặt + specular rim */
+[data-theme='dark'] .ant-card,
+[data-theme='dark'] .miho-form-section {
+  border-color: color-mix(in srgb, var(--border-subtle) 75%, transparent);
+  box-shadow: var(--shadow-sm), var(--shadow-rim);
+}
+
+/* CopyButton micro-interaction */
+.miho-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.miho-copy-btn[data-copied='true'] {
+  color: var(--color-comp-emerald) !important;
+  background: var(--color-comp-emerald-soft) !important;
+  border-color: transparent !important;
+}
+
+.miho-copy-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+/* CommandPalette kính mờ & phím tắt <kbd> (Phase 2 — 0 inline CSS) */
+.miho-palette-modal .ant-modal-content {
+  padding: var(--space-3) !important;
+  background: var(--bg-glass) !important;
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-popup), var(--shadow-rim);
+}
+
+.miho-palette-search {
+  margin-bottom: var(--space-2);
+}
+
+.miho-palette-search-icon {
+  color: var(--text-muted);
+}
+
+.miho-palette-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.miho-palette-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  min-height: 44px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-palette-item[data-active='true'] {
+  color: var(--color-primary);
+}
+
+.miho-palette-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  box-shadow: var(--shadow-rim);
+  z-index: 0;
+}
+
+.miho-palette-item-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: 500;
+}
+
+.miho-palette-item[data-active='true'] .miho-palette-item-main {
+  font-weight: 600;
+}
+
+.miho-palette-tag {
+  position: relative;
+  z-index: 1;
+  margin-inline-end: 0 !important;
+}
+
+.miho-palette-footer {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.miho-palette-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.miho-palette-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.miho-palette-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: var(--shadow-rim);
+  transition: background-color 75ms var(--ease-snappy), color 75ms var(--ease-snappy), border-color 75ms var(--ease-snappy), transform 75ms var(--ease-snappy);
+}
+
+.miho-palette-kbd[data-pressed='true'] {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: var(--color-primary);
+  transform: scale(0.94);
+}
+
 /* Tactile press cho nút phân trang */
 .miho-dt-footer .ant-pagination .ant-pagination-item:active,
 .miho-dt-footer .ant-pagination .ant-pagination-prev:active:not(.ant-pagination-disabled),
@@ -1331,10 +1616,18 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ant-btn:active,
+  .miho-filter-pill:active,
+  .miho-palette-kbd[data-pressed='true'],
   .miho-dt-footer .ant-pagination .ant-pagination-item:active,
   .miho-dt-footer .ant-pagination .ant-pagination-prev:active,
   .miho-dt-footer .ant-pagination .ant-pagination-next:active {
     transform: none !important;
+  }
+  .miho-filterbar-reload[data-spinning='true'] .ant-btn-icon > svg {
+    transform: none;
+  }
+  .miho-accordion {
+    transition: none;
   }
 }
 
