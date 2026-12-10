@@ -64,7 +64,11 @@
   border: 1px solid var(--border-subtle);
 }
 
-.ant-drawer .ant-drawer-content {
+.ant-drawer .ant-drawer-content,
+.ant-drawer .ant-drawer-wrapper-body,
+.ant-drawer .ant-drawer-header,
+.ant-drawer .ant-drawer-body,
+.ant-drawer .ant-drawer-footer {
   background: var(--bg-surface) !important;
 }
 

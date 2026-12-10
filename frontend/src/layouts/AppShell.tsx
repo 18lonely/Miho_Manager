@@ -18,7 +18,7 @@ import { MOTION_SPRING } from '@/motion/tokens';
 const ChangePasswordPopup = lazy(() =>
   import('@/pages/ChangePassword').then((m) => ({ default: m.ChangePasswordPopup })),
 );
-import { useIsMobile, useThemeMode } from '@/theme';
+import { useIsMobile, useIsTablet, useThemeMode } from '@/theme';
 import MobileBottomNav from './MobileBottomNav';
 import ModuleWorkspace from './ModuleWorkspace';
 import {
@@ -38,8 +38,10 @@ export default function AppShell() {
   const location = useLocation();
   const { mode, toggle } = useThemeMode();
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
 
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1');
+  const [userCollapsed, setUserCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1');
+  const collapsed = isTablet || userCollapsed;
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
@@ -53,7 +55,7 @@ export default function AppShell() {
   const allowed = !required || can(required);
 
   const toggleCollapsed = () =>
-    setCollapsed((c) => {
+    setUserCollapsed((c) => {
       const next = !c;
       localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
       return next;
@@ -288,7 +290,7 @@ export default function AppShell() {
                   color: 'var(--text-secondary)',
                   background: 'var(--bg-subtle)',
                   borderColor: 'var(--border-subtle)',
-                  minWidth: 200,
+                  minWidth: isTablet ? 140 : 200,
                   justifyContent: 'space-between',
                 }}
               >
@@ -309,15 +311,14 @@ export default function AppShell() {
               </Button>
             )}
 
-            <Tooltip title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}>
-              <Button
-                type="text"
-                shape="circle"
-                icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-                aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-                onClick={toggle}
-              />
-            </Tooltip>
+            <Button
+              type="text"
+              shape="circle"
+              icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+              title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+              aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              onClick={toggle}
+            />
 
             <NotificationBell />
 

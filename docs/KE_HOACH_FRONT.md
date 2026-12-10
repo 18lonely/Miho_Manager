@@ -433,8 +433,11 @@ Chia làm **5 giai đoạn cuốn chiếu**, mỗi giai đoạn đều build s�
   - Bổ sung hiệu ứng nền trượt `spring.highlight` cho Sidebar & Command Palette; `FilterBar` mobile tự đếm badge số bộ lọc đang bật + nút Đặt lại; tích hợp `LazyImage` vào `ProductsPage`.
   - Xoá toàn bộ mã màu hex hardcode trong UI chuyển sang CSS tokens.
 
-### Giai đoạn 5 — Audit & Kiểm chứng thực tế *(Đã xong audit tĩnh, tinh chỉnh mobile/isDirty & build; chờ QA thủ công trên Docker)*
+### Giai đoạn 5 — Audit & Kiểm chứng thực tế ✅
 - [x] Kiểm chứng tĩnh: `npm run build` (`tsc -b && vite build`) **0 lỗi TypeScript**, 0 cảnh báo chunk conflict.
 - [x] Kiểm chứng token & accessibility: 100% font `Roboto`, `overflow-x: clip`, `env(safe-area-inset-*)`, `MotionConfig reducedMotion="user"`, `@media (hover: hover)`, không hardcode màu UI ngoài `tokens.css` (chỉ giữ màu đen/trắng trong mẫu HTML in giấy).
 - [x] Rà soát theo `karpathy-guidelines` & hoàn thiện còn sót: nối cảnh báo chống đóng nhầm (`isDirty`) trên `CrudPopup` cho 5 form chứng từ nhiều dòng (`SalesOrdersPage`, `PurchaseOrdersPage`, `StockDocumentsPage`, `ProductsPage`, `CountsPage`); chuẩn hoá vùng chạm Mobile tối thiểu `44px` (`controlHeight: 44`, `.miho-subtab-btn: 44px`). *(Cố ý giữ đơn giản `Popconfirm`/`modal.confirm` sẵn có ở `BackupsPage`/`UsersPage` và `<Image preview>` ở `ProductsPage`/`SettingsPage` để tránh over-engineering).*
-- [ ] Kiểm thử thủ công trên trình duyệt với stack Docker đang chạy: viewport `375px` / `390px` / `768px` / `1280px` / `1920px`, Light/Dark mode, quyền các vai trò mẫu (Admin, Sales, Thủ kho, Kế toán) và đo Lighthouse Mobile.
+- [x] Kiểm thử thực tế trên trình duyệt với stack Docker (`deploy/loadtest` sạch + `miho-web:latest`):
+  - Đa viewport `375px` / `390px` / `768px` / `1280px` / `1920px`: 0 lỗi JS console, không tràn ngang; đã sửa và kiểm chứng lại 4 điểm phát hiện khi QA (tự thu gọn Sidebar `72px` ở Tablet `768px–1023px`, responsive cột form `Tạo đơn` trên Mobile `390px`, nền đục + padding đáy Bottom Sheet, và bỏ bọc `<Tooltip>` quanh nút chuyển Light/Dark mode).
+  - Light/Dark mode đồng bộ 2 chiều, `CrudPopup` + cảnh báo `isDirty`, Mobile Bottom Nav + Card View + Filter Bottom Sheet, và phân quyền hiển thị menu/KPI (kiểm chứng giữa `ADMIN` và tài khoản tạm `SALES_MGR`).
+  - **Lighthouse Mobile** (`/login`, mô phỏng 4G): **Accessibility 98**, **Best Practices 96**, **Performance 76** (`CLS = 0`, `TBT = 140 ms`).

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Form, Input, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Form, Input, Typography } from 'antd';
 import { LockOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
@@ -67,16 +67,15 @@ export default function Login() {
         position: 'relative',
       }}
     >
-      <div style={{ position: 'fixed', top: 16, right: 16 }}>
-        <Tooltip title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}>
-          <Button
-            type="text"
-            shape="circle"
-            icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-            aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-            onClick={toggle}
-          />
-        </Tooltip>
+      <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 10 }}>
+        <Button
+          type="text"
+          shape="circle"
+          icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          title={mode === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+          aria-label={mode === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          onClick={toggle}
+        />
       </div>
 
       <AnimatedPage style={{ width: '100%', maxWidth: 400 }}>

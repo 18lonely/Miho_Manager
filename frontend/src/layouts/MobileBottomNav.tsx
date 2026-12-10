@@ -73,7 +73,11 @@ export default function MobileBottomNav({
         onClose={() => setMoreOpen(false)}
         height="auto"
         closable={false}
-        styles={{ body: { padding: '8px 16px calc(20px + env(safe-area-inset-bottom, 0px))' } }}
+        styles={{
+          wrapper: { height: 'auto', maxHeight: '75dvh' },
+          content: { background: 'var(--bg-surface)' },
+          body: { padding: '10px 16px calc(28px + env(safe-area-inset-bottom, 0px))' },
+        }}
       >
         <div className="miho-sheet-handle" />
         <div

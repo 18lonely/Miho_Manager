@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ConfigProvider, theme } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 
@@ -6,16 +6,21 @@ export type ThemeMode = 'light' | 'dark';
 
 const KEY = 'miho_theme';
 
-const ThemeContext = createContext<{ mode: ThemeMode; toggle: () => void; isMobile: boolean }>({
+const ThemeContext = createContext<{ mode: ThemeMode; toggle: () => void; isMobile: boolean; isTablet: boolean }>({
   mode: 'light',
   toggle: () => {},
   isMobile: false,
+  isTablet: false,
 });
 
 /** Lấy lựa chọn đã lưu trên trình duyệt; chưa chọn thì theo cài đặt hệ điều hành. */
 function initialMode(): ThemeMode {
-  const saved = localStorage.getItem(KEY);
-  if (saved === 'light' || saved === 'dark') return saved;
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn storage
+  }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -68,18 +73,26 @@ const DARK_TOKENS = {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ThemeMode>(initialMode);
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1023px)');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', mode);
     document.documentElement.style.colorScheme = mode;
   }, [mode]);
 
-  const toggle = () =>
-    setMode((m) => {
-      const next = m === 'dark' ? 'light' : 'dark';
-      localStorage.setItem(KEY, next);
+  const toggle = useCallback(() => {
+    setMode((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      document.documentElement.style.colorScheme = next;
+      try {
+        localStorage.setItem(KEY, next);
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn storage
+      }
       return next;
     });
+  }, []);
 
   const antdTheme = useMemo(
     () => ({
@@ -109,8 +122,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [mode, isMobile],
   );
 
+  const ctxValue = useMemo(
+    () => ({ mode, toggle, isMobile, isTablet }),
+    [mode, toggle, isMobile, isTablet],
+  );
+
   return (
-    <ThemeContext.Provider value={{ mode, toggle, isMobile }}>
+    <ThemeContext.Provider value={ctxValue}>
       <ConfigProvider locale={viVN} theme={antdTheme}>
         {children}
       </ConfigProvider>
@@ -120,3 +138,4 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export const useThemeMode = () => useContext(ThemeContext);
 export const useIsMobile = () => useContext(ThemeContext).isMobile;
+export const useIsTablet = () => useContext(ThemeContext).isTablet;

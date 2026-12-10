@@ -953,58 +953,58 @@ export default function SalesOrdersPage() {
               <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
             )}
             <Row gutter={12}>
-              <Col span={8}>
+              <Col xs={24} md={8}>
                 <Form.Item name="customer_id" label="Khách hàng" rules={[{ required: true, message: 'Chọn khách hàng' }]}>
                   <RefSelect catalog="partners" params={{ kind: 'customer' }}
                     onChange={(v) => { form.setFieldValue('customer_id', v); pickCustomer(v as number | null); }} />
                 </Form.Item>
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} md={4}>
                 <Form.Item name="channel_id" label="Kênh bán" rules={[{ required: true, message: 'Chọn kênh' }]}>
                   <RefSelect catalog="sales-channels" />
                 </Form.Item>
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} md={4}>
                 <Form.Item name="warehouse_id" label="Kho xuất" rules={[{ required: true, message: 'Chọn kho' }]}>
                   <RefSelect catalog="warehouses" />
                 </Form.Item>
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} md={4}>
                 <Form.Item name="order_date" label="Ngày đặt">
                   <DatePicker showTime format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} allowClear={false} />
                 </Form.Item>
               </Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} md={4}>
                 <Form.Item name="expected_delivery_date" label="Giao dự kiến">
                   <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
                 </Form.Item>
               </Col>
-              <Col span={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col span={4}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col span={10}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-              <Col span={4}>
+              <Col xs={24} sm={12} md={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col xs={24} sm={12} md={4}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col xs={24} md={10}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Col xs={24} sm={12} md={4}>
                 <Form.Item name="salesperson_id" label="NV phụ trách"><RefSelect catalog="users" placeholder="Theo KH / người tạo" /></Form.Item>
               </Col>
-              <Col span={5}>
+              <Col xs={24} sm={12} md={5}>
                 <Form.Item name="collection_method" label="Bên thu tiền">
                   <Select options={(lookups?.COLLECTION_METHOD ?? []).map((v) => ({ value: v.code, label: v.name }))} />
                 </Form.Item>
               </Col>
-              <Col span={5}>
+              <Col xs={24} sm={12} md={5}>
                 <Form.Item name="carrier_id" label="Đơn vị vận chuyển"
                   rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}>
                   <RefSelect catalog="shipping-carriers" />
                 </Form.Item>
               </Col>
               {method === 'COD' && (
-                <Col span={4}>
+                <Col xs={24} sm={12} md={4}>
                   <Form.Item name="cod_amount" label="Tiền thu hộ (COD)" tooltip="Bỏ trống = tổng thanh toán">
                     <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
                   </Form.Item>
                 </Col>
               )}
-              <Col span={method === 'COD' ? 5 : 7}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
-              <Col span={method === 'COD' ? 5 : 7}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
+              <Col xs={24} sm={12} md={method === 'COD' ? 5 : 7}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
+              <Col xs={24} sm={12} md={method === 'COD' ? 5 : 7}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
             </Row>
             <Typography.Title level={5}>Dòng hàng</Typography.Title>
             <Form.List name="lines">
@@ -1061,7 +1061,7 @@ export default function SalesOrdersPage() {
               )}
             </Form.List>
             <Row justify="end" style={{ marginTop: 12 }}>
-              <Col span={10}>
+              <Col xs={24} md={12} lg={10}>
                 <Descriptions size="small" column={1} bordered>
                   <Descriptions.Item label="Tạm tính">{fmtNumber(calc.subtotal)}</Descriptions.Item>
                   <Descriptions.Item label="Chiết khấu toàn đơn">
