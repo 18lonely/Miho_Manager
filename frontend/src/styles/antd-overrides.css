@@ -19,17 +19,21 @@
   font-family: var(--font-sans);
 }
 
-/* Card sạch sẽ, viền mềm, bóng đổ tinh tế */
+/* Card sạch sẽ, viền mềm, bo góc đồng tâm (--radius-lg) và specular rim nhẹ */
 .ant-card {
   background: var(--bg-surface);
   border-color: var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm), var(--shadow-rim);
 }
 
 .ant-card .ant-card-head {
   border-bottom-color: var(--border-subtle);
   min-height: 48px;
+}
+
+.ant-card .ant-card-head-title {
+  letter-spacing: -0.015em;
 }
 
 /* ============================================================================
@@ -237,7 +241,7 @@
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), border-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -893,8 +897,8 @@
 }
 
 .ant-modal .ant-modal-content {
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popup);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-popup), var(--shadow-rim);
   background: var(--bg-surface) !important;
   border: 1px solid var(--border-subtle);
 }
@@ -928,6 +932,7 @@
 .miho-crud-modal .ant-modal-title {
   font-size: 17px;
   font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   line-height: 1.4;
 }
@@ -1260,19 +1265,77 @@
   flex-wrap: wrap;
 }
 
-/* Segmented & Tag mềm mại */
+/* Segmented & Tag mềm mại (đồng tâm theo thang 4px) */
 .ant-segmented {
   background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-1);
+}
+
+.ant-segmented .ant-segmented-thumb,
+.ant-segmented .ant-segmented-item-selected {
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm), var(--shadow-rim);
 }
 
 .ant-tag {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
-/* Nút hành động chính có phản hồi nhấn nhẹ */
+/* Nút bấm Tactile Feedback + Specular Rim (học từ DesignBookmark, giữ Rose Berry) */
+.ant-btn {
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), border-color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), filter var(--dur-fast) var(--ease-out-expo);
+}
+
+.ant-btn:active:not(:disabled):not(.ant-btn-disabled):not(.ant-btn-loading) {
+  transform: scale(0.98);
+}
+
+.ant-btn-default {
+  box-shadow: var(--shadow-btn-raised);
+}
+
 .ant-btn-primary {
-  box-shadow: 0 2px 8px -2px rgba(225, 29, 72, 0.35);
+  box-shadow: var(--shadow-btn-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-btn-primary:hover:not(:disabled):not(.ant-btn-disabled) {
+    box-shadow: var(--shadow-btn-primary-hover);
+    filter: brightness(1.05);
+  }
+}
+
+/* Biến thể nút phụ bề mặt lún nhẹ (không viền gắt) */
+.miho-btn-inset {
+  border: 1px solid transparent !important;
+  background: var(--bg-subtle) !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-btn-inset:hover:not(:disabled) {
+    background: var(--bg-hover) !important;
+    color: var(--text-primary) !important;
+  }
+}
+
+/* Tactile press cho nút phân trang */
+.miho-dt-footer .ant-pagination .ant-pagination-item:active,
+.miho-dt-footer .ant-pagination .ant-pagination-prev:active:not(.ant-pagination-disabled),
+.miho-dt-footer .ant-pagination .ant-pagination-next:active:not(.ant-pagination-disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ant-btn:active,
+  .miho-dt-footer .ant-pagination .ant-pagination-item:active,
+  .miho-dt-footer .ant-pagination .ant-pagination-prev:active,
+  .miho-dt-footer .ant-pagination .ant-pagination-next:active {
+    transform: none !important;
+  }
 }
 
 /* AppShell layout styles — chuẩn mục 3.2 QUY_TAC_GIAO_DIEN.md */

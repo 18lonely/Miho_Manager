@@ -112,7 +112,11 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-island-item:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .miho-island-item[data-compact='true'] {
@@ -162,7 +166,11 @@
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-island-action-btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -330,7 +338,11 @@
   text-align: left;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-island-action-btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .miho-island-left[data-compact='true'] .miho-island-subitem {
@@ -687,7 +699,13 @@
 @media (prefers-reduced-motion: reduce) {
   .miho-island-surface,
   .miho-island-trigger,
-  .miho-island-edge-dock {
+  .miho-island-edge-dock,
+  .miho-island-item,
+  .miho-island-action-btn {
     transition: none;
+  }
+  .miho-island-item:active,
+  .miho-island-action-btn:active {
+    transform: none;
   }
 }

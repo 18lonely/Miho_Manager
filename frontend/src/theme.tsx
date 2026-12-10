@@ -101,9 +101,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       token: {
         ...(mode === 'dark' ? DARK_TOKENS : LIGHT_TOKENS),
         fontFamily: "'Roboto', -apple-system, BlinkMacSystemFont, sans-serif",
-        borderRadius: 10,
-        borderRadiusLG: 14,
-        borderRadiusSM: 6,
+        borderRadius: 8,
+        borderRadiusLG: 12,
+        borderRadiusSM: 4,
         controlHeight: isMobile ? 44 : 36,
       },
       components: {
@@ -120,7 +120,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           rowSelectedHoverBg: mode === 'dark' ? 'rgba(251, 113, 133, 0.22)' : '#fce7f3',
         },
         Card: {
-          borderRadiusLG: 12,
+          borderRadiusLG: 16,
+        },
+        Modal: {
+          borderRadiusLG: 20,
         },
       },
     }),
