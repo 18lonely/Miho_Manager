@@ -5,6 +5,20 @@ import { problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import CrudPopup from '@/components/ui/CrudPopup';
 
+const STRENGTH_LABELS = ['', 'Yếu', 'Trung bình', 'Khá', 'Mạnh'] as const;
+const STRENGTH_BARS = [1, 2, 3, 4] as const;
+
+/** Đánh giá độ mạnh mật khẩu 0..4 (tính dẫn xuất trực tiếp lúc render, không dùng useEffect). */
+function evaluatePasswordStrength(pw: string): 0 | 1 | 2 | 3 | 4 {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score += 1;
+  if (/\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1;
+  return Math.max(1, Math.min(4, score)) as 1 | 2 | 3 | 4;
+}
+
 function ChangePasswordForm({
   onSuccess,
   hideSubmit = false,
@@ -20,6 +34,8 @@ function ChangePasswordForm({
   const { message } = App.useApp();
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const nextPw = Form.useWatch('next', form) ?? '';
+  const strength = evaluatePasswordStrength(nextPw);
 
   const onFinish = async (v: { current: string; next: string }) => {
     setSubmitting(true);
@@ -52,11 +68,11 @@ function ChangePasswordForm({
         <Alert
           type="warning"
           showIcon
-          style={{ marginBottom: 16 }}
+          className="miho-pw-alert"
           message="Bạn cần đổi mật khẩu trước khi sử dụng hệ thống."
         />
       )}
-      {error && <Alert type="error" showIcon style={{ marginBottom: 16 }} message={error} />}
+      {error && <Alert type="error" showIcon className="miho-pw-alert" message={error} />}
       <Form form={form} layout="vertical" onFinish={onFinish}>
         <Form.Item
           name="current"
@@ -72,6 +88,21 @@ function ChangePasswordForm({
         >
           <Input.Password autoComplete="new-password" />
         </Form.Item>
+        {strength > 0 && (
+          <div className="miho-pw-strength" data-level={strength} aria-live="polite">
+            <div className="miho-pw-bars" aria-hidden="true">
+              {STRENGTH_BARS.map((step) => (
+                <span
+                  key={step}
+                  className="miho-pw-bar"
+                  data-bar={step}
+                  data-active={step <= strength ? 'true' : 'false'}
+                />
+              ))}
+            </div>
+            <span className="miho-pw-strength-label">Độ mạnh: {STRENGTH_LABELS[strength]}</span>
+          </div>
+        )}
         <Form.Item
           name="confirm"
           label="Nhập lại mật khẩu mới"
@@ -128,9 +159,9 @@ export default function ChangePassword() {
   const [form] = Form.useForm<{ current: string; next: string; confirm?: string }>();
 
   return (
-    <div style={{ display: 'grid', placeItems: 'center', paddingTop: 36 }}>
-      <Card style={{ width: '100%', maxWidth: 440 }}>
-        <Typography.Title level={4} style={{ marginTop: 0 }}>
+    <div className="miho-pw-page">
+      <Card className="miho-pw-card">
+        <Typography.Title level={4} className="miho-pw-title">
           Đổi mật khẩu
         </Typography.Title>
         <ChangePasswordForm form={form} onSuccess={() => navigate('/', { replace: true })} />

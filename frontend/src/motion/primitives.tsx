@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { useShouldReduceMotion } from './MotionProvider';
 import { MOTION_SPRING, MOTION_STAGGER, MOTION_TRANSITION } from './tokens';
@@ -58,7 +58,9 @@ export function PressableCard({
   );
 }
 
-/** Số đếm mượt cho các chỉ số KPI trên Dashboard (tôn trọng reduced motion). */
+const ODOMETER_DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+/** Số đếm kiểu Odometer cho các chỉ số KPI trên Dashboard (mask mờ mép + carry stagger, tôn trọng reduced motion). */
 export function SlidingNumber({
   value,
   format = (n) => Math.round(n).toLocaleString('vi-VN'),
@@ -69,41 +71,48 @@ export function SlidingNumber({
   className?: string;
 }) {
   const reduced = useShouldReduceMotion();
-  const [display, setDisplay] = useState(value);
-  const fromRef = useRef(value);
+  const safeVal = Number.isFinite(value) ? value : 0;
+  const formatted = format(safeVal);
 
-  useEffect(() => {
-    if (reduced || !Number.isFinite(value)) {
-      fromRef.current = value;
-      setDisplay(value);
-      return;
-    }
-    const start = fromRef.current;
-    const diff = value - start;
-    if (Math.abs(diff) < 0.01) {
-      setDisplay(value);
-      return;
-    }
-    const duration = 420;
-    const t0 = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / duration);
-      // easeOutCubic — mượt, không overshoot
-      const eased = 1 - Math.pow(1 - p, 3);
-      setDisplay(start + diff * eased);
-      if (p < 1) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        fromRef.current = value;
-        setDisplay(value);
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value, reduced]);
+  if (reduced) {
+    return <span className={`tabular-nums ${className ?? ''}`}>{formatted}</span>;
+  }
 
-  return <span className={`tabular-nums ${className ?? ''}`}>{format(display)}</span>;
+  const chars = Array.from(formatted);
+  const totalDigits = chars.filter((ch) => ch >= '0' && ch <= '9').length;
+  let digitSeen = 0;
+
+  return (
+    <span className={`miho-odometer tabular-nums ${className ?? ''}`} aria-label={formatted}>
+      {chars.map((ch, idx) => {
+        if (ch >= '0' && ch <= '9') {
+          const digit = Number(ch);
+          const posFromRight = totalDigits - 1 - digitSeen;
+          digitSeen += 1;
+          const digitStyle = {
+            '--miho-digit': digit,
+            '--miho-digit-delay': `${Math.min(posFromRight, 5) * 35}ms`,
+          } as CSSProperties;
+          return (
+            <span key={`d-${posFromRight}`} className="miho-odometer-digit" aria-hidden="true">
+              <span className="miho-odometer-track" style={digitStyle}>
+                {ODOMETER_DIGITS.map((d) => (
+                  <span key={d} className="miho-odometer-cell">
+                    {d}
+                  </span>
+                ))}
+              </span>
+            </span>
+          );
+        }
+        return (
+          <span key={`s-${idx}-${ch}`} className="miho-odometer-static" aria-hidden="true">
+            {ch}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 /** Nút nhấn có phản hồi spring.press */
