@@ -90,6 +90,7 @@ export default function CountsPage() {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<CountDetail | null>(null);
   const [edits, setEdits] = useState<Edits>({});
   const [onlyIssues, setOnlyIssues] = useState(false);
@@ -110,6 +111,7 @@ export default function CountsPage() {
   const fill = (d: CountDetail) => {
     setDetail(d);
     setEdits({});
+    setFormDirty(false);
     form.setFieldsValue({ ...d, scope_ids: d.scope_ids ?? [] });
   };
   const open = async (id: number | 'new') => {
@@ -122,9 +124,10 @@ export default function CountsPage() {
     } else {
       fill((await api.get<CountDetail>(`/stock-counts/${id}`)).data);
     }
+    setFormDirty(false);
     setEditing(id);
   };
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
   useOpenParam(open);
 
   const done = (d: CountDetail | null, msg: string) => {
@@ -221,7 +224,7 @@ export default function CountsPage() {
         ]}
       />
 
-      <CrudPopup open={editing !== null} variant="wide" width={1300} onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1300} onClose={close} isDirty={dirty || formDirty}
         title={editing === 'new' ? 'Tạo phiếu kiểm kê' : `Phiếu kiểm kê ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -262,7 +265,7 @@ export default function CountsPage() {
           </Space>
         )}>
         {!detail || detail.status === 'DRAFT' ? (
-          <Form form={form} layout="vertical" disabled={!editable}>
+          <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             <Row gutter={12}>
               <Col span={6}>
                 <Form.Item name="warehouse_id" label="Kho" rules={[{ required: true, message: 'Chọn kho' }]}>

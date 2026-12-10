@@ -474,6 +474,7 @@ export default function SalesOrdersPage() {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<SoDetail | null>(null);
   const [shipping, setShipping] = useState<SoDetail | null>(null);
   const [modal, setModal] = useState<ActionModal>(null);
@@ -526,10 +527,11 @@ export default function SalesOrdersPage() {
     } else {
       await fill((await api.get<SoDetail>(`/sales-orders/${id}`)).data);
     }
+    setFormDirty(false);
     setEditing(id);
   };
 
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
   useOpenParam(open);
 
   /** Giá theo bảng giá của khách cho SKU × ĐVT trên dòng. */
@@ -584,6 +586,7 @@ export default function SalesOrdersPage() {
       message.success(d.status === 'PENDING_APPROVAL' ? 'Đơn cần duyệt, đã gửi duyệt'
         : d.status === 'CONFIRMED' ? 'Đã xác nhận đơn và giữ hàng' : 'Đã lưu đơn');
       await fill(d);
+      setFormDirty(false);
       reload();
     },
     onError: (e) => {
@@ -719,6 +722,7 @@ export default function SalesOrdersPage() {
           <Space>Đơn {detail?.code}{detail && <LookupTag type="ORDER_STATUS" code={detail.status} />}</Space>
         )}
         onClose={close}
+        isDirty={formDirty}
         extra={(
           <Space wrap>
             {detail?.status === 'DRAFT' && can('sales.order.delete') && (
@@ -944,7 +948,7 @@ export default function SalesOrdersPage() {
             ]} />
           </>
         ) : (
-          <Form form={form} layout="vertical" disabled={!editable}>
+          <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             {status === 'PENDING_APPROVAL' && (
               <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
             )}

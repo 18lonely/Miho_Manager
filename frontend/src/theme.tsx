@@ -90,12 +90,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         borderRadius: 10,
         borderRadiusLG: 14,
         borderRadiusSM: 6,
-        controlHeight: isMobile ? 42 : 36,
+        controlHeight: isMobile ? 44 : 36,
       },
       components: {
         Button: {
           fontWeight: 500,
-          controlHeight: isMobile ? 42 : 36,
+          controlHeight: isMobile ? 44 : 36,
         },
         Table: {
           headerBg: mode === 'dark' ? '#261b23' : '#fdf2f6',

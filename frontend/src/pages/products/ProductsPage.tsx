@@ -81,6 +81,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [stockFor, setStockFor] = useState<{ id: number; sku: string } | null>(null);
   const tracking = Form.useWatch('tracking_type', form);
   const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
@@ -120,6 +121,7 @@ export default function ProductsPage() {
         variants: d.variants.map((v: Record<string, unknown>) => ({ ...v, list_price: Number(v.list_price) })),
       });
     }
+    setFormDirty(false);
     setEditing(id);
   };
 
@@ -127,6 +129,7 @@ export default function ProductsPage() {
     mutationFn: (v: Record<string, unknown>) => (editing === 'new' ? api.post('/products', v) : api.put(`/products/${editing}`, v)),
     onSuccess: (r) => {
       message.success('Đã lưu sản phẩm');
+      setFormDirty(false);
       reload();
       if (editing === 'new') {
         setEditing(null);
@@ -225,10 +228,11 @@ export default function ProductsPage() {
         variant="wide"
         width={1000}
         title={editing === 'new' ? 'Thêm sản phẩm' : 'Sản phẩm'}
-        onClose={() => setEditing(null)}
+        onClose={() => { setEditing(null); setFormDirty(false); }}
+        isDirty={formDirty}
         extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
-        <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => {
+        <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)} onFinish={(v) => {
           // Ảnh đã xoá khỏi bộ ảnh SP thì bỏ khỏi SKU đang dùng nó.
           const ids = new Set(((v.images ?? []) as ImageItem[]).map((i) => i.file_id));
           save.mutate({

@@ -266,6 +266,7 @@ export default function PurchaseOrdersPage() {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<PoDetail | null>(null);
   const [receiving, setReceiving] = useState<PoDetail | null>(null);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
@@ -306,10 +307,11 @@ export default function PurchaseOrdersPage() {
     } else {
       await fill((await api.get<PoDetail>(`/purchase-orders/${id}`)).data);
     }
+    setFormDirty(false);
     setEditing(id);
   };
 
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
   useOpenParam(open);
 
   const save = useMutation({
@@ -335,6 +337,7 @@ export default function PurchaseOrdersPage() {
     onSuccess: async (d) => {
       message.success(d.status === 'PENDING_APPROVAL' ? 'Đã gửi duyệt đơn mua' : 'Đã lưu đơn mua');
       await fill(d);
+      setFormDirty(false);
       reload();
     },
     onError: (e) => {
@@ -405,6 +408,7 @@ export default function PurchaseOrdersPage() {
           <Space>Đơn mua {detail?.code}{detail && <LookupTag type="PO_STATUS" code={detail.status} />}</Space>
         )}
         onClose={close}
+        isDirty={formDirty}
         extra={(
           <Space wrap>
             {detail?.status === 'DRAFT' && can('purchase.order.delete') && (
@@ -519,7 +523,7 @@ export default function PurchaseOrdersPage() {
             />
           </>
         ) : (
-          <Form form={form} layout="vertical" disabled={!editable}>
+          <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             {status === 'PENDING_APPROVAL' && (
               <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Đơn đang chờ duyệt. Sửa và lưu sẽ đưa đơn về Nháp." />
             )}

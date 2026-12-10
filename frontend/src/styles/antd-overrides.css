@@ -311,7 +311,7 @@
     padding: 12px 12px calc(80px + env(safe-area-inset-bottom, 0px));
   }
   .miho-subtab-btn {
-    min-height: 40px;
+    min-height: 44px;
   }
   .ant-card .ant-card-body {
     padding: 12px;

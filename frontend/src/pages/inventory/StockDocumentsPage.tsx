@@ -245,6 +245,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<DocDetail | null>(null);
   // Thông tin SKU trên các dòng (ĐVT, kiểu theo dõi lô/serial).
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
@@ -284,10 +285,11 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         })),
       });
     }
+    setFormDirty(false);
     setEditing(id);
   };
 
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
   useOpenParam(open);
 
   const toBody = (v: Record<string, unknown>) => ({
@@ -439,6 +441,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         width={1200}
         title={editing === 'new' ? `Thêm ${t.noun}` : `${t.title} ${detail?.code ?? ''}`}
         onClose={close}
+        isDirty={formDirty}
         extra={(
           <Space>
             {detail && detail.status !== 'DRAFT' && can(`${t.perm}.print`) && (
@@ -514,7 +517,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             />
           </>
         ) : (
-          <Form form={form} layout="vertical" disabled={!editable}>
+          <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
             <Row gutter={12}>
               <Col span={6}>
                 <Form.Item name="warehouse_id" label="Kho" rules={[{ required: true, message: 'Chọn kho' }]}>
