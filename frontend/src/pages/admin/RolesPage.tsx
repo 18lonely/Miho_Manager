@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Checkbox, Collapse, Drawer, Form, Input, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Collapse, Form, Input, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface RoleRow {
   id: number;
@@ -175,12 +176,12 @@ export default function RolesPage() {
           },
         ]}
       />
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={900}
         title={editing === 'new' ? 'Thêm vai trò' : `Vai trò: ${(editing as RoleRow | null)?.name ?? ''}`}
         onClose={() => setEditing(null)}
-        destroyOnClose
         extra={!readOnly && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)} disabled={readOnly}>
@@ -203,7 +204,7 @@ export default function RolesPage() {
             {tree.data ? <PermissionMatrix tree={tree.data} disabled={isAdminRole || readOnly} /> : <Card loading />}
           </Form.Item>
         </Form>
-      </Drawer>
+      </CrudPopup>
     </Card>
   );
 }

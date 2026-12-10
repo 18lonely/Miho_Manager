@@ -16,7 +16,13 @@ export interface NavTab {
   path: string;
   label: string;
   permission?: string;
-  /** Nhóm phụ dùng cho tìm kiếm nhanh (Command Palette). */
+  /** Khi tab gom nhiều đường dẫn (vd Danh mục nền), cần ít nhất 1 quyền trong danh sách này. */
+  anyPermissions?: string[];
+  /** Các URL phụ cùng thuộc tab này (để active đúng tab khi F5 / vào link trực tiếp). */
+  aliases?: string[];
+  /** Nhãn "Sắp có" cho các màn hình chưa có backend (Placeholder). */
+  comingSoon?: boolean;
+  /** Từ khoá phục vụ Command Palette (Ctrl+K). */
   keywords?: string;
 }
 
@@ -28,6 +34,24 @@ export interface NavModule {
   permission?: string;
   tabs: NavTab[];
 }
+
+const BASE_CATALOG_PATHS = [
+  '/admin/channels',
+  '/admin/carriers',
+  '/admin/units',
+  '/admin/tax-rates',
+  '/admin/expense-categories',
+  '/admin/departments',
+];
+
+const BASE_CATALOG_PERMS: Record<string, string> = {
+  '/admin/channels': 'catalog.channel.view',
+  '/admin/carriers': 'catalog.carrier.view',
+  '/admin/units': 'catalog.unit.view',
+  '/admin/tax-rates': 'catalog.tax.view',
+  '/admin/expense-categories': 'catalog.expense_category.view',
+  '/admin/departments': 'catalog.department.view',
+};
 
 /**
  * 10 phân hệ cấp 1 duy nhất theo KE_HOACH_FRONT.md §4.2.
@@ -114,9 +138,9 @@ export const NAV_MODULES: NavModule[] = [
       { path: '/debts/receivable', label: 'Phải thu', permission: 'debt.receivable.view', keywords: 'cong no phai thu ar' },
       { path: '/debts/payable', label: 'Phải trả', permission: 'debt.payable.view', keywords: 'cong no phai tra ap' },
       { path: '/expenses/list', label: 'Chi phí HĐ', permission: 'expense.expense.view', keywords: 'chi phi hoat dong' },
-      { path: '/debts/reconciliations', label: 'Đối chiếu CN', permission: 'debt.reconciliation.view', keywords: 'doi chieu cong no' },
-      { path: '/expenses/allocations', label: 'Phân bổ CP', permission: 'expense.allocation.view', keywords: 'phan bo chi phi' },
-      { path: '/expenses/payrolls', label: 'Bảng lương', permission: 'expense.payroll.view', keywords: 'bang luong' },
+      { path: '/debts/reconciliations', label: 'Đối chiếu CN', permission: 'debt.reconciliation.view', comingSoon: true, keywords: 'doi chieu cong no' },
+      { path: '/expenses/allocations', label: 'Phân bổ CP', permission: 'expense.allocation.view', comingSoon: true, keywords: 'phan bo chi phi' },
+      { path: '/expenses/payrolls', label: 'Bảng lương', permission: 'expense.payroll.view', comingSoon: true, keywords: 'bang luong' },
     ],
   },
   {
@@ -142,11 +166,11 @@ export const NAV_MODULES: NavModule[] = [
       { path: '/reports/profit', label: 'Lãi lỗ', permission: 'report.profit.view', keywords: 'lai lo pnl' },
       { path: '/reports/ledger', label: 'Sổ cái & CĐPS', permission: 'report.ledger.view', keywords: 'so cai can doi phat sinh' },
       { path: '/reports/reconciliation', label: 'Đối chiếu sổ', permission: 'report.ledger.view', keywords: 'doi chieu so chi tiet' },
-      { path: '/reports/sales', label: 'Bán hàng', permission: 'report.sales.view', keywords: 'bao cao ban hang' },
-      { path: '/reports/inventory', label: 'Xuất nhập tồn', permission: 'report.inventory.view', keywords: 'xuat nhap ton' },
-      { path: '/reports/debt', label: 'Công nợ', permission: 'report.debt.view', keywords: 'bao cao cong no' },
-      { path: '/reports/cash', label: 'Dòng tiền', permission: 'report.cash.view', keywords: 'dong tien' },
-      { path: '/reports/expense', label: 'Chi phí', permission: 'report.expense.view', keywords: 'bao cao chi phi' },
+      { path: '/reports/sales', label: 'Bán hàng', permission: 'report.sales.view', comingSoon: true, keywords: 'bao cao ban hang' },
+      { path: '/reports/inventory', label: 'Xuất nhập tồn', permission: 'report.inventory.view', comingSoon: true, keywords: 'xuat nhap ton' },
+      { path: '/reports/debt', label: 'Công nợ', permission: 'report.debt.view', comingSoon: true, keywords: 'bao cao cong no' },
+      { path: '/reports/cash', label: 'Dòng tiền', permission: 'report.cash.view', comingSoon: true, keywords: 'dong tien' },
+      { path: '/reports/expense', label: 'Chi phí', permission: 'report.expense.view', comingSoon: true, keywords: 'bao cao chi phi' },
     ],
   },
   {
@@ -157,22 +181,27 @@ export const NAV_MODULES: NavModule[] = [
     tabs: [
       { path: '/admin/users', label: 'Người dùng', permission: 'admin.user.view', keywords: 'tai khoan user' },
       { path: '/admin/roles', label: 'Vai trò & quyền', permission: 'admin.role.view', keywords: 'vai tro phan quyen role' },
+      {
+        path: '/admin/channels',
+        label: 'Danh mục nền',
+        anyPermissions: Object.values(BASE_CATALOG_PERMS),
+        aliases: BASE_CATALOG_PATHS.slice(1),
+        keywords: 'kenh ban dvvc don vi tinh thue suat chi phi phong ban danh muc nen',
+      },
       { path: '/admin/lookups', label: 'Lookup chung', permission: 'catalog.lookup.view', keywords: 'danh muc dung chung' },
-      { path: '/admin/channels', label: 'Kênh bán', permission: 'catalog.channel.view', keywords: 'kenh ban' },
-      { path: '/admin/carriers', label: 'ĐVVC', permission: 'catalog.carrier.view', keywords: 'don vi van chuyen' },
-      { path: '/admin/units', label: 'ĐVT', permission: 'catalog.unit.view', keywords: 'don vi tinh' },
-      { path: '/admin/tax-rates', label: 'Thuế suất', permission: 'catalog.tax.view', keywords: 'thue suat vat' },
-      { path: '/admin/expense-categories', label: 'DM chi phí', permission: 'catalog.expense_category.view', keywords: 'danh muc chi phi' },
-      { path: '/admin/departments', label: 'Phòng ban', permission: 'catalog.department.view', keywords: 'phong ban' },
       { path: '/admin/settings', label: 'Cấu hình', permission: 'admin.setting.view', keywords: 'cau hinh he thong' },
-      { path: '/admin/print-templates', label: 'Mẫu in', permission: 'admin.print_template.view', keywords: 'mau in' },
+      { path: '/admin/print-templates', label: 'Mẫu in', permission: 'admin.print_template.view', comingSoon: true, keywords: 'mau in' },
       { path: '/monitor/activity', label: 'Nhật ký HĐ', permission: 'monitor.activity.view', keywords: 'nhat ky hoat dong audit' },
       { path: '/monitor/backups', label: 'Sao lưu', permission: 'monitor.backup.view', keywords: 'sao luu backup' },
       { path: '/monitor/ip-rules', label: 'Quy tắc IP', permission: 'monitor.ip.view', keywords: 'ip rate limit' },
-      { path: '/monitor/tech', label: 'Nhật ký KT', permission: 'monitor.tech.view', keywords: 'nhat ky ky thuat' },
+      { path: '/monitor/tech', label: 'Nhật ký KT', permission: 'monitor.tech.view', comingSoon: true, keywords: 'nhat ky ky thuat' },
     ],
   },
 ];
+
+export function tabMatchesPath(tab: NavTab, pathname: string): boolean {
+  return tab.path === pathname || !!tab.aliases?.includes(pathname);
+}
 
 /** Lọc danh sách phân hệ và tab theo quyền của người dùng hiện tại. */
 export function filterModules(can: (p: string) => boolean): NavModule[] {
@@ -180,7 +209,10 @@ export function filterModules(can: (p: string) => boolean): NavModule[] {
     if (m.tabs.length === 0) {
       return !m.permission || can(m.permission) ? [m] : [];
     }
-    const tabs = m.tabs.filter((t) => !t.permission || can(t.permission));
+    const tabs = m.tabs.filter((t) => {
+      if (t.anyPermissions) return t.anyPermissions.some(can);
+      return !t.permission || can(t.permission);
+    });
     return tabs.length ? [{ ...m, tabs }] : [];
   });
 }
@@ -189,7 +221,7 @@ export function filterModules(can: (p: string) => boolean): NavModule[] {
 export function findModuleByPath(modules: NavModule[], pathname: string): NavModule | undefined {
   if (pathname === '/') return modules.find((m) => m.rootPath === '/');
   return modules.find(
-    (m) => m.rootPath === pathname || m.tabs.some((t) => t.path === pathname),
+    (m) => m.rootPath === pathname || m.tabs.some((t) => tabMatchesPath(t, pathname)),
   );
 }
 
@@ -201,9 +233,10 @@ export function defaultPathOf(m: NavModule): string {
 /** Tìm quyền xem yêu cầu cho một đường dẫn. */
 export function findPermissionByPath(pathname: string): string | undefined {
   if (pathname === '/') return undefined;
+  if (pathname in BASE_CATALOG_PERMS) return BASE_CATALOG_PERMS[pathname];
   for (const m of NAV_MODULES) {
     if (m.rootPath === pathname && m.tabs.length === 0) return m.permission;
-    const tab = m.tabs.find((t) => t.path === pathname);
+    const tab = m.tabs.find((t) => tabMatchesPath(t, pathname));
     if (tab) return tab.permission;
   }
   return undefined;
@@ -213,7 +246,7 @@ export function findPermissionByPath(pathname: string): string | undefined {
 export function findLabelByPath(pathname: string): string | undefined {
   for (const m of NAV_MODULES) {
     if (m.rootPath === pathname) return m.label;
-    const tab = m.tabs.find((t) => t.path === pathname);
+    const tab = m.tabs.find((t) => tabMatchesPath(t, pathname));
     if (tab) return tab.label;
   }
   return undefined;
@@ -259,6 +292,7 @@ const PREFETCHERS: Record<string, () => Promise<unknown>> = {
   '/reports/reconciliation': () => import('@/pages/reports/ReconciliationPage'),
   '/admin/users': () => import('@/pages/admin/UsersPage'),
   '/admin/roles': () => import('@/pages/admin/RolesPage'),
+  '/admin/channels': () => import('@/pages/admin/BaseCatalogsPage'),
   '/admin/lookups': () => import('@/pages/admin/LookupsPage'),
   '/admin/settings': () => import('@/pages/admin/SettingsPage'),
   '/monitor/activity': () => import('@/pages/monitor/ActivityPage'),

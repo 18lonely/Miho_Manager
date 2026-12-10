@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Typography,
+  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 
@@ -182,7 +183,7 @@ export default function TransfersPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1150} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1150} onClose={close}
         title={editing === 'new' ? 'Tạo phiếu chuyển kho' : `Phiếu chuyển kho ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -321,7 +322,7 @@ export default function TransfersPage() {
             </Form.List>
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
     </Card>
   );
 }

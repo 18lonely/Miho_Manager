@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -273,7 +274,7 @@ export default function CodSettlementsPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1400} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1400} onClose={close}
         title={editing === 'new' ? 'Tạo phiếu đối soát COD / sàn' : `Đối soát ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -412,19 +413,19 @@ export default function CodSettlementsPage() {
             )}
           </>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={cancelling} title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"
-        okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={action.isPending}
-        onCancel={() => setCancelling(false)} onOk={() => action.mutateAsync('cancel')}>
+      <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"
+        okDanger okDisabled={!reason.trim()} confirmLoading={action.isPending}
+        onClose={() => setCancelling(false)} onOk={() => action.mutateAsync('cancel')}>
         <Typography.Paragraph type="secondary">
           Công nợ các đơn trở lại như trước khi đối soát, chi phí đơn do phiếu ghi bị xoá, bút toán phí được đảo.
         </Typography.Paragraph>
         <Input.TextArea rows={3} placeholder="Lý do huỷ" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </Modal>
+      </CrudPopup>
 
-      <Modal open={receiving} title={`Nhận tiền đối soát ${detail?.code ?? ''}`} okText="Lập & ghi sổ phiếu thu" cancelText="Đóng"
-        confirmLoading={action.isPending} onCancel={() => setReceiving(false)} onOk={() => receiveForm.validateFields().then(() => action.mutate('receive')).catch(() => undefined)}>
+      <CrudPopup open={receiving} variant="compact" title={`Nhận tiền đối soát ${detail?.code ?? ''}`} okText="Lập & ghi sổ phiếu thu" cancelText="Đóng"
+        confirmLoading={action.isPending} onClose={() => setReceiving(false)} onOk={() => receiveForm.validateFields().then(() => action.mutate('receive')).catch(() => undefined)}>
         <Typography.Paragraph type="secondary">
           Lập phiếu thu "Thu tiền đối soát COD/sàn" (Có 131 {detail?.partner_name}) cấn trừ vào phiếu đối soát. Còn phải nhận {fmtNumber(left)}.
         </Typography.Paragraph>
@@ -446,7 +447,7 @@ export default function CodSettlementsPage() {
           </Row>
           <Form.Item name="bank_reference" label="Mã giao dịch ngân hàng"><Input maxLength={64} /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

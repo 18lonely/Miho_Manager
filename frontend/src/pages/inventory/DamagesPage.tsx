@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Table, Tag,
+  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag,
   Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import FileUpload from '@/components/FileUpload';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
@@ -221,7 +222,7 @@ export default function DamagesPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1200} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1200} onClose={close}
         title={editing === 'new' ? 'Tạo phiếu hàng lỗi / hỏng' : `Phiếu hàng lỗi ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -372,14 +373,14 @@ export default function DamagesPage() {
             </Form.List>
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={asking !== null} title={asking === 'reject' ? 'Trả phiếu về nháp' : 'Huỷ phiếu hàng lỗi'}
-        okText={asking === 'reject' ? 'Trả về' : 'Huỷ phiếu'} cancelText="Đóng" okButtonProps={{ danger: asking === 'cancel', disabled: !reason.trim() }}
-        confirmLoading={action.isPending} onCancel={() => setAsking(null)}
+      <CrudPopup open={asking !== null} variant="confirm" title={asking === 'reject' ? 'Trả phiếu về nháp' : 'Huỷ phiếu hàng lỗi'}
+        okText={asking === 'reject' ? 'Trả về' : 'Huỷ phiếu'} cancelText="Đóng" okDanger={asking === 'cancel'} okDisabled={!reason.trim()}
+        confirmLoading={action.isPending} onClose={() => setAsking(null)}
         onOk={() => action.mutate({ what: asking!, why: reason.trim() })}>
         <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do (bắt buộc)" />
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

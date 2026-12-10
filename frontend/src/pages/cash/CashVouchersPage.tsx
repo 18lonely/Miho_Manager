@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Select,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select,
   Space, Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useCompany, useLookups, usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
@@ -308,8 +309,8 @@ export default function CashVouchersPage() {
         ]}
       />
 
-      <Drawer
-        open={editing !== null} width={1000} onClose={close} destroyOnClose
+      <CrudPopup
+        open={editing !== null} variant="wide" width={1000} onClose={close}
         title={<Space>{detail ? `${TYPE_LABEL[detail.voucher_type]} ${detail.code}` : `Tạo ${vtype ? TYPE_LABEL[vtype].toLowerCase() : ''}`}
           {detail && <Tag color={STATUS[detail.status]?.[0]}>{STATUS[detail.status]?.[1]}</Tag>}</Space>}
         extra={(
@@ -494,16 +495,16 @@ export default function CashVouchersPage() {
             )}
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={cancelling} title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" okButtonProps={{ danger: true }}
-        confirmLoading={act.isPending} onCancel={() => setCancelling(false)} destroyOnClose
+      <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" okDanger
+        confirmLoading={act.isPending} onClose={() => setCancelling(false)}
         onOk={() => cancelForm.validateFields().then((v) => act.mutate({ path: `/cash-vouchers/${detail!.id}/cancel`, body: v })).catch(() => undefined)}>
         <Typography.Paragraph type="secondary">Các khoản cấn trừ của phiếu sẽ được trả lại thành công nợ còn mở.</Typography.Paragraph>
         <Form form={cancelForm} layout="vertical">
           <Form.Item name="reason" label="Lý do huỷ" rules={[{ required: true, message: 'Nhập lý do' }]}><Input /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

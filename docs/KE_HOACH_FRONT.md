@@ -423,13 +423,15 @@ Chia làm **5 giai đoạn cuốn chiếu**, mỗi giai đoạn đều build s�
 - [x] Chuyển `ChangePassword` (Popup từ Topbar + fallback route bắt buộc đổi MK), `CatalogPage` / `WarehousesPage`, `PartnerDetail` sang chuẩn `CrudPopup`; nâng cấp `NotificationBell` responsive mobile.
 - [x] **Kiểm chứng**: `npm run build` qua 0 lỗi; `FilterBar` re-export qua `components/common.tsx` áp dụng đồng bộ cho toàn bộ trang danh sách.
 
-### Giai đoạn 4 — Thiết kế lại Dashboard, Login & Chuẩn hoá màn hình nghiệp vụ ✅ *(cốt lõi)*
+### Giai đoạn 4 — Thiết kế lại Dashboard, Login & Chuẩn hoá toàn bộ 37+ màn hình nghiệp vụ ✅
 - [x] **Màn Đăng nhập (`Login.tsx`)**: Thiết kế lại hiện đại với nền ánh hồng nhẹ (`--gradient-surface`), biểu trưng thương hiệu, nút chuyển Sáng/Tối, hiệu ứng vào mượt, modal Quên mật khẩu chuẩn `CrudPopup`.
-- [x] **Tổng quan (`DashboardPage.tsx`)**: Lưới KPI Bento với `SlidingNumber`, icon vector phân màu theo hệ Rose/Emerald/Amber/Azure/Orchid/Coral, thẻ Cảnh báo có nút xử lý nhanh nhảy thẳng tới phân hệ.
-- [x] **Đồng bộ giao diện & Mobile cho toàn bộ 37+ màn hình nghiệp vụ**:
-  - Áp đồng loạt `FilterBar` responsive, `DataTable` Mobile Card View, và CSS responsive chuẩn cho mọi `Modal` / `Drawer` trên mobile (`antd-overrides.css`) không làm vỡ logic nghiệp vụ.
-  - Xoá toàn bộ mã màu hex hardcode trong UI (`PartnerDetail`, `LookupsPage`, `MappingsPage`, `PeriodsPage`) chuyển sang CSS tokens; bổ sung `loading="lazy" decoding="async"` cho ảnh biến thể trong `ProductsPage`.
-  - [ ] *(Tuỳ chọn tiếp theo)* Chuyển đổi từng màn hình chứng từ phức tạp (như `SalesOrdersPage`, `PurchaseOrdersPage`, `CashVouchersPage`) từ AntD `Drawer`/`Modal` trực tiếp sang bọc `CrudPopup` có `isDirty` nếu cần cảnh báo nhập dở chi tiết hơn.
+- [x] **Tổng quan (`DashboardPage.tsx` + `OverviewCharts.tsx`)**: Lưới KPI Bento với `SlidingNumber`, icon vector phân màu theo hệ Rose/Emerald/Amber/Azure/Orchid/Coral, thẻ Cảnh báo có nút xử lý nhanh, và biểu đồ ECharts lazy-load (tách chunk `vendor-charts`) đồng bộ Light/Dark.
+- [x] **Chuẩn hoá `CrudPopup` cho 100% màn hình nghiệp vụ (25/25 file)**: Toàn bộ `SalesOrdersPage`, `PurchaseOrdersPage`, `ProductsPage`, `StockDocumentsPage`, `StockPage`, `TransfersPage`, `DamagesPage`, `CountsPage`, `CashVouchersPage`, `CashAccountsPage`, `DebtsPage`, `ExpensesPage`, `LandedCostsPage`, `ReturnsPage`, `CodSettlementsPage`, `PriceListsPage`, `PartnersPage`, `UsersPage`, `RolesPage`, `LookupsPage`, `AccountsPage`, `MappingsPage`, `PeriodsPage`, `ManualEntriesPage`, `IpRulesPage` đã chuyển sang `CrudPopup` (0 `<Modal>`/`<Drawer>` gốc còn sót trong `pages/`).
+- [x] **Tinh chỉnh trải nghiệm & điều hướng hoàn thiện**:
+  - Mở nhanh `PartnerDetail` (`CrudPopup`) trực tiếp từ tên KH/NCC trong `SalesOrdersPage`, `PurchaseOrdersPage`, `DebtsPage`.
+  - Gom 6 danh mục nền trong phân hệ Hệ thống vào `BaseCatalogsPage` (`Segmented` sub-selector, giữ nguyên 100% URL cũ); gắn badge *"Sắp có"* cho các tab Placeholder.
+  - Bổ sung hiệu ứng nền trượt `spring.highlight` cho Sidebar & Command Palette; `FilterBar` mobile tự đếm badge số bộ lọc đang bật + nút Đặt lại; tích hợp `LazyImage` vào `ProductsPage`.
+  - Xoá toàn bộ mã màu hex hardcode trong UI chuyển sang CSS tokens.
 
 ### Giai đoạn 5 — Audit & Kiểm chứng thực tế *(Đã xong audit tĩnh & build; chờ QA thủ công trên Docker)*
 - [x] Kiểm chứng tĩnh: `npm run build` (`tsc -b && vite build`) **0 lỗi TypeScript**, 0 cảnh báo chunk conflict.

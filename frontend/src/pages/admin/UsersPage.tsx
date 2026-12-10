@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Avatar, Button, Card, Drawer, Dropdown, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { App, Avatar, Button, Card, Dropdown, Form, Input, Select, Space, Table, Tag, Typography } from 'antd';
 import { DeleteOutlined, DesktopOutlined, KeyOutlined, LockOutlined, MoreOutlined, PlusOutlined, UnlockOutlined, UserOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, useOpenParam } from '@/components/common';
 import FileUpload from '@/components/FileUpload';
 import DataTable from '@/components/DataTable';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface UserRow {
   id: number;
@@ -175,12 +176,12 @@ export default function UsersPage() {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={520}
         title={editing === 'new' ? 'Thêm người dùng' : 'Sửa người dùng'}
         onClose={() => setEditing(null)}
-        destroyOnClose
         extra={<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
@@ -221,28 +222,30 @@ export default function UsersPage() {
             <RefSelect catalog="warehouses" mode="multiple" />
           </Form.Item>
         </Form>
-      </Drawer>
+      </CrudPopup>
 
-      <Modal
+      <CrudPopup
         open={!!sessionsFor}
+        variant="compact"
         width={760}
         title={`Phiên đăng nhập: ${sessionsFor?.username}`}
-        onCancel={() => setSessionsFor(null)}
-        footer={[
-          can('admin.user.logout') && (
-            <Button key="out" danger loading={action.isPending} disabled={!sessions.data?.length}
-              onClick={() => modal.confirm({
-                title: `Đăng xuất ${sessionsFor?.username} khỏi mọi thiết bị?`,
-                content: 'Mọi phiên đang mở bị đăng xuất ngay; người dùng phải đăng nhập lại.',
-                okText: 'Đăng xuất', okButtonProps: { danger: true }, cancelText: 'Huỷ',
-                onOk: () => action.mutateAsync({ id: sessionsFor!.id, act: 'logout-all' }),
-              })}>
-              Buộc đăng xuất mọi phiên
-            </Button>
-          ),
-          <Button key="close" onClick={() => setSessionsFor(null)}>Đóng</Button>,
-        ]}
-        destroyOnClose
+        onClose={() => setSessionsFor(null)}
+        footer={
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            {can('admin.user.logout') && (
+              <Button key="out" danger loading={action.isPending} disabled={!sessions.data?.length}
+                onClick={() => modal.confirm({
+                  title: `Đăng xuất ${sessionsFor?.username} khỏi mọi thiết bị?`,
+                  content: 'Mọi phiên đang mở bị đăng xuất ngay; người dùng phải đăng nhập lại.',
+                  okText: 'Đăng xuất', okButtonProps: { danger: true }, cancelText: 'Huỷ',
+                  onOk: () => action.mutateAsync({ id: sessionsFor!.id, act: 'logout-all' }),
+                })}>
+                Buộc đăng xuất mọi phiên
+              </Button>
+            )}
+            <Button key="close" onClick={() => setSessionsFor(null)}>Đóng</Button>
+          </Space>
+        }
       >
         <Table<SessionRow>
           rowKey="id"
@@ -258,17 +261,17 @@ export default function UsersPage() {
             { title: 'Hết hạn', dataIndex: 'expires_at', width: 150, render: fmtDateTime },
           ]}
         />
-      </Modal>
+      </CrudPopup>
 
-      <Modal
+      <CrudPopup
         open={!!resetFor}
+        variant="compact"
         title={`Đặt lại mật khẩu: ${resetFor?.username}`}
         okText="Đặt lại"
         cancelText="Huỷ"
         confirmLoading={action.isPending}
         onOk={() => pwForm.submit()}
-        onCancel={() => setResetFor(null)}
-        destroyOnClose
+        onClose={() => setResetFor(null)}
       >
         <Typography.Paragraph type="secondary">
           Người dùng sẽ bị đăng xuất khỏi mọi thiết bị và phải đổi mật khẩu ở lần đăng nhập tới.
@@ -278,7 +281,7 @@ export default function UsersPage() {
             <Input.Password autoComplete="new-password" />
           </Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

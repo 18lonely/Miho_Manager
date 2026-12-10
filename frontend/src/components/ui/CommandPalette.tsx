@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, Input, Modal, Tag, Typography } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
+import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import type { NavModule } from '@/layouts/navigation';
 import { defaultPathOf } from '@/layouts/navigation';
+import { MOTION_SPRING } from '@/motion/tokens';
 
 interface PaletteItem {
   path: string;
@@ -129,6 +131,7 @@ export default function CommandPalette({
                   onClick={() => go(it.path)}
                   onMouseEnter={() => setSelected(idx)}
                   style={{
+                    position: 'relative',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -137,18 +140,31 @@ export default function CommandPalette({
                     minHeight: 44,
                     border: 'none',
                     borderRadius: 'var(--radius-sm)',
-                    background: active ? 'var(--color-primary-soft)' : 'transparent',
+                    background: 'transparent',
                     color: active ? 'var(--color-primary)' : 'var(--text-primary)',
                     cursor: 'pointer',
                     textAlign: 'left',
                     width: '100%',
                   }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: active ? 600 : 500 }}>
+                  {active && (
+                    <motion.span
+                      layoutId="palette-active-pill"
+                      transition={MOTION_SPRING.highlight}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--color-primary-soft)',
+                        zIndex: 0,
+                      }}
+                    />
+                  )}
+                  <span style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 10, fontWeight: active ? 600 : 500 }}>
                     <span aria-hidden="true">{it.icon}</span>
                     <span>{it.label}</span>
                   </span>
-                  <Tag style={{ marginInlineEnd: 0 }}>{it.moduleLabel}</Tag>
+                  <Tag style={{ position: 'relative', zIndex: 1, marginInlineEnd: 0 }}>{it.moduleLabel}</Tag>
                 </button>
               );
             })

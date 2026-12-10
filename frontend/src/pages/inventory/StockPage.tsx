@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Drawer, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Button, Card, DatePicker, Select, Space, Switch, Tag, Typography } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCursorPaged, usePaged } from '@/api/hooks';
@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, fmtDateTime, fmtNumber } from '@/components/common';
 import { DocTypeLabel } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface BalanceRow {
   id: number;
@@ -89,12 +90,12 @@ function StockCardDrawer({ target, onClose }: {
   }, { cursorParam: 'after', enabled: !!target });
   const d = card.data;
   return (
-    <Drawer
+    <CrudPopup
       open={!!target}
+      variant="wide"
       width={1150}
       onClose={() => { setWarehouseId(undefined); onClose(); }}
       title={d ? `Thẻ kho: ${d.variant.sku} - ${d.variant.name} (${d.variant.unit_name})` : 'Thẻ kho'}
-      destroyOnClose
     >
       <Space style={{ marginBottom: 12 }} wrap>
         <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
@@ -142,7 +143,7 @@ function StockCardDrawer({ target, onClose }: {
           ] : []),
         ]}
       />
-    </Drawer>
+    </CrudPopup>
   );
 }
 

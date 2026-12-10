@@ -47,6 +47,7 @@ const PeriodsPage = lazy(() => import('@/pages/accounting/PeriodsPage'));
 const OpeningBalancesPage = lazy(() => import('@/pages/accounting/OpeningBalancesPage'));
 
 const CatalogPage = lazy(() => import('@/pages/admin/CatalogPage'));
+const BaseCatalogsPage = lazy(() => import('@/pages/admin/BaseCatalogsPage'));
 const LookupsPage = lazy(() => import('@/pages/admin/LookupsPage'));
 const UsersPage = lazy(() => import('@/pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('@/pages/admin/RolesPage'));
@@ -56,16 +57,14 @@ const ActivityPage = lazy(() => import('@/pages/monitor/ActivityPage'));
 const BackupsPage = lazy(() => import('@/pages/monitor/BackupsPage'));
 const IpRulesPage = lazy(() => import('@/pages/monitor/IpRulesPage'));
 
-/** Màn danh mục dùng chung bộ CRUD: đường dẫn → khoá danh mục ở API. */
-const CATALOG_ROUTES: Record<string, string> = {
-  '/admin/channels': 'sales-channels',
-  '/admin/carriers': 'shipping-carriers',
-  '/admin/units': 'units',
-  '/admin/tax-rates': 'tax-rates',
-  '/admin/expense-categories': 'expense-categories',
-  '/admin/departments': 'departments',
-  '/products/categories': 'product-categories',
-};
+const BASE_CATALOG_PATHS = [
+  '/admin/channels',
+  '/admin/carriers',
+  '/admin/units',
+  '/admin/tax-rates',
+  '/admin/expense-categories',
+  '/admin/departments',
+];
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -150,8 +149,9 @@ export default function App() {
         <Route path="/monitor/activity" element={<Lazy><ActivityPage /></Lazy>} />
         <Route path="/monitor/backups" element={<Lazy><BackupsPage /></Lazy>} />
         <Route path="/monitor/ip-rules" element={<Lazy><IpRulesPage /></Lazy>} />
-        {Object.entries(CATALOG_ROUTES).map(([path, key]) => (
-          <Route key={path} path={path} element={<Lazy><CatalogPage key={key} catalogKey={key} /></Lazy>} />
+        <Route path="/products/categories" element={<Lazy><CatalogPage key="product-categories" catalogKey="product-categories" /></Lazy>} />
+        {BASE_CATALOG_PATHS.map((path) => (
+          <Route key={path} path={path} element={<Lazy><BaseCatalogsPage /></Lazy>} />
         ))}
         <Route path="*" element={<Lazy><Placeholder /></Lazy>} />
       </Route>

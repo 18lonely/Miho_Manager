@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -14,6 +14,9 @@ import { VariantSelect, fetchVariants, type VariantOption } from '@/components/V
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
+import CrudPopup from '@/components/ui/CrudPopup';
+
+const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
 interface SoRow {
   id: number;
@@ -238,8 +241,8 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           <Descriptions.Item label="Lãi ròng đơn"><b>{fmtNumber(p.net_profit)}</b></Descriptions.Item>
         </Descriptions>
       ) : <Typography.Text type="secondary">Lãi gộp và lãi ròng tính khi đơn đã giao.</Typography.Text>)}
-      <Modal open={!!editing} title={editing === 'new' ? 'Thêm chi phí đơn hàng' : 'Sửa chi phí đơn hàng'}
-        okText="Lưu" cancelText="Đóng" confirmLoading={save.isPending} onCancel={() => setEditing(null)}
+      <CrudPopup open={!!editing} variant="compact" title={editing === 'new' ? 'Thêm chi phí đơn hàng' : 'Sửa chi phí đơn hàng'}
+        okText="Lưu" cancelText="Đóng" confirmLoading={save.isPending} onClose={() => setEditing(null)}
         onOk={async () => {
           const v = await form.validateFields();
           await save.mutateAsync({ cost: editing === 'new' ? undefined : editing!, body: v });
@@ -271,7 +274,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           </Row>
           <Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} maxLength={512} /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </>
   );
 }
@@ -383,8 +386,8 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
     onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
   return (
-    <Drawer open={!!so} width={1000} title={`Xuất kho đơn ${so?.code ?? ''} — kho ${so?.warehouse_name ?? ''}`} onClose={onClose}
-      destroyOnClose extra={(
+    <CrudPopup open={!!so} variant="wide" width={1000} title={`Xuất kho đơn ${so?.code ?? ''} — kho ${so?.warehouse_name ?? ''}`} onClose={onClose}
+      extra={(
         <Popconfirm title="Ghi sổ phiếu xuất cho đơn? Tồn kho bị trừ và giá vốn được chốt." okText="Xuất kho" cancelText="Không"
           onConfirm={() => form.validateFields().then((v) => submit.mutate(v)).catch(() => undefined)}>
           <Button type="primary" loading={submit.isPending}>Xác nhận xuất</Button>
@@ -452,7 +455,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
           </Form.List>
         </Form>
       )}
-    </Drawer>
+    </CrudPopup>
   );
 }
 
@@ -464,6 +467,7 @@ export default function SalesOrdersPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [modalForm] = Form.useForm();
   // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
@@ -707,14 +711,14 @@ export default function SalesOrdersPage() {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={1300}
         title={editing === 'new' ? 'Tạo đơn bán hàng' : (
           <Space>Đơn {detail?.code}{detail && <LookupTag type="ORDER_STATUS" code={detail.status} />}</Space>
         )}
         onClose={close}
-        destroyOnClose
         extra={(
           <Space wrap>
             {detail?.status === 'DRAFT' && can('sales.order.delete') && (
@@ -800,7 +804,9 @@ export default function SalesOrdersPage() {
         {detail && !editable ? (
           <>
             <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
-              <Descriptions.Item label="Khách hàng">{detail.customer_name}</Descriptions.Item>
+              <Descriptions.Item label="Khách hàng">
+                <a onClick={() => setViewPartner(detail.customer_id)}>{detail.customer_name}</a>
+              </Descriptions.Item>
               <Descriptions.Item label="Kênh bán">{detail.channel_name}</Descriptions.Item>
               <Descriptions.Item label="Kho xuất">{detail.warehouse_name}</Descriptions.Item>
               <Descriptions.Item label="Ngày đặt">{fmtDateTime(detail.order_date)}</Descriptions.Item>
@@ -1071,19 +1077,19 @@ export default function SalesOrdersPage() {
             </Row>
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
 
       <ShipDrawer so={shipping} onClose={() => setShipping(null)}
         onDone={async (d) => { setShipping(null); await fill(d); reload(); }} />
 
-      <Modal
+      <CrudPopup
         open={modal !== null}
+        variant={modal === 'cancel' ? 'confirm' : 'compact'}
         title={{ handover: 'Bàn giao ĐVVC', return: 'Nhập hoàn kho (giao thất bại)', cancel: 'Huỷ đơn', collect: 'Thu tiền đơn' }[modal ?? 'cancel']}
-        onCancel={() => setModal(null)}
+        onClose={() => setModal(null)}
         onOk={submitModal}
         confirmLoading={act.isPending}
-        okButtonProps={{ danger: modal === 'cancel' }}
-        destroyOnClose
+        okDanger={modal === 'cancel'}
       >
         <Form form={modalForm} layout="vertical">
           {modal === 'handover' && (
@@ -1162,7 +1168,12 @@ export default function SalesOrdersPage() {
             </>
           )}
         </Form>
-      </Modal>
+      </CrudPopup>
+      {viewPartner !== null && (
+        <Suspense fallback={null}>
+          <PartnerDetail kind="customer" id={viewPartner} onClose={() => setViewPartner(null)} />
+        </Suspense>
+      )}
     </Card>
   );
 }

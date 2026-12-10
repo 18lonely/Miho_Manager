@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -194,7 +195,7 @@ export default function LandedCostsPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1200} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1200} onClose={close}
         title={editing === 'new' ? 'Tạo phiếu chi phí mua hàng' : `Chi phí mua hàng ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -322,16 +323,16 @@ export default function LandedCostsPage() {
             )}
           </>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={cancelling} title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"
-        okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={action.isPending}
-        onCancel={() => setCancelling(false)} onOk={() => action.mutateAsync('cancel')}>
+      <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"
+        okDanger okDisabled={!reason.trim()} confirmLoading={action.isPending}
+        onClose={() => setCancelling(false)} onOk={() => action.mutateAsync('cancel')}>
         <Typography.Paragraph type="secondary">
           Chỉ huỷ được khi công nợ chưa trả và hàng của các phiếu nhập chưa xuất / nhập lại sau khi ghi sổ.
         </Typography.Paragraph>
         <Input.TextArea rows={3} placeholder="Lý do huỷ" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

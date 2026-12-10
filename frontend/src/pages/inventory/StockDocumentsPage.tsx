@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
@@ -432,12 +433,12 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={1200}
         title={editing === 'new' ? `Thêm ${t.noun}` : `${t.title} ${detail?.code ?? ''}`}
         onClose={close}
-        destroyOnClose
         extra={(
           <Space>
             {detail && detail.status !== 'DRAFT' && can(`${t.perm}.print`) && (
@@ -633,7 +634,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             </Form.List>
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
     </Card>
   );
 }

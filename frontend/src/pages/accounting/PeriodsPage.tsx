@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Form, Input, List, Modal, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Form, Input, List, Space, Spin, Table, Tag, Typography } from 'antd';
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface Period {
   id: number;
@@ -79,8 +80,9 @@ function CloseModal({ period, onClose }: { period: Period; onClose: () => void }
   const profit = Number(d?.profit ?? 0);
 
   return (
-    <Modal open title={`Đóng kỳ ${period.code}`} onCancel={onClose} width={640} okText="Kết chuyển & đóng kỳ" cancelText="Huỷ"
-      okButtonProps={{ disabled: !d?.can_close, loading: close.isPending }} onOk={() => close.mutate()}>
+    <CrudPopup open variant="compact" title={`Đóng kỳ ${period.code}`} onClose={onClose} width={640}
+      okText="Kết chuyển & đóng kỳ" cancelText="Huỷ"
+      okDisabled={!d?.can_close} confirmLoading={close.isPending} onOk={() => close.mutate()}>
       {check.isLoading || !d ? <Spin /> : (
         <>
           <List size="small" dataSource={d.checks} renderItem={(c) => (
@@ -100,7 +102,7 @@ function CloseModal({ period, onClose }: { period: Period; onClose: () => void }
             description="Khi đóng: kết chuyển số dư TK doanh thu, chi phí (loại 5–8) sang TK 911 và kết chuyển lãi / lỗ sang TK 421, ngày cuối kỳ. Sau đó mọi chứng từ có ngày trong kỳ bị chặn." />
         </>
       )}
-    </Modal>
+    </CrudPopup>
   );
 }
 
@@ -122,14 +124,14 @@ function ReopenModal({ period, onClose }: { period: Period; onClose: () => void 
     },
   });
   return (
-    <Modal open title={`Mở lại kỳ ${period.code}`} onCancel={onClose} okText="Mở lại" cancelText="Huỷ"
-      okButtonProps={{ loading: reopen.isPending }} onOk={() => form.submit()}>
+    <CrudPopup open variant="compact" title={`Mở lại kỳ ${period.code}`} onClose={onClose}
+      okText="Mở lại" cancelText="Huỷ" confirmLoading={reopen.isPending} onOk={() => form.submit()}>
       <Form form={form} layout="vertical" onFinish={(v) => reopen.mutate(v)}>
         <Form.Item name="reason" label="Lý do mở lại" rules={[{ required: true, whitespace: true, message: 'Nhập lý do mở lại kỳ' }]}>
           <Input.TextArea rows={3} maxLength={500} />
         </Form.Item>
       </Form>
-    </Modal>
+    </CrudPopup>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
+import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -8,6 +8,7 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, applyFormErrors, fmtNumber } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import CrudPopup from '@/components/ui/CrudPopup';
 import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 
@@ -144,12 +145,12 @@ export default function PriceListsPage() {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={900}
         title={editing === 'new' ? 'Thêm bảng giá' : 'Bảng giá'}
         onClose={() => setEditing(null)}
-        destroyOnClose
         extra={editable && (
           <Space>
             {typeof editing === 'number' && (
@@ -212,7 +213,7 @@ export default function PriceListsPage() {
             )}
           </Form.List>
         </Form>
-      </Drawer>
+      </CrudPopup>
     </Card>
   );
 }

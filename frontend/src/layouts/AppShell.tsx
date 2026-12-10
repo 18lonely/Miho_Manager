@@ -40,6 +40,7 @@ export default function AppShell() {
   const isMobile = useIsMobile();
 
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1');
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
 
@@ -156,9 +157,13 @@ export default function AppShell() {
             )}
           </div>
 
-          <nav style={{ flex: 1, overflowY: 'auto', padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <nav
+            style={{ flex: 1, overflowY: 'auto', padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: 4 }}
+            onMouseLeave={() => setHoveredId(null)}
+          >
             {modules.map((m) => {
               const active = activeModule?.id === m.id;
+              const hovered = hoveredId === m.id && !active;
               const target = defaultPathOf(m);
               const btn = (
                 <button
@@ -167,9 +172,25 @@ export default function AppShell() {
                   className="miho-nav-item"
                   data-active={active}
                   style={{ justifyContent: collapsed ? 'center' : 'flex-start' }}
-                  onMouseEnter={() => prefetchRoute(target)}
+                  onMouseEnter={() => {
+                    setHoveredId(m.id);
+                    prefetchRoute(target);
+                  }}
                   onClick={() => navigate(target)}
                 >
+                  {hovered && (
+                    <motion.span
+                      layoutId="sidebar-hover-pill"
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-hover)',
+                        zIndex: 0,
+                      }}
+                      transition={MOTION_SPRING.highlight}
+                    />
+                  )}
                   {active && (
                     <motion.span
                       layoutId="sidebar-active-pill"

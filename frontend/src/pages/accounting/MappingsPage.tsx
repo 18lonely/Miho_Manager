@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, RefSelect, applyFormErrors } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface MappingRow {
   id: number;
@@ -136,8 +137,8 @@ export default function MappingsPage() {
           ) },
         ]}
       />
-      <Modal open={editing !== null} width={720} title={editing === 'new' ? 'Thêm quy tắc ánh xạ' : 'Sửa quy tắc ánh xạ'}
-        onCancel={() => setEditing(null)} confirmLoading={save.isPending} destroyOnClose
+      <CrudPopup open={editing !== null} variant="compact" width={720} title={editing === 'new' ? 'Thêm quy tắc ánh xạ' : 'Sửa quy tắc ánh xạ'}
+        onClose={() => setEditing(null)} confirmLoading={save.isPending}
         onOk={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Row gutter={12}>
@@ -167,7 +168,7 @@ export default function MappingsPage() {
             <Col span={6}><Form.Item name="is_active" label="Đang sử dụng" valuePropName="checked"><Switch /></Form.Item></Col>
           </Row>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

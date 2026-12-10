@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Modal, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography, theme } from 'antd';
+import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography, theme } from 'antd';
 import { DeleteOutlined, EditOutlined, LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import type { LookupValue } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, ColorField, ColorTag, applyFormErrors } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface LookupType {
   id: number;
@@ -128,15 +129,15 @@ export default function LookupsPage() {
           />
         </Card>
       </Col>
-      <Modal
+      <CrudPopup
         open={editing !== null}
+        variant="compact"
         title={editing === 'new' ? 'Thêm giá trị' : 'Sửa giá trị'}
         okText="Lưu"
         cancelText="Huỷ"
         confirmLoading={save.isPending}
         onOk={() => form.submit()}
-        onCancel={() => setEditing(null)}
-        destroyOnClose
+        onClose={() => setEditing(null)}
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
           <Form.Item name="code" label="Mã" rules={[{ required: editing === 'new', message: 'Nhập mã' }]}
@@ -163,7 +164,7 @@ export default function LookupsPage() {
             )}
           </Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Row>
   );
 }

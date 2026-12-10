@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatedPage } from '@/motion/primitives';
 import { MOTION_SPRING } from '@/motion/tokens';
-import { prefetchRoute, type NavModule } from './navigation';
+import { prefetchRoute, tabMatchesPath, type NavModule } from './navigation';
 
 /**
  * Khung phân hệ: hiển thị thanh Sub-Tab ngang dạng Pill có hiệu ứng trượt (`layoutId`)
@@ -31,7 +31,7 @@ export default function ModuleWorkspace({
       {showTabs && (
         <div className="miho-subtabs miho-scroll-x miho-no-print" role="tablist" aria-label={module.label}>
           {module.tabs.map((tab) => {
-            const active = pathname === tab.path;
+            const active = tabMatchesPath(tab, pathname);
             return (
               <button
                 key={tab.path}
@@ -51,7 +51,24 @@ export default function ModuleWorkspace({
                     transition={MOTION_SPRING.selection}
                   />
                 )}
-                <span className="miho-subtab-label">{tab.label}</span>
+                <span className="miho-subtab-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span>{tab.label}</span>
+                  {tab.comingSoon && (
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        lineHeight: 1.2,
+                        padding: '1px 5px',
+                        borderRadius: 'var(--radius-pill)',
+                        background: 'var(--bg-hover)',
+                        color: 'var(--text-muted)',
+                        fontWeight: 500,
+                      }}
+                    >
+                      Sắp có
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}

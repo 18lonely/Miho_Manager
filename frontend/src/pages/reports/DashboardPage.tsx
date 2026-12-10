@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Button, Card, Col, DatePicker, Empty, Row, Space, Tag, Typography } from 'antd';
 import {
   ArrowRightOutlined,
@@ -20,6 +20,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
 import EmptyState from '@/components/ui/EmptyState';
 import { PressableCard, SlidingNumber } from '@/motion/primitives';
+
+const OverviewCharts = lazy(() => import('./OverviewCharts'));
 
 type Num = string | number;
 
@@ -335,6 +337,24 @@ export default function DashboardPage() {
             )}
           </Row>
         </section>
+      )}
+
+      {d && (d.profit || d.cash?.accounts?.length) && (
+        <Suspense fallback={<Card loading />}>
+          <OverviewCharts
+            profit={
+              d.profit
+                ? {
+                  net_revenue: Number(d.profit.net_revenue),
+                  cogs: Number(d.profit.cogs),
+                  gross_profit: Number(d.profit.gross_profit),
+                  profit_before_tax: Number(d.profit.profit_before_tax),
+                }
+                : undefined
+            }
+            cashAccounts={d.cash?.accounts.map((a) => ({ id: a.id, name: a.name, balance: Number(a.balance) }))}
+          />
+        </Suspense>
       )}
 
       {d && (

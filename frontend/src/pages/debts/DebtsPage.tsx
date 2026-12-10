@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
-  App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Space,
+  App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Space,
   Table, Tag, Typography,
 } from 'antd';
 import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
@@ -11,6 +11,9 @@ import { useCursorPaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 import ImportExcel from '@/components/ImportExcel';
+import CrudPopup from '@/components/ui/CrudPopup';
+
+const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
 type Side = 'AR' | 'AP';
 
@@ -91,6 +94,7 @@ export default function DebtsPage({ side }: { side: Side }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [q, setQ] = useState('');
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [page, setPage] = useState(1);
@@ -185,7 +189,9 @@ export default function DebtsPage({ side }: { side: Side }) {
         onRow={(r) => ({ onDoubleClick: () => setPartner(r.partner_id) })}
         columns={[
           { title: 'Mã', dataIndex: 'code', width: 110, fixed: 'left', render: (c, r) => <a onClick={() => setPartner(r.partner_id)}>{c}</a> },
-          { title: 'Đối tác', dataIndex: 'name', width: 200, fixed: 'left' },
+          { title: 'Đối tác', dataIndex: 'name', width: 200, fixed: 'left', render: (name, r) => (
+            <a onClick={(e) => { e.stopPropagation(); setViewPartner(r.partner_id); }}>{name}</a>
+          ) },
           { title: 'Số dư', dataIndex: 'balance', width: 130, align: 'right', render: (v) => <b>{fmtNumber(v)}</b> },
           { title: 'Quá hạn', dataIndex: 'overdue', width: 120, align: 'right',
             render: (v) => <Typography.Text type={Number(v) > 0 ? 'danger' : undefined}>{fmtNumber(v)}</Typography.Text> },
@@ -203,7 +209,7 @@ export default function DebtsPage({ side }: { side: Side }) {
         ]}
       />
 
-      <Drawer open={partner !== null} width={1100} onClose={() => setPartner(null)} destroyOnClose
+      <CrudPopup open={partner !== null} variant="wide" width={1100} onClose={() => setPartner(null)}
         title={l ? `Sổ chi tiết công nợ — ${l.partner.code} ${l.partner.name}` : 'Sổ chi tiết công nợ'}>
         <Space style={{ marginBottom: 12 }}>
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
@@ -270,11 +276,11 @@ export default function DebtsPage({ side }: { side: Side }) {
             />
           </>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={offsetting} title={`Cấn trừ trả trước — ${l?.partner.name ?? ''}`} onCancel={() => setOffsetting(false)}
-        confirmLoading={createOffset.isPending} destroyOnClose width={720}
-        okButtonProps={{ disabled: !Number(available.data?.max) }} okText="Cấn trừ"
+      <CrudPopup open={offsetting} variant="compact" title={`Cấn trừ trả trước — ${l?.partner.name ?? ''}`} onClose={() => setOffsetting(false)}
+        confirmLoading={createOffset.isPending} width={720}
+        okDisabled={!Number(available.data?.max)} okText="Cấn trừ"
         onOk={() => offsetForm.validateFields().then((v) => createOffset.mutate(v)).catch(() => undefined)}>
         <Typography.Paragraph type="secondary">
           {t.advance} còn mở được cấn trừ vào các khoản nợ còn mở: trả trước cũ trước, khoản nợ hạn cũ trước.
@@ -309,18 +315,18 @@ export default function DebtsPage({ side }: { side: Side }) {
             </Col>
           </Row>
         </Form>
-      </Modal>
+      </CrudPopup>
 
-      <Modal open={cancelling !== null} title={`Huỷ phiếu cấn trừ ${cancelling?.code ?? ''}`} onCancel={() => setCancelling(null)}
-        confirmLoading={cancelOffset.isPending} destroyOnClose okText="Huỷ phiếu" okButtonProps={{ danger: true }} cancelText="Đóng"
+      <CrudPopup open={cancelling !== null} variant="confirm" title={`Huỷ phiếu cấn trừ ${cancelling?.code ?? ''}`} onClose={() => setCancelling(null)}
+        confirmLoading={cancelOffset.isPending} okText="Huỷ phiếu" okDanger cancelText="Đóng"
         onOk={() => cancelForm.validateFields().then((v) => cancelOffset.mutate(v)).catch(() => undefined)}>
         <Form form={cancelForm} layout="vertical">
           <Form.Item name="reason" label="Lý do huỷ" rules={[{ required: true, message: 'Nhập lý do huỷ' }]}><Input /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
 
-      <Modal open={adding} title={`Nhập số dư đầu kỳ — ${t.title.toLowerCase()}`} onCancel={() => setAdding(false)}
-        confirmLoading={addOpening.isPending} destroyOnClose
+      <CrudPopup open={adding} variant="compact" title={`Nhập số dư đầu kỳ — ${t.title.toLowerCase()}`} onClose={() => setAdding(false)}
+        confirmLoading={addOpening.isPending}
         onOk={() => form.validateFields().then((v) => addOpening.mutate(v)).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Form.Item name="partner_id" label="Đối tác" rules={[{ required: true, message: 'Chọn đối tác' }]}>
@@ -344,7 +350,12 @@ export default function DebtsPage({ side }: { side: Side }) {
           </Row>
           <Form.Item name="description" label="Diễn giải"><Input placeholder="Số dư công nợ đầu kỳ" /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
+      {viewPartner !== null && (
+        <Suspense fallback={null}>
+          <PartnerDetail kind={side === 'AR' ? 'customer' : 'supplier'} id={viewPartner} onClose={() => setViewPartner(null)} />
+        </Suspense>
+      )}
     </Card>
   );
 }

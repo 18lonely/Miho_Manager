@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, Table, Tag,
+  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Table, Tag,
   Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
@@ -329,7 +330,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1250} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1250} onClose={close}
         title={editing === 'new' ? `Tạo phiếu — ${t.title.toLowerCase()}` : `Phiếu ${exchange ? 'đổi' : 'trả'} ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -540,12 +541,12 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             )}
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={cancelling} title="Huỷ phiếu trả" okText="Huỷ phiếu" cancelText="Đóng" okButtonProps={{ danger: true, disabled: !reason.trim() }}
-        confirmLoading={action.isPending} onCancel={() => setCancelling(false)} onOk={() => action.mutate({ what: 'cancel', why: reason.trim() })}>
+      <CrudPopup open={cancelling} variant="confirm" title="Huỷ phiếu trả" okText="Huỷ phiếu" cancelText="Đóng" okDanger okDisabled={!reason.trim()}
+        confirmLoading={action.isPending} onClose={() => setCancelling(false)} onOk={() => action.mutate({ what: 'cancel', why: reason.trim() })}>
         <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do (bắt buộc)" />
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  App, Button, Card, Checkbox, Col, Divider, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select,
+  App, Button, Card, Checkbox, Col, Divider, Form, Image, Input, InputNumber, Popconfirm, Radio, Row, Select,
   Space, Switch, Table, Tag, Tooltip, Typography,
 } from 'antd';
 import { DeleteOutlined, HomeOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -12,6 +12,8 @@ import FileUpload from '@/components/FileUpload';
 import ImportExcel from '@/components/ImportExcel';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import LazyImage from '@/components/ui/LazyImage';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface ProductListItem {
   id: number;
@@ -194,7 +196,7 @@ export default function ProductsPage() {
           onChange: (p, s) => { setPage(p); setPageSize(s); } }}
         onRow={(r) => ({ onDoubleClick: () => openEdit(r.id) })}
         columns={[
-          { key: 'img', width: 56, render: (_, r) => r.image_url && <Image src={r.image_thumb_url ?? r.image_url} preview={{ src: r.image_url }} width={40} height={40} style={{ objectFit: 'cover' }} /> },
+          { key: 'img', width: 56, render: (_, r) => <LazyImage src={r.image_thumb_url ?? r.image_url} alt={r.name} size={200} width={40} height={40} /> },
           { title: 'Mã', dataIndex: 'code', width: 110, render: (c, r) => <a onClick={() => openEdit(r.id)}>{c}</a> },
           { title: 'Tên sản phẩm', dataIndex: 'name' },
           { title: 'Danh mục', dataIndex: 'category_name', width: 150 },
@@ -218,12 +220,12 @@ export default function ProductsPage() {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={1000}
         title={editing === 'new' ? 'Thêm sản phẩm' : 'Sản phẩm'}
         onClose={() => setEditing(null)}
-        destroyOnClose
         extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
         <Form form={form} layout="vertical" disabled={!editable} onFinish={(v) => {
@@ -373,7 +375,7 @@ export default function ProductsPage() {
           <Divider orientation="left">Ảnh sản phẩm</Divider>
           <Form.Item name="images" noStyle><ImagesField disabled={!editable} /></Form.Item>
         </Form>
-      </Drawer>
+      </CrudPopup>
 
       {stockFor && <StockSettingsModal variant={stockFor} readOnly={!editable} onClose={() => setStockFor(null)} />}
     </Card>
@@ -393,7 +395,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
         <Space wrap align="start">
           {value.map((img, i) => (
             <div key={img.file_id} style={{ textAlign: 'center' }}>
-              <Image src={img.thumb_url} preview={{ src: img.url }} width={96} height={96} style={{ objectFit: 'cover' }} />
+              <Image src={img.thumb_url} preview={{ src: img.url }} loading="lazy" width={96} height={96} style={{ objectFit: 'cover', borderRadius: 8 }} />
               <div>
                 <Radio value={i}>Ảnh chính</Radio>
                 {!disabled && (
@@ -451,8 +453,8 @@ function StockSettingsModal({ variant, readOnly, onClose }: { variant: { id: num
     setRows((r) => ({ ...r, [wh]: { ...(r[wh] ?? { warehouse_id: wh, location_id: null, min_qty: null }), ...p } }));
 
   return (
-    <Modal open title={`Kho của SKU ${variant.sku}`} onCancel={onClose} onOk={() => save.mutate()} okText="Lưu" cancelText="Đóng"
-      okButtonProps={{ disabled: readOnly }} confirmLoading={save.isPending} width={640}>
+    <CrudPopup open variant="compact" title={`Kho của SKU ${variant.sku}`} onClose={onClose} onOk={() => save.mutate()} okText="Lưu" cancelText="Đóng"
+      okDisabled={readOnly} confirmLoading={save.isPending} width={640}>
       <Table
         size="small"
         rowKey="id"
@@ -475,6 +477,6 @@ function StockSettingsModal({ variant, readOnly, onClose }: { variant: { id: num
       <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
         Tồn tối thiểu tính theo ĐVT cơ sở.
       </Typography.Paragraph>
-    </Modal>
+    </CrudPopup>
   );
 }

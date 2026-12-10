@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Form, Input, InputNumber, Popconfirm, Select, Table, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { applyFormErrors, fmtDateTime, fmtNumber } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 interface IpRule {
   id: number;
@@ -81,8 +82,8 @@ export default function IpRulesPage() {
           ) },
         ]}
       />
-      <Modal open={editing !== null} title={editing === 'new' ? 'Thêm quy tắc IP' : 'Sửa quy tắc IP'}
-        onCancel={() => setEditing(null)} confirmLoading={save.isPending} destroyOnClose
+      <CrudPopup open={editing !== null} variant="compact" title={editing === 'new' ? 'Thêm quy tắc IP' : 'Sửa quy tắc IP'}
+        onClose={() => setEditing(null)} confirmLoading={save.isPending}
         onOk={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Form.Item name="cidr" label="IP hoặc dải CIDR" rules={[{ required: true, message: 'Nhập IP' }]}
@@ -99,7 +100,7 @@ export default function IpRulesPage() {
           )}
           <Form.Item name="note" label="Ghi chú"><Input maxLength={255} /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

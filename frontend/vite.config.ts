@@ -16,6 +16,7 @@ export default defineConfig({
           'vendor-antd': ['antd', '@ant-design/icons'],
           'vendor-query': ['@tanstack/react-query', 'axios', 'dayjs'],
           'vendor-motion': ['motion'],
+          'vendor-charts': ['echarts'],
         },
       },
     },

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
+import { App, Button, Card, Col, Form, Input, Popconfirm, Row, Select, Space, Switch, Table, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, applyFormErrors } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 export interface GlAccount {
   id: number;
@@ -124,8 +125,8 @@ export default function AccountsPage() {
           ) },
         ]}
       />
-      <Modal open={editing !== null} width={640} title={editing === 'new' ? 'Thêm tài khoản' : `Sửa tài khoản ${(editing as GlAccount | null)?.code ?? ''}`}
-        onCancel={() => setEditing(null)} confirmLoading={save.isPending} destroyOnClose
+      <CrudPopup open={editing !== null} variant="compact" width={640} title={editing === 'new' ? 'Thêm tài khoản' : `Sửa tài khoản ${(editing as GlAccount | null)?.code ?? ''}`}
+        onClose={() => setEditing(null)} confirmLoading={save.isPending}
         onOk={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Row gutter={12}>
@@ -149,7 +150,7 @@ export default function AccountsPage() {
             <Col span={8}><Form.Item name="is_active" label="Đang sử dụng" valuePropName="checked"><Switch /></Form.Item></Col>
           </Row>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

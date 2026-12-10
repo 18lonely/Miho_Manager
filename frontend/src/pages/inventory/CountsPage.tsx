@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, Switch,
+  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Switch,
   Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
@@ -220,7 +221,7 @@ export default function CountsPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1300} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1300} onClose={close}
         title={editing === 'new' ? 'Tạo phiếu kiểm kê' : `Phiếu kiểm kê ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -348,10 +349,10 @@ export default function CountsPage() {
             />
           </>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={adding} title="Thêm dòng đếm được" okText="Thêm" cancelText="Đóng" confirmLoading={addLine.isPending}
-        onCancel={() => setAdding(false)} onOk={() => addForm.validateFields().then((v) => addLine.mutate(v)).catch(() => undefined)}>
+      <CrudPopup open={adding} variant="compact" title="Thêm dòng đếm được" okText="Thêm" cancelText="Đóng" confirmLoading={addLine.isPending}
+        onClose={() => setAdding(false)} onOk={() => addForm.validateFields().then((v) => addLine.mutate(v)).catch(() => undefined)}>
         <Form form={addForm} layout="vertical" initialValues={{ stock_status: 'GOOD' }}>
           <Form.Item name="variant_id" label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
             <VariantSelect width={440} onPicked={setAddVariant} />
@@ -369,14 +370,14 @@ export default function CountsPage() {
           </Space>
           <Form.Item name="reason" label="Nguyên nhân"><Input /></Form.Item>
         </Form>
-      </Modal>
+      </CrudPopup>
 
-      <Modal open={asking !== null} title={asking === 'recount' ? 'Yêu cầu đếm lại' : 'Huỷ phiếu kiểm kê'}
+      <CrudPopup open={asking !== null} variant="confirm" title={asking === 'recount' ? 'Yêu cầu đếm lại' : 'Huỷ phiếu kiểm kê'}
         okText={asking === 'recount' ? 'Trả về đếm lại' : 'Huỷ phiếu'} cancelText="Đóng"
-        okButtonProps={{ danger: asking === 'cancel', disabled: !reason.trim() }} confirmLoading={action.isPending}
-        onCancel={() => setAsking(null)} onOk={() => action.mutate({ what: asking!, why: reason.trim() })}>
+        okDanger={asking === 'cancel'} okDisabled={!reason.trim()} confirmLoading={action.isPending}
+        onClose={() => setAsking(null)} onOk={() => action.mutate({ what: asking!, why: reason.trim() })}>
         <Input.TextArea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do (bắt buộc)" />
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

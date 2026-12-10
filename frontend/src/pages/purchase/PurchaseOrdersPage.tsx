@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -12,6 +12,9 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
+import CrudPopup from '@/components/ui/CrudPopup';
+
+const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
 interface PoRow {
   id: number;
@@ -177,12 +180,12 @@ function ReceiveDrawer({ po, onClose, onDone }: { po: PoDetail | null; onClose: 
     onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ'),
   });
   return (
-    <Drawer
+    <CrudPopup
       open={!!po}
+      variant="wide"
       width={1100}
       title={`Nhập kho theo đơn ${po?.code ?? ''} — kho ${po?.warehouse_name ?? ''}`}
       onClose={onClose}
-      destroyOnClose
       extra={(
         <Popconfirm title="Ghi sổ phiếu nhập? Sau khi ghi sổ chỉ huỷ được bằng phiếu đảo." okText="Ghi sổ" cancelText="Không"
           onConfirm={() => form.validateFields().then((v) => submit.mutate(v)).catch(() => undefined)}>
@@ -250,7 +253,7 @@ function ReceiveDrawer({ po, onClose, onDone }: { po: PoDetail | null; onClose: 
           </Form.List>
         </Form>
       )}
-    </Drawer>
+    </CrudPopup>
   );
 }
 
@@ -259,6 +262,7 @@ export default function PurchaseOrdersPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -393,14 +397,14 @@ export default function PurchaseOrdersPage() {
         ]}
       />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={1250}
         title={editing === 'new' ? 'Tạo đơn mua hàng' : (
           <Space>Đơn mua {detail?.code}{detail && <LookupTag type="PO_STATUS" code={detail.status} />}</Space>
         )}
         onClose={close}
-        destroyOnClose
         extra={(
           <Space wrap>
             {detail?.status === 'DRAFT' && can('purchase.order.delete') && (
@@ -454,7 +458,9 @@ export default function PurchaseOrdersPage() {
         {detail && !editable ? (
           <>
             <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
-              <Descriptions.Item label="Nhà cung cấp">{detail.supplier_name}</Descriptions.Item>
+              <Descriptions.Item label="Nhà cung cấp">
+                <a onClick={() => setViewPartner(detail.supplier_id)}>{detail.supplier_name}</a>
+              </Descriptions.Item>
               <Descriptions.Item label="Kho nhận">{detail.warehouse_name}</Descriptions.Item>
               <Descriptions.Item label="Ngày đặt">{fmtDate(detail.order_date)}</Descriptions.Item>
               <Descriptions.Item label="Dự kiến nhận">{fmtDate(detail.expected_date)}</Descriptions.Item>
@@ -598,10 +604,15 @@ export default function PurchaseOrdersPage() {
             </Row>
           </Form>
         )}
-      </Drawer>
+      </CrudPopup>
 
       <ReceiveDrawer po={receiving} onClose={() => setReceiving(null)}
         onDone={async (d) => { setReceiving(null); await fill(d); reload(); }} />
+      {viewPartner !== null && (
+        <Suspense fallback={null}>
+          <PartnerDetail kind="supplier" id={viewPartner} onClose={() => setViewPartner(null)} />
+        </Suspense>
+      )}
     </Card>
   );
 }

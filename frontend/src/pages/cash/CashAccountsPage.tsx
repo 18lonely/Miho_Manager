@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Switch, Table, Tag } from 'antd';
+import { App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Table, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 export interface CashAccount {
   id: number;
@@ -108,8 +109,8 @@ export default function CashAccountsPage() {
           ) },
         ]}
       />
-      <Modal open={editing !== null} width={760} title={editing === 'new' ? 'Thêm tài khoản quỹ' : 'Sửa tài khoản quỹ'}
-        onCancel={() => setEditing(null)} confirmLoading={save.isPending} destroyOnClose
+      <CrudPopup open={editing !== null} variant="compact" width={760} title={editing === 'new' ? 'Thêm tài khoản quỹ' : 'Sửa tài khoản quỹ'}
+        onClose={() => setEditing(null)} confirmLoading={save.isPending}
         onOk={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
         <Form form={form} layout="vertical">
           <Row gutter={12}>
@@ -140,7 +141,7 @@ export default function CashAccountsPage() {
             <Col span={6}><Form.Item name="is_active" label="Đang sử dụng" valuePropName="checked"><Switch /></Form.Item></Col>
           </Row>
         </Form>
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

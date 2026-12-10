@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Tag, Typography,
 } from 'antd';
 import { DeleteOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useOptions, usePaged } from '@/api/hooks';
+import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -207,7 +208,7 @@ export default function ManualEntriesPage() {
         ]}
       />
 
-      <Drawer open={editing !== null} width={1100} destroyOnClose onClose={close}
+      <CrudPopup open={editing !== null} variant="wide" width={1100} onClose={close}
         title={editing === 'new' ? 'Thêm bút toán thủ công' : `Bút toán ${detail?.code ?? ''}`}
         extra={(
           <Space>
@@ -338,18 +339,18 @@ export default function ManualEntriesPage() {
             <Descriptions.Item label="Trạng thái">{STATE[detail.state]}</Descriptions.Item>
           </Descriptions>
         )}
-      </Drawer>
+      </CrudPopup>
 
-      <Modal open={asking !== null} okText={asking === 'reject' ? 'Từ chối' : 'Huỷ bút toán'} cancelText="Đóng"
+      <CrudPopup open={asking !== null} variant="confirm" okText={asking === 'reject' ? 'Từ chối' : 'Huỷ bút toán'} cancelText="Đóng"
         title={asking === 'reject' ? `Từ chối bút toán ${detail?.code ?? ''}` : `Huỷ bút toán ${detail?.code ?? ''}`}
-        okButtonProps={{ danger: true, disabled: !reason.trim() }} confirmLoading={action.isPending}
-        onCancel={() => setAsking(null)} onOk={() => action.mutateAsync(asking!)}>
+        okDanger okDisabled={!reason.trim()} confirmLoading={action.isPending}
+        onClose={() => setAsking(null)} onOk={() => action.mutateAsync(asking!)}>
         {asking === 'cancel' && (
           <Typography.Paragraph type="secondary">Hệ thống ghi bút toán đảo ngày hôm nay; bút toán gốc giữ nguyên trên sổ.</Typography.Paragraph>
         )}
         <Input.TextArea rows={3} placeholder={asking === 'reject' ? 'Lý do từ chối' : 'Lý do huỷ'} value={reason}
           onChange={(e) => setReason(e.target.value)} />
-      </Modal>
+      </CrudPopup>
     </Card>
   );
 }

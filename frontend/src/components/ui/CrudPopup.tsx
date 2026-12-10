@@ -17,6 +17,7 @@ export interface CrudPopupProps {
   okText?: string;
   cancelText?: string;
   okDanger?: boolean;
+  okDisabled?: boolean;
   confirmLoading?: boolean;
   hideCancel?: boolean;
   /** Cảnh báo tránh đóng nhầm khi form đang nhập dở. */
@@ -42,6 +43,7 @@ export default function CrudPopup({
   okText = 'Lưu',
   cancelText = 'Huỷ',
   okDanger = false,
+  okDisabled = false,
   confirmLoading = false,
   hideCancel = false,
   isDirty = false,
@@ -89,6 +91,7 @@ export default function CrudPopup({
             <Button
               type="primary"
               danger={okDanger}
+              disabled={okDisabled}
               block={isMobile && variant === 'confirm'}
               loading={confirmLoading}
               onClick={onOk}

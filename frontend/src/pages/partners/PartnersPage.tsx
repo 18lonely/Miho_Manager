@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, Checkbox, Col, Drawer, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
@@ -9,6 +9,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumb
 import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 import PartnerDetail from './PartnerDetail';
+import CrudPopup from '@/components/ui/CrudPopup';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
 
@@ -193,12 +194,12 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
       <PartnerDetail kind={kind} id={viewing} onClose={() => setViewing(null)}
         onEdit={can(`${cfg.perm}.update`) ? openEdit : undefined} />
 
-      <Drawer
+      <CrudPopup
         open={editing !== null}
+        variant="wide"
         width={720}
         title={editing === 'new' ? `Thêm ${cfg.noun}` : `Sửa ${cfg.noun}`}
         onClose={() => setEditing(null)}
-        destroyOnClose
         extra={<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
@@ -285,7 +286,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
             <Switch />
           </Form.Item>
         </Form>
-      </Drawer>
+      </CrudPopup>
     </Card>
   );
 }

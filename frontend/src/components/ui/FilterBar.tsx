@@ -1,5 +1,5 @@
-import { Children, useState, type ReactNode } from 'react';
-import { Button, Drawer, Input, Space, Tooltip } from 'antd';
+import { Children, isValidElement, useState, type ReactNode } from 'react';
+import { Badge, Button, Drawer, Input, Space, Tooltip } from 'antd';
 import { FilterOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useIsMobile } from '@/theme';
 
@@ -10,12 +10,33 @@ export interface FilterBarProps {
   children?: ReactNode;
   onReload?: () => void;
   extra?: ReactNode;
+  /** Số bộ lọc đang bật (nếu bỏ trống sẽ tự đếm từ các control con có `value`/`checked`). */
+  activeFilterCount?: number;
+  /** Nút Đặt lại bộ lọc trong Mobile Filter Sheet. */
+  onReset?: () => void;
+}
+
+/** Tự đếm số bộ lọc đang được chọn từ props `value` / `checked` của các control con. */
+function countActiveChildren(children: ReactNode): number {
+  let count = 0;
+  Children.forEach(children, (child) => {
+    if (!isValidElement<{ value?: unknown; checked?: boolean; children?: ReactNode }>(child)) return;
+    const { value, checked } = child.props;
+    if (checked === true) {
+      count += 1;
+    } else if (Array.isArray(value)) {
+      if (value.some((v) => v != null && v !== '')) count += 1;
+    } else if (value !== undefined && value !== null && value !== '') {
+      count += 1;
+    }
+  });
+  return count;
 }
 
 /**
  * Thanh lọc thông minh:
  * - Desktop: 1 hàng ngang gọn gàng (ô tìm kiếm + bộ lọc + làm mới + nút hành động).
- * - Mobile (< 768px): giữ ô tìm kiếm + nút "Bộ lọc" mở Bottom Sheet, không làm vỡ hàng.
+ * - Mobile (< 768px): giữ ô tìm kiếm + nút "Lọc" có badge đếm số bộ lọc đang bật, mở Bottom Sheet.
  */
 export default function FilterBar({
   search,
@@ -24,10 +45,13 @@ export default function FilterBar({
   children,
   onReload,
   extra,
+  activeFilterCount,
+  onReset,
 }: FilterBarProps) {
   const isMobile = useIsMobile();
   const [sheetOpen, setSheetOpen] = useState(false);
   const hasFilters = Children.toArray(children).some(Boolean);
+  const filterCount = activeFilterCount ?? countActiveChildren(children);
 
   if (isMobile) {
     return (
@@ -42,13 +66,17 @@ export default function FilterBar({
             style={{ flex: 1, minWidth: 0 }}
           />
           {hasFilters && (
-            <Button
-              icon={<FilterOutlined />}
-              onClick={() => setSheetOpen(true)}
-              aria-label="Mở bộ lọc"
-            >
-              Lọc
-            </Button>
+            <Badge count={filterCount} size="small" offset={[-4, 4]}>
+              <Button
+                icon={<FilterOutlined />}
+                type={filterCount > 0 ? 'primary' : 'default'}
+                ghost={filterCount > 0}
+                onClick={() => setSheetOpen(true)}
+                aria-label="Mở bộ lọc"
+              >
+                Lọc
+              </Button>
+            </Badge>
           )}
           {onReload && (
             <Tooltip title="Tải lại">
@@ -67,9 +95,26 @@ export default function FilterBar({
             open={sheetOpen}
             onClose={() => setSheetOpen(false)}
             height="auto"
-            title="Bộ lọc"
+            title={filterCount > 0 ? `Bộ lọc (${filterCount})` : 'Bộ lọc'}
             footer={
-              <div style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+                }}
+              >
+                {onReset && (
+                  <Button
+                    block
+                    onClick={() => {
+                      onReset();
+                      setSheetOpen(false);
+                    }}
+                  >
+                    Đặt lại
+                  </Button>
+                )}
                 <Button type="primary" block onClick={() => setSheetOpen(false)}>
                   Áp dụng
                 </Button>
