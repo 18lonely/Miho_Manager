@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Avatar, Button, Dropdown, Tooltip } from 'antd';
 import {
   CaretLeft,
@@ -14,6 +14,7 @@ import { motion } from 'motion/react';
 import { MOTION_SPRING, MOTION_TRANSITION } from '@/motion/tokens';
 import IslandEdgeTrigger, { ISLAND_ARROW_SIZE } from './IslandEdgeTrigger';
 import NotificationBell from './NotificationBell';
+import { useIslandLayout } from './islandLayout';
 import { useAutoHideIsland } from './useAutoHideIsland';
 
 interface UtilityIslandProps {
@@ -47,6 +48,12 @@ const UtilityIsland = memo(function UtilityIsland({
 
   const paused = noticeOpen || userMenuOpen || paletteOpen;
   const { docked, reveal, dock, onInteract, containerProps } = useAutoHideIsland({ paused });
+  const { setRightDocked } = useIslandLayout();
+
+  useEffect(() => {
+    setRightDocked(docked);
+    return () => setRightDocked(true);
+  }, [docked, setRightDocked]);
 
   const handleNoticeOpen = useCallback((open: boolean) => setNoticeOpen(open), []);
   const handleUnreadChange = useCallback((unread: number) => setUnreadCount(unread), []);
@@ -97,7 +104,7 @@ const UtilityIsland = memo(function UtilityIsland({
               ? { x: 88, opacity: 0, scale: 0.92 }
               : { x: 0, opacity: 1, scale: 1 }
           }
-          transition={docked ? MOTION_TRANSITION.drawerOut : MOTION_SPRING.island}
+          transition={docked ? MOTION_TRANSITION.drawerOut : MOTION_TRANSITION.panelIn}
           {...containerProps}
         >
           <Tooltip title="Tìm nhanh (Ctrl K)" placement="left">
@@ -135,7 +142,7 @@ const UtilityIsland = memo(function UtilityIsland({
             open={userMenuOpen}
             onOpenChange={setUserMenuOpen}
           >
-            <Tooltip title={userName || 'Tài khoản'} placement="left">
+            <Tooltip title={userName || 'Tài khoản'} placement="left" open={userMenuOpen ? false : undefined}>
               <button type="button" aria-label="Tài khoản" className="miho-user-btn">
                 <Avatar
                   size="small"

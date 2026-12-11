@@ -10,6 +10,7 @@ import { useIsMobile, useIsTablet, useThemeMode } from '@/theme';
 import MobileBottomNav from './MobileBottomNav';
 import MobileTopIsland from './MobileTopIsland';
 import ModuleWorkspace from './ModuleWorkspace';
+import { IslandLayoutContext, type LeftIslandState } from './islandLayout';
 import {
   filterModules,
   findModuleByPath,
@@ -28,6 +29,14 @@ export default function AppShell() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [topDocked, setTopDocked] = useState(false);
+  const [leftState, setLeftState] = useState<LeftIslandState>('none');
+  const [rightDocked, setRightDocked] = useState(false);
+
+  const islandLayoutValue = useMemo(
+    () => ({ setTopDocked, setLeftState, setRightDocked }),
+    [],
+  );
 
   const modules = useMemo(() => filterModules(can), [can]);
   const activeModule = useMemo(
@@ -58,7 +67,13 @@ export default function AppShell() {
   }, []);
 
   return (
-    <div className="miho-shell">
+    <IslandLayoutContext.Provider value={islandLayoutValue}>
+      <div
+        className="miho-shell"
+        data-top-docked={topDocked ? 'true' : 'false'}
+        data-left-island={leftState}
+        data-right-docked={rightDocked ? 'true' : 'false'}
+      >
       {!isMobile ? (
         <>
           <TopNavIsland
@@ -116,5 +131,6 @@ export default function AppShell() {
         </Suspense>
       )}
     </div>
+    </IslandLayoutContext.Provider>
   );
 }

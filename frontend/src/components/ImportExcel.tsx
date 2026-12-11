@@ -169,7 +169,9 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
                   ? ' Mỗi dòng là giá chưa VAT của một SKU × ĐVT. SKU × ĐVT đã có trong bảng giá được thay giá mới, chưa có thì'
                     + ' thêm dòng, các dòng giá khác giữ nguyên. Thay đổi chưa lưu trên form bảng giá sẽ bị bỏ khi import xong.'
                     + ' Còn dòng lỗi thì không ghi dòng nào.'
-                  : ' Import chỉ thêm mới: mã / SĐT / SKU đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
+                  : kind === 'product'
+                    ? ' Import chỉ thêm mới: mã SP / SKU / barcode đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'
+                    : ' Import chỉ thêm mới: mã / SĐT đã có trong hệ thống sẽ báo lỗi; còn dòng lỗi thì không ghi dòng nào.'}
             {kind === 'product' && ' Mỗi dòng là một SKU; các dòng cùng mã SP (để trống mã thì cùng tên SP) là các biến thể của một sản phẩm.'}
           </Typography.Text>
           {stock && (

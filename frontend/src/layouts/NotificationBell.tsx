@@ -188,7 +188,16 @@ export default function NotificationBell({ onOpenChange, onUnreadChange }: Notif
   );
 
   return (
-    <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={handleOpenChange} content={content} arrow={false}>
+    <Popover
+      trigger="click"
+      placement="bottomRight"
+      open={open}
+      onOpenChange={handleOpenChange}
+      content={content}
+      arrow={false}
+      zIndex={1060}
+      getPopupContainer={() => document.body}
+    >
       <Button
         type="text"
         shape="circle"
@@ -196,7 +205,7 @@ export default function NotificationBell({ onOpenChange, onUnreadChange }: Notif
         icon={
           <span className="miho-status-icon">
             <Bell size={20} weight={open || unread > 0 ? 'fill' : 'regular'} />
-            {unread > 0 && <span className="miho-status-dot miho-status-dot-danger" aria-hidden="true" />}
+            {unread > 0 && <span className="miho-icon-badge-dot miho-icon-badge-dot-danger" aria-hidden="true" />}
           </span>
         }
         aria-label={unread > 0 ? `Thông báo (${unread} chưa đọc)` : 'Thông báo'}

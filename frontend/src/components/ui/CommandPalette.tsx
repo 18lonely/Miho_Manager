@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Empty, Input, Modal, Tag } from 'antd';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Empty, Input, Modal, Tag, type InputRef } from 'antd';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
@@ -50,6 +50,7 @@ export default function CommandPalette({
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState(0);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const inputRef = useRef<InputRef>(null);
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [];
@@ -88,6 +89,10 @@ export default function CommandPalette({
       setQ('');
       setSelected(0);
       setPressedKey(null);
+      const timer = window.setTimeout(() => {
+        inputRef.current?.focus({ cursor: 'all' });
+      }, 60);
+      return () => window.clearTimeout(timer);
     }
   }, [open]);
 
@@ -132,6 +137,7 @@ export default function CommandPalette({
     >
       <div onKeyDown={onKeyDown} onKeyUp={onKeyUp}>
         <Input
+          ref={inputRef}
           autoFocus
           size="large"
           prefix={<MagnifyingGlass className="miho-palette-search-icon" aria-hidden="true" />}

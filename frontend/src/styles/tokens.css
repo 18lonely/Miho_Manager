@@ -10,7 +10,8 @@
   --bg-surface: #ffffff;
   --bg-subtle: #fdf2f6;
   --bg-hover: #fce7f3;
-  --bg-glass: rgba(255, 255, 255, 0.84);
+  --bg-glass: rgba(255, 255, 255, 0.96);
+  --bg-mask: rgba(18, 13, 17, 0.48);
   --island-bg: rgba(255, 246, 250, 0.68);
   --island-trigger-bg: rgba(255, 246, 250, 0.82);
   --island-border: rgba(225, 29, 72, 0.22);
@@ -128,7 +129,8 @@
   --bg-surface: #1c141a;
   --bg-subtle: #261b23;
   --bg-hover: rgba(251, 113, 133, 0.12);
-  --bg-glass: rgba(28, 20, 26, 0.86);
+  --bg-glass: rgba(28, 20, 26, 0.96);
+  --bg-mask: rgba(8, 5, 8, 0.68);
   --island-bg: rgba(34, 24, 31, 0.72);
   --island-trigger-bg: rgba(34, 24, 31, 0.86);
   --island-border: rgba(251, 113, 133, 0.28);

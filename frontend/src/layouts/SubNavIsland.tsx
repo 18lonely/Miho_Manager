@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { Tooltip } from 'antd';
 import {
   ArrowsInLineHorizontal,
@@ -11,6 +11,7 @@ import { MOTION_SPRING, MOTION_TRANSITION } from '@/motion/tokens';
 import IslandEdgeTrigger, { ISLAND_ARROW_SIZE } from './IslandEdgeTrigger';
 import IslandGlassShape from './IslandGlassShape';
 import { prefetchRoute, tabMatchesPath, type NavModule } from './navigation';
+import { useIslandLayout } from './islandLayout';
 import { useAutoHideIsland } from './useAutoHideIsland';
 
 const SUB_COMPACT_KEY = 'miho_sub_island_compact';
@@ -35,6 +36,12 @@ const SubNavIsland = memo(function SubNavIsland({
   const { docked, reveal, dock, onInteract, containerProps } = useAutoHideIsland({
     revealKey: module.id,
   });
+  const { setLeftState } = useIslandLayout();
+
+  useEffect(() => {
+    setLeftState(docked ? 'docked' : compact ? 'compact' : 'expanded');
+    return () => setLeftState('none');
+  }, [docked, compact, setLeftState]);
 
   const toggleCompact = useCallback(() => {
     setCompact((prev) => {

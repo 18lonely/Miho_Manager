@@ -152,8 +152,9 @@ export default function UsersPage() {
           { title: 'Trạng thái', key: 'st', width: 170, render: (_, r) => status(r) },
           { title: 'Đăng nhập gần nhất', dataIndex: 'last_login_at', width: 160, render: fmtDateTime },
           {
-            key: 'a', width: 50,
+            key: 'a', width: 56, align: 'center', ellipsis: false,
             render: (_, r) => {
+              const isTempLocked = Boolean(r.locked_until && new Date(r.locked_until) > new Date());
               const items = [
                 can('admin.user.view') && { key: 'sessions', icon: <Monitor />, label: 'Phiên đăng nhập', onClick: () => setSessionsFor(r) },
                 can('admin.user.reset_password') && { key: 'reset', icon: <Key />, label: 'Đặt lại mật khẩu', onClick: () => { pwForm.resetFields(); setResetFor(r); } },
@@ -165,7 +166,7 @@ export default function UsersPage() {
                     onOk: () => action.mutateAsync({ id: r.id, act: 'lock' }),
                   }),
                 },
-                can('admin.user.lock') && (r.status === 'LOCKED' || r.locked_until) && {
+                can('admin.user.lock') && (r.status === 'LOCKED' || isTempLocked) && {
                   key: 'unlock', icon: <LockOpen />, label: 'Mở khoá', onClick: () => action.mutate({ id: r.id, act: 'unlock' }),
                 },
               ].filter(Boolean) as { key: string }[];
@@ -192,7 +193,7 @@ export default function UsersPage() {
 
           <FormSection
             title="Thông tin tài khoản"
-            description="Định danh đăng nhập, ảnh đại diện và mật khẩu khởi tạo"
+            description={editing === 'new' ? 'Định danh đăng nhập, ảnh đại diện và mật khẩu khởi tạo' : 'Định danh đăng nhập và ảnh đại diện'}
             icon={<UserCircle weight="duotone" />}
           >
             <Form.Item label="Ảnh đại diện">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   App, Button, Card, Checkbox, Col, Form, Image, Input, InputNumber, Popconfirm, Radio, Row, Select,
   Space, Switch, Table, Tag, Tooltip, Typography,
@@ -83,6 +83,7 @@ export default function ProductsPage() {
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
+  const formReadyRef = useRef(false);
   const [stockFor, setStockFor] = useState<{ id: number; sku: string } | null>(null);
   const tracking = Form.useWatch('tracking_type', form);
   const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
@@ -105,7 +106,22 @@ export default function ProductsPage() {
     }
   }, [attributes, editing, form]);
 
+  useEffect(() => {
+    if (editing === null) {
+      formReadyRef.current = false;
+      setFormDirty(false);
+      return;
+    }
+    formReadyRef.current = false;
+    setFormDirty(false);
+    const id = window.setTimeout(() => {
+      formReadyRef.current = true;
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [editing]);
+
   const openEdit = async (id: number | 'new') => {
+    formReadyRef.current = false;
     form.resetFields();
     if (id === 'new') {
       form.setFieldsValue({
@@ -233,7 +249,7 @@ export default function ProductsPage() {
         isDirty={formDirty}
         extra={editable && <Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
       >
-        <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)} onFinish={(v) => {
+        <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => { if (formReadyRef.current) setFormDirty(true); }} onFinish={(v) => {
           // Ảnh đã xoá khỏi bộ ảnh SP thì bỏ khỏi SKU đang dùng nó.
           const ids = new Set(((v.images ?? []) as ImageItem[]).map((i) => i.file_id));
           save.mutate({
