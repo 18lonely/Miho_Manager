@@ -434,8 +434,9 @@ async fn remove_mapping(State(state): State<AppState>, user: AuthUser, Path(id):
 
 #[derive(Deserialize)]
 struct JournalQuery {
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
+    /// Bắt buộc như sổ cái: đếm / cộng phát sinh luôn gói trong khoảng ngày (index ngày bút toán), không quét cả sổ.
+    from: NaiveDate,
+    to: NaiveDate,
     account_id: Option<u64>,
     q: Option<String>,
     page: Option<u32>,
@@ -489,12 +490,8 @@ const LINK_SQL: &str = "CASE e.source_type
 fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
     // Bút toán tay chưa duyệt (nháp / chờ duyệt / bị từ chối) chưa vào sổ.
     qb.push(" WHERE NOT (e.is_manual = 1 AND e.status = 'DRAFT')");
-    if let Some(from) = q.from {
-        qb.push(" AND e.entry_date >= ").push_bind(from);
-    }
-    if let Some(to) = q.to {
-        qb.push(" AND e.entry_date <= ").push_bind(to);
-    }
+    qb.push(" AND e.entry_date >= ").push_bind(q.from);
+    qb.push(" AND e.entry_date <= ").push_bind(q.to);
     if let Some(a) = q.account_id {
         // TK đã chọn hoặc TK con của nó.
         qb.push(" AND EXISTS (SELECT 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
@@ -513,6 +510,7 @@ fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
 /// Sổ nhật ký chung: bút toán theo ngày, mỗi bút toán kèm các dòng Nợ / Có; tổng phát sinh theo bộ lọc.
 async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<JournalQuery>) -> ApiResult<Json<Value>> {
     user.require("accounting.journal.view")?;
+    check_range(q.from, q.to)?;
     let paging = PageQuery { page: q.page, page_size: q.page_size };
 
     let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM journal_entries e");

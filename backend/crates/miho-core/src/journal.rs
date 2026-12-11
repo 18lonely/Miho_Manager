@@ -19,7 +19,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::inventory::split_value;
 use crate::pricing::round_dong;
-use crate::sequence::next_number;
+use crate::sequence::{next_number, vn_offset};
 use crate::stock::{open_period, vn_date};
 use crate::{AppError, AppResult};
 
@@ -850,6 +850,14 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     }
     let in_open = |d: NaiveDate| periods.iter().any(|(_, s, e)| *s <= d && d <= *e);
     let ids = periods.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(",");
+    // Cận dưới cho các nguồn lọc theo thời điểm: đầu ngày (giờ VN) bắt đầu kỳ mở sớm nhất (các kỳ đã sắp theo ngày bắt
+    // đầu). Không quét lịch sử đã khoá sổ; `in_open` vẫn lọc đúng các kỳ mở trong bộ nhớ.
+    let first_day = periods[0].1;
+    let since: DateTime<Utc> = first_day
+        .and_hms_opt(0, 0, 0)
+        .and_then(|t| t.and_local_timezone(vn_offset()).single())
+        .expect("đầu ngày giờ VN hợp lệ")
+        .with_timezone(&Utc);
 
     // Chứng từ nguồn đọc theo ảnh chụp của giao dịch, có thể chụp trước khi khoá được kỳ (ghi lùi ngày đọc chứng từ
     // trước). Giao dịch khác ghi sổ và commit trong khoảng đó thì ảnh chụp không thấy nguồn của nó, còn lệnh xoá bên
@@ -886,8 +894,10 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(stock.into_iter().map(|(id, at)| (at, 0, id, Source::Stock(id))));
-    let delivered: Vec<(u64, DateTime<Utc>)> =
-        sqlx::query_as("SELECT id, delivered_at FROM sales_orders WHERE delivered_at IS NOT NULL").fetch_all(&mut **tx).await?;
+    let delivered: Vec<(u64, DateTime<Utc>)> = sqlx::query_as("SELECT id, delivered_at FROM sales_orders WHERE delivered_at >= ?")
+        .bind(since)
+        .fetch_all(&mut **tx)
+        .await?;
     sources.extend(delivered.into_iter().filter(|(_, at)| in_open(vn_date(*at))).map(|(id, at)| (at, 1, id, Source::Delivery(id))));
     let cash: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(&format!(
         "SELECT id, COALESCE(posted_at, created_at) FROM cash_vouchers WHERE status IN ('POSTED', 'CANCELLED') AND period_id IN ({ids})"
@@ -895,10 +905,16 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(cash.into_iter().map(|(id, at)| (at, 2, id, Source::CashPost(id))));
-    let cancelled: Vec<(u64, DateTime<Utc>)> =
-        sqlx::query_as("SELECT id, COALESCE(cancelled_at, updated_at) FROM cash_vouchers WHERE status = 'CANCELLED'")
-            .fetch_all(&mut **tx)
-            .await?;
+    // `cancelled_at >= ? OR cancelled_at IS NULL` để dùng được index (status, cancelled_at); phiếu huỷ cũ chưa có
+    // cancelled_at thì lấy updated_at.
+    let cancelled: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, COALESCE(cancelled_at, updated_at) FROM cash_vouchers
+          WHERE status = 'CANCELLED' AND (cancelled_at >= ? OR cancelled_at IS NULL) AND COALESCE(cancelled_at, updated_at) >= ?",
+    )
+    .bind(since)
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await?;
     sources.extend(
         cancelled
             .into_iter()
@@ -906,18 +922,22 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .map(|(id, at)| (at, 3, id, Source::CashCancel(id, vn_date(at)))),
     );
     let returns: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, completed_at FROM return_orders WHERE return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND status = 'COMPLETED' AND completed_at IS NOT NULL",
+        "SELECT id, completed_at FROM return_orders WHERE return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND status = 'COMPLETED' AND completed_at >= ?",
     )
+    .bind(since)
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(returns.into_iter().filter(|(_, at)| in_open(vn_date(*at))).map(|(id, at)| (at, 4, id, Source::CustomerReturn(id))));
-    let landed: Vec<(u64, DateTime<Utc>, NaiveDate)> =
-        sqlx::query_as("SELECT id, posted_at, cost_date FROM landed_costs WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL")
-            .fetch_all(&mut **tx)
-            .await?;
+    let landed: Vec<(u64, DateTime<Utc>, NaiveDate)> = sqlx::query_as(
+        "SELECT id, posted_at, cost_date FROM landed_costs WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL AND cost_date >= ?",
+    )
+    .bind(first_day)
+    .fetch_all(&mut **tx)
+    .await?;
     sources.extend(landed.into_iter().filter(|(_, _, d)| in_open(*d)).map(|(id, at, _)| (at, 5, id, Source::LandedPost(id))));
     let landed_cancelled: Vec<(u64, DateTime<Utc>)> =
-        sqlx::query_as("SELECT id, cancelled_at FROM landed_costs WHERE status = 'CANCELLED' AND cancelled_at IS NOT NULL")
+        sqlx::query_as("SELECT id, cancelled_at FROM landed_costs WHERE status = 'CANCELLED' AND cancelled_at >= ?")
+            .bind(since)
             .fetch_all(&mut **tx)
             .await?;
     sources.extend(
@@ -927,14 +947,16 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             .map(|(id, at)| (at, 6, id, Source::LandedCancel(id, vn_date(at)))),
     );
     let cod: Vec<(u64, DateTime<Utc>, NaiveDate)> = sqlx::query_as(
-        "SELECT id, confirmed_at, doc_date FROM cod_settlements WHERE confirmed_at IS NOT NULL AND status <> 'DRAFT'",
+        "SELECT id, confirmed_at, doc_date FROM cod_settlements WHERE confirmed_at IS NOT NULL AND status <> 'DRAFT' AND doc_date >= ?",
     )
+    .bind(first_day)
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(cod.into_iter().filter(|(_, _, d)| in_open(*d)).map(|(id, at, _)| (at, 7, id, Source::CodPost(id))));
     let cod_cancelled: Vec<(u64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, cancelled_at FROM cod_settlements WHERE status = 'CANCELLED' AND cancelled_at IS NOT NULL AND confirmed_at IS NOT NULL",
+        "SELECT id, cancelled_at FROM cod_settlements WHERE status = 'CANCELLED' AND cancelled_at >= ? AND confirmed_at IS NOT NULL",
     )
+    .bind(since)
     .fetch_all(&mut **tx)
     .await?;
     sources.extend(
@@ -945,8 +967,11 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     );
     // Chi phí đơn nhập tay (chi phí do phiếu đối soát ghi đã nằm trong bút toán đối soát).
     let costs: Vec<(u64, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT id, created_at, cancelled_at FROM sales_order_costs WHERE cod_settlement_line_id IS NULL",
+        "SELECT id, created_at, cancelled_at FROM sales_order_costs
+          WHERE cod_settlement_line_id IS NULL AND (created_at >= ? OR cancelled_at >= ?)",
     )
+    .bind(since)
+    .bind(since)
     .fetch_all(&mut **tx)
     .await?;
     for (id, at, cancelled) in costs {
@@ -959,8 +984,11 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     }
     // Chi phí vận hành (phiếu chi tự lập khi chi ngay đã có trong phiếu thu / chi).
     let expenses: Vec<(u64, DateTime<Utc>, NaiveDate, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT id, posted_at, expense_date, cancelled_at FROM expenses WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL",
+        "SELECT id, posted_at, expense_date, cancelled_at FROM expenses
+          WHERE status IN ('POSTED', 'CANCELLED') AND posted_at IS NOT NULL AND (expense_date >= ? OR cancelled_at >= ?)",
     )
+    .bind(first_day)
+    .bind(since)
     .fetch_all(&mut **tx)
     .await?;
     for (id, at, date, cancelled) in expenses {
