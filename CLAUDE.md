@@ -28,7 +28,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 ```
 
 - Chạy một test: thay `cargo test` bằng `cargo test -p miho-core sequence` (lọc theo tên/đường dẫn test). Đổi `cargo test` thành `cargo clippy --all-targets` hoặc `cargo fmt --check` để lint.
-- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `cod.rs`, `count.rs`, `recost.rs`, `returns.rs`, `damage.rs`, `inventory.rs`, `pricing.rs`, `purchase.rs`, `report.rs`, `sales.rs`, `debt.rs`, `journal.rs`, `permissions.rs`, `photo.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`, `notify.rs`, `backups.rs`, `middleware.rs`, `table_settings.rs`, `imports.rs`), không cần CSDL.
+- Test hiện chỉ là unit test thuần (`#[cfg(test)]` trong `cod.rs`, `count.rs`, `recost.rs`, `stock.rs`, `returns.rs`, `damage.rs`, `inventory.rs`, `pricing.rs`, `purchase.rs`, `report.rs`, `sales.rs`, `debt.rs`, `journal.rs`, `permissions.rs`, `photo.rs`, `product.rs`, `security.rs`, `sequence.rs`, `text.rs`, `storage.rs`, `notify.rs`, `backups.rs`, `middleware.rs`, `table_settings.rs`, `imports.rs`), không cần CSDL.
 - Frontend: `cd frontend; npm install; npm run dev` (cổng 5173, proxy `/api` sang `MIHO_WEB_URL`, mặc định `http://localhost:8080`, tức là stack docker phải đang chạy). `npm run build` chạy `tsc -b` nên đó là cách kiểm tra kiểu. Không có ESLint hay test frontend.
 - Health check: `GET /api/v1/health`.
 - Agent soát code trong `.claude/agents/` (chuyển thể từ affaan-m/ECC, MIT): `rust-reviewer`, `database-reviewer`, `react-reviewer`, `silent-failure-hunter`. Chỉ báo phát hiện, không sửa code.

@@ -62,6 +62,16 @@ pub async fn cost_method_at<'e, E: MySqlExecutor<'e>>(exec: E, date: NaiveDate) 
     Ok(m.as_deref().and_then(CostMethod::parse).unwrap_or(CostMethod::Fifo))
 }
 
+/// Năm tài chính của kỳ (tháng) bắt đầu ngày `start`, khi năm tài chính bắt đầu từ tháng `start_month`: mang số năm
+/// của tháng bắt đầu năm tài chính (bắt đầu tháng 4 thì kỳ 2027-02 thuộc năm tài chính 2026).
+pub fn fiscal_year_of(start: NaiveDate, start_month: u32) -> i32 {
+    if start.month() >= start_month {
+        start.year()
+    } else {
+        start.year() - 1
+    }
+}
+
 /// Kỳ kế toán (tháng) chứa ngày ghi sổ; chưa có thì tạo kỳ mở, chụp phương pháp giá vốn đang cấu hình.
 /// Kỳ đã khoá thì không cho ghi. Dòng kỳ được khoá chung (FOR SHARE) tới hết giao dịch: đóng kỳ (FOR UPDATE) phải chờ
 /// mọi giao dịch đang ghi sổ vào kỳ, còn giao dịch ghi sổ đến sau chờ đóng kỳ xong rồi đọc trạng thái mới nhất.
@@ -89,13 +99,20 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
             NaiveDate::from_ymd_opt(start.year(), start.month() + 1, 1)
         }
         .expect("tháng hợp lệ");
-        // Năm tài chính mặc định bắt đầu tháng 1 (system_settings.fiscal.year_start_month).
+        // Tháng bắt đầu năm tài chính theo system_settings.fiscal.year_start_month (mặc định tháng 1).
+        let (start_month,): (Option<i64>,) = sqlx::query_as(
+            "SELECT (SELECT CAST(JSON_EXTRACT(setting_value, '$.year_start_month') AS SIGNED) FROM system_settings
+                      WHERE setting_key = 'fiscal')",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        let start_month = start_month.filter(|m| (1..=12).contains(m)).unwrap_or(1) as u32;
         sqlx::query(
             "INSERT IGNORE INTO fiscal_periods (code, fiscal_year, start_date, end_date, status, cost_method)
              VALUES (?, ?, ?, ?, 'OPEN', ?)",
         )
         .bind(format!("{:04}-{:02}", start.year(), start.month()))
-        .bind(start.year())
+        .bind(fiscal_year_of(start, start_month))
         .bind(start)
         .bind(next - Duration::days(1))
         .bind(method.code())
@@ -1747,4 +1764,23 @@ pub async fn remove_landed(tx: &mut Tx<'_>, receipt_line_id: u64, applied: Lande
         ));
     }
     shift_landed(tx, layer, variant, remaining, ul, -applied.to_inventory).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ymd(y: i32, m: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, 1).unwrap()
+    }
+
+    #[test]
+    fn fiscal_year_follows_start_month() {
+        // Bắt đầu tháng 1 (cấu hình hiện tại): trùng năm dương lịch.
+        assert_eq!(fiscal_year_of(ymd(2026, 1), 1), 2026);
+        assert_eq!(fiscal_year_of(ymd(2026, 12), 1), 2026);
+        // Bắt đầu tháng 4: tháng 1-3 thuộc năm tài chính trước.
+        assert_eq!(fiscal_year_of(ymd(2027, 3), 4), 2026);
+        assert_eq!(fiscal_year_of(ymd(2027, 4), 4), 2027);
+    }
 }
