@@ -36,31 +36,26 @@ export default function LazyImage({
     return `${src}${src.includes('?') ? '&' : '?'}size=${size}`;
   })();
 
+  const toCssSize = (v?: number | string) => (typeof v === 'number' ? `${v}px` : v);
+  const dynamicVars = {
+    '--miho-img-w': toCssSize(width),
+    '--miho-img-h': toCssSize(height),
+    '--miho-img-ratio': height ? undefined : aspectRatio,
+    '--miho-img-radius': toCssSize(radius),
+    ...style,
+  } as CSSProperties;
+
   return (
     <div
       onClick={onClick}
-      style={{
-        position: 'relative',
-        overflow: 'hidden',
-        width,
-        height,
-        aspectRatio: height ? undefined : aspectRatio,
-        borderRadius: radius,
-        background: 'var(--bg-subtle)',
-        border: '1px solid var(--border-subtle)',
-        display: 'grid',
-        placeItems: 'center',
-        cursor: onClick ? 'pointer' : undefined,
-        flexShrink: 0,
-        ...style,
-      }}
+      className={onClick ? 'miho-lazy-image miho-lazy-image--clickable' : 'miho-lazy-image'}
+      style={dynamicVars}
     >
       {resolvedSrc && !failed ? (
         <>
           {!loaded && (
             <div
-              className="miho-shimmer"
-              style={{ position: 'absolute', inset: 0 }}
+              className="miho-shimmer miho-lazy-image-shimmer"
               aria-hidden="true"
             />
           )}
@@ -71,13 +66,7 @@ export default function LazyImage({
             decoding="async"
             onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              opacity: loaded ? 1 : 0,
-              transition: 'opacity 0.2s ease',
-            }}
+            className={loaded ? 'miho-lazy-image-img miho-lazy-image-img--loaded' : 'miho-lazy-image-img'}
           />
         </>
       ) : (

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { Card, Col, Row } from 'antd';
 import * as echarts from 'echarts/core';
 import { BarChart, PieChart } from 'echarts/charts';
@@ -9,8 +9,8 @@ import { useThemeMode } from '@/theme';
 
 echarts.use([BarChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
-function cssVar(name: string, fallback: string) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+function cssVar(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 function EChartBox({ option, height = 240 }: { option: echarts.EChartsCoreOption; height?: number }) {
@@ -30,7 +30,7 @@ function EChartBox({ option, height = 240 }: { option: echarts.EChartsCoreOption
     };
   }, [option, mode]);
 
-  return <div ref={ref} style={{ width: '100%', height }} />;
+  return <div ref={ref} className="miho-echart-box" style={{ '--miho-chart-h': `${height}px` } as CSSProperties} />;
 }
 
 /** Biểu đồ Tổng quan tải lười (tách chunk `vendor-charts`), tự đồng bộ màu Light / Dark theo CSS tokens. */
@@ -41,16 +41,16 @@ export default function OverviewCharts({
   profit?: { net_revenue: number; cogs: number; gross_profit: number; profit_before_tax: number };
   cashAccounts?: { id: number; name: string; balance: number }[];
 }) {
-  const { mode } = useThemeMode();
-  const textSecondary = cssVar('--text-secondary', mode === 'dark' ? '#c9b2be' : '#644a56');
-  const borderSubtle = cssVar('--border-subtle', mode === 'dark' ? '#382734' : '#f3dce5');
-  const primary = cssVar('--color-primary', '#e11d48');
-  const emerald = cssVar('--color-comp-emerald', '#059669');
-  const coral = cssVar('--color-analog-coral', '#ea580c');
-  const azure = cssVar('--color-triadic-azure', '#2563eb');
-  const amber = cssVar('--color-triadic-amber', '#d97706');
-  const orchid = cssVar('--color-analog-orchid', '#9333ea');
-  const pink = cssVar('--color-accent-pink', '#ec4899');
+  useThemeMode();
+  const textSecondary = cssVar('--text-secondary');
+  const borderSubtle = cssVar('--border-subtle');
+  const primary = cssVar('--color-primary');
+  const emerald = cssVar('--color-comp-emerald');
+  const coral = cssVar('--color-analog-coral');
+  const azure = cssVar('--color-triadic-azure');
+  const amber = cssVar('--color-triadic-amber');
+  const orchid = cssVar('--color-analog-orchid');
+  const pink = cssVar('--color-accent-pink');
 
   const hasProfit = !!profit;
   const hasCash = !!cashAccounts?.length;
@@ -113,7 +113,7 @@ export default function OverviewCharts({
           radius: ['48%', '72%'],
           center: ['50%', '43%'],
           avoidLabelOverlap: true,
-          itemStyle: { borderRadius: 6, borderWidth: 2, borderColor: cssVar('--bg-surface', '#ffffff') },
+          itemStyle: { borderRadius: 6, borderWidth: 2, borderColor: cssVar('--bg-surface') },
           label: { show: false },
           data: cashAccounts!
             .filter((a) => a.balance > 0)
