@@ -979,6 +979,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict(format!("Đơn giao đổi của phiếu {code} không xoá được; huỷ phiếu đổi hàng hoặc huỷ đơn")).into());
     }
     let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT id FROM sales_orders WHERE id = ? FOR UPDATE").bind(id).execute(&mut *tx).await?;
+    // Phiếu thu / chi (kể cả nháp) đã gắn vào đơn: xoá đơn sẽ để lại dòng cấn trừ mồ côi, phiếu không huỷ được.
+    let (paid,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM cash_voucher_allocations a JOIN cash_vouchers v ON v.id = a.voucher_id
+          WHERE a.doc_type = 'SALES_ORDER' AND a.doc_id = ? AND v.status <> 'CANCELLED'",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if paid > 0 {
+        return Err(AppError::business("ORDER_HAS_PAYMENT", "Đơn đã có phiếu thu / chi gắn vào, không xoá được; hãy huỷ đơn").into());
+    }
     let n = sqlx::query("DELETE FROM sales_orders WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
     if n == 0 {
         return Err(AppError::Conflict("Chỉ xoá được đơn ở trạng thái Nháp".into()).into());

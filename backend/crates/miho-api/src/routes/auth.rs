@@ -271,10 +271,15 @@ async fn refresh(
     if user.status != "ACTIVE" {
         return Err(AppError::Unauthorized.into());
     }
-    sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ?")
+    // Thu hồi có điều kiện: hai request cùng token chạy song song thì chỉ một bên được cấp token mới.
+    let claimed = sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ? AND revoked_at IS NULL")
         .bind(token_id)
         .execute(&state.db)
-        .await?;
+        .await?
+        .rows_affected();
+    if claimed == 0 {
+        return Err(AppError::Unauthorized.into());
+    }
     let a = Actor { user_id: Some(user.id), ..actor };
     issue_tokens(&state, jar, &user, &a).await
 }

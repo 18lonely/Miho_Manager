@@ -152,7 +152,7 @@ fn rate_headers(res: &mut Response, limit: u64, used: u64, ttl_ms: i64) {
 pub async fn ip_rate_limit(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let ip = resolve_client_ip(&state, &req);
     req.extensions_mut().insert(ClientIp(ip));
-    if req.uri().path().ends_with("/health") {
+    if req.uri().path() == "/api/v1/health" {
         return next.run(req).await;
     }
     let rule = effective_rule(ip, &state.ip_rules.read().await).cloned();

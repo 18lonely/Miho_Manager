@@ -298,9 +298,12 @@ struct OpenQuery {
 
 async fn open_items(State(state): State<AppState>, user: AuthUser, Query(q): Query<OpenQuery>) -> ApiResult<Json<Value>> {
     let side = parse_side(&q.side)?;
+    // Người lập phiếu thu / chi cần khoản mở để cấn trừ (cả hai phía: thu từ NCC, chi trả KH),
+    // nhưng vẫn theo phạm vi dữ liệu: Sales (OWN) chỉ thấy KH mình phụ trách.
     if !user.can("cash.voucher.create") {
         require_side(&user, side)?;
     }
+    partner_visible(&state, &user, side, q.partner_id).await?;
     let col = if q.kind == "credit" { "credit" } else { "debit" };
     let rows: Vec<LedgerRow> = sqlx::query_as(&format!(
         "SELECT id, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount, description FROM debt_entries
