@@ -426,6 +426,11 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     user.require("accounting.journal.approve")?;
     let mut tx = state.db.begin().await?;
     let x = lock(&mut tx, id, &["PENDING"]).await?;
+    // Tách người lập / người duyệt: người lập hoặc người gửi duyệt không tự duyệt (trừ ADMIN, cho công ty chỉ có một quản trị).
+    let is_admin = user.authz.roles.iter().any(|r| r == "ADMIN");
+    if !is_admin && (x.created_by == Some(user.id) || x.submitted_by == Some(user.id)) {
+        return Err(AppError::business("SELF_APPROVAL", format!("Không được tự duyệt bút toán {} do mình lập hoặc gửi duyệt", x.code)).into());
+    }
     recheck(&mut tx, id).await?;
     let (period_id, _) = open_period(&mut tx, x.entry_date).await?;
     sqlx::query(

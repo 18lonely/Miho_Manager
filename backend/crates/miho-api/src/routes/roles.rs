@@ -85,7 +85,11 @@ struct RoleDetail {
 }
 
 async fn load(state: &AppState, id: u64) -> ApiResult<RoleDetail> {
-    let role = sqlx::query_as::<_, RoleRow>(&format!("{ROLE_SELECT} WHERE r.id = ?")).bind(id).fetch_one(&state.db).await?;
+    let role = sqlx::query_as::<_, RoleRow>(&format!("{ROLE_SELECT} WHERE r.id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy vai trò".into()))?;
     let perms: Vec<(String,)> = sqlx::query_as(
         "SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? ORDER BY p.sort_order",
     )

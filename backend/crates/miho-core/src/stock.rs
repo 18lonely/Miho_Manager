@@ -75,6 +75,31 @@ pub fn fiscal_year_of(start: NaiveDate, start_month: u32) -> i32 {
 /// Kỳ kế toán (tháng) chứa ngày ghi sổ; chưa có thì tạo kỳ mở, chụp phương pháp giá vốn đang cấu hình.
 /// Kỳ đã khoá thì không cho ghi. Dòng kỳ được khoá chung (FOR SHARE) tới hết giao dịch: đóng kỳ (FOR UPDATE) phải chờ
 /// mọi giao dịch đang ghi sổ vào kỳ, còn giao dịch ghi sổ đến sau chờ đóng kỳ xong rồi đọc trạng thái mới nhất.
+/// Chứng từ được ghi trước hôm nay tối đa ngần này ngày.
+const MAX_DAYS_AHEAD: i64 = 31;
+/// Kỳ mới không được sớm hơn kỳ đầu tiên đã có quá ngần này tháng.
+const MAX_MONTHS_BEFORE_FIRST: u32 = 12;
+
+/// Ngày của chứng từ làm phát sinh kỳ kế toán mới phải hợp lý: không quá `MAX_DAYS_AHEAD` ngày sau hôm nay,
+/// không sớm hơn kỳ đầu tiên (`earliest`) quá `MAX_MONTHS_BEFORE_FIRST` tháng.
+fn check_new_period_date(date: NaiveDate, today: NaiveDate, earliest: Option<NaiveDate>) -> Result<(), String> {
+    if date > today + Duration::days(MAX_DAYS_AHEAD) {
+        return Err(format!(
+            "Ngày {} quá xa so với hôm nay (tối đa {MAX_DAYS_AHEAD} ngày sau), vui lòng kiểm tra lại",
+            date.format("%d/%m/%Y")
+        ));
+    }
+    if let Some(min) = earliest.and_then(|e| e.checked_sub_months(chrono::Months::new(MAX_MONTHS_BEFORE_FIRST))) {
+        if date < min {
+            return Err(format!(
+                "Ngày {} sớm hơn kỳ kế toán đầu tiên quá {MAX_MONTHS_BEFORE_FIRST} tháng, vui lòng kiểm tra lại",
+                date.format("%d/%m/%Y")
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, CostMethod)> {
     let find = "SELECT id FROM fiscal_periods WHERE ? BETWEEN start_date AND end_date LIMIT 1";
     let mut row: Option<(u64,)> = sqlx::query_as(find).bind(date).fetch_optional(&mut **tx).await?;
@@ -90,6 +115,12 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
                 "PERIOD_CLOSED",
                 format!("Ngày {} nằm trước kỳ kế toán đã khoá", date.format("%d/%m/%Y")),
             ));
+        }
+        // Chặn gõ nhầm năm tạo kỳ "rác" (kỳ mở lẻ loi chặn việc đóng kỳ theo thứ tự).
+        let (earliest,): (Option<NaiveDate>,) =
+            sqlx::query_as("SELECT MIN(start_date) FROM fiscal_periods").fetch_one(&mut **tx).await?;
+        if let Err(msg) = check_new_period_date(date, vn_date(Utc::now()), earliest) {
+            return Err(AppError::business("DATE_OUT_OF_RANGE", msg));
         }
         let method = cost_method_at(&mut **tx, date).await?;
         let start = date.with_day(1).expect("ngày 1 hợp lệ");
@@ -1807,7 +1838,10 @@ async fn receipt_layer(tx: &mut Tx<'_>, receipt_line_id: u64) -> AppResult<(u64,
 async fn shift_landed(tx: &mut Tx<'_>, layer: u64, variant: u64, remaining: Decimal, ul: Decimal, amount: Decimal) -> AppResult<()> {
     if remaining > Decimal::ZERO && !amount.is_zero() {
         // Làm tròn phần chênh đơn giá trước để gỡ (số âm) đúng bằng phần đã cộng.
-        let new_ul = (ul + (amount / remaining).round_dp(4)).max(Decimal::ZERO);
+        let new_ul = ul + (amount / remaining).round_dp(4);
+        if new_ul < Decimal::ZERO {
+            return Err(AppError::Internal(anyhow::anyhow!("lớp giá {layer}: đơn giá chi phí mua âm ({new_ul}) sau khi gỡ {amount}")));
+        }
         sqlx::query("UPDATE cost_layers SET unit_landed_cost = ?, unit_cost = unit_purchase_cost + ? WHERE id = ?")
             .bind(new_ul)
             .bind(new_ul)
@@ -1817,7 +1851,17 @@ async fn shift_landed(tx: &mut Tx<'_>, layer: u64, variant: u64, remaining: Deci
     }
     let mut avg = lock_avg(tx, &BTreeSet::from([variant])).await?;
     if let Some(s) = avg.get_mut(&variant) {
-        s.landed_value = (s.landed_value + amount).max(Decimal::ZERO);
+        // Giá vốn bình quân: hàng xuất sau khi ghi chi phí đã mang theo một phần chi phí ra khỏi tồn, gỡ đủ số đã cộng
+        // sẽ âm. Trước đây chặn về 0 trong im lặng làm lệch sổ chi tiết với TK 156; nay báo để không huỷ được.
+        let next = s.landed_value + amount;
+        if next < Decimal::ZERO {
+            let (sku,): (String,) = sqlx::query_as("SELECT sku FROM product_variants WHERE id = ?").bind(variant).fetch_one(&mut **tx).await?;
+            return Err(AppError::business(
+                "LANDED_LAYER_CHANGED",
+                format!("Chi phí mua của SKU {sku} đã theo hàng xuất kho ra khỏi tồn, không gỡ đủ được để huỷ"),
+            ));
+        }
+        s.landed_value = next;
     }
     save_avg(tx, &avg).await
 }
@@ -1851,6 +1895,19 @@ mod tests {
 
     fn ymd(y: i32, m: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, 1).unwrap()
+    }
+
+    #[test]
+    fn new_period_date_range() {
+        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        let today = d(2026, 12, 11);
+        assert!(check_new_period_date(d(2027, 1, 11), today, None).is_ok());
+        assert!(check_new_period_date(d(2027, 1, 12), today, None).is_err());
+        assert!(check_new_period_date(d(2062, 12, 11), today, Some(d(2026, 1, 1))).is_err());
+        // Chưa có kỳ nào: ngày cũ vẫn được (nhập tồn / số dư đầu kỳ).
+        assert!(check_new_period_date(d(2006, 5, 1), today, None).is_ok());
+        assert!(check_new_period_date(d(2025, 1, 1), today, Some(d(2026, 1, 1))).is_ok());
+        assert!(check_new_period_date(d(2024, 12, 31), today, Some(d(2026, 1, 1))).is_err());
     }
 
     #[test]

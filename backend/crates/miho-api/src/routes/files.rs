@@ -192,8 +192,9 @@ async fn load(state: &AppState, id: u64) -> ApiResult<FileRow> {
         "SELECT id, original_name, mime_type, size_bytes, sha256, object_key, has_thumbs FROM files WHERE id = ?",
     )
     .bind(id)
-    .fetch_one(&state.db)
-    .await?)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Không tìm thấy file".into()))?)
 }
 
 /// Thông tin file + link tải mới (hạn 1 giờ). Chỉ người tải lên hoặc Quản trị hệ thống: file không gắn quyền

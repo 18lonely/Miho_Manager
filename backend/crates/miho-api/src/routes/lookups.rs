@@ -93,7 +93,11 @@ async fn update_type(
 ) -> ApiResult<Json<Value>> {
     user.require("catalog.lookup.update")?;
     let name = non_empty(Some(&req.name)).ok_or_else(|| AppError::field("name", "Tên không được để trống"))?;
-    let (old,): (String,) = sqlx::query_as("SELECT name FROM lookup_types WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+    let (old,): (String,) = sqlx::query_as("SELECT name FROM lookup_types WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy loại danh mục".into()))?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE lookup_types SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
     log_change(&mut *tx, &user.actor, "UPDATE", "catalog", "lookup_types", id, None,
@@ -155,8 +159,9 @@ fn clean(req: &ValueReq) -> Result<CleanValue, AppError> {
 async fn fetch_value(state: &AppState, id: u64) -> ApiResult<ValueRow> {
     Ok(sqlx::query_as::<_, ValueRow>(&format!("SELECT {VALUE_COLS} FROM lookup_values WHERE id = ? AND deleted_at IS NULL"))
         .bind(id)
-        .fetch_one(&state.db)
-        .await?)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy giá trị danh mục".into()))?)
 }
 
 async fn create_value(
@@ -169,8 +174,9 @@ async fn create_value(
     let (is_system, allow_custom): (bool, bool) =
         sqlx::query_as("SELECT is_system, allow_custom_values FROM lookup_types WHERE id = ?")
             .bind(type_id)
-            .fetch_one(&state.db)
-            .await?;
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Không tìm thấy loại danh mục".into()))?;
     if is_system || !allow_custom {
         return Err(AppError::business("LOOKUP_SYSTEM", "Loại danh mục hệ thống không cho thêm giá trị").into());
     }

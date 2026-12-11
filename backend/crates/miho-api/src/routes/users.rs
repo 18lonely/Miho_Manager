@@ -126,7 +126,12 @@ struct UserDetail {
 }
 
 async fn load_detail(state: &AppState, id: u64) -> ApiResult<UserDetail> {
-    let user = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT} WHERE u.id = ?")).bind(id).fetch_one(&state.db).await?.with_avatar(state);
+    let user = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT} WHERE u.id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Không tìm thấy người dùng".into()))?
+        .with_avatar(state);
     let role_ids: Vec<(u64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
     let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
     Ok(UserDetail { user, role_ids: role_ids.into_iter().map(|x| x.0).collect(), warehouse_ids: wh.into_iter().map(|x| x.0).collect() })
@@ -139,6 +144,12 @@ async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 
 fn is_admin(user: &AuthUser) -> bool {
     user.authz.roles.iter().any(|r| r == "ADMIN")
+}
+
+/// Tên đăng nhập theo id lấy từ đường dẫn (không có thì 404).
+async fn username_of(state: &AppState, id: u64) -> ApiResult<String> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    Ok(row.ok_or_else(|| AppError::NotFound("Không tìm thấy người dùng".into()))?.0)
 }
 
 async fn admin_role_id(state: &AppState) -> ApiResult<u64> {
@@ -415,7 +426,7 @@ async fn set_status(state: &AppState, user: &AuthUser, id: u64, lock: bool) -> A
         return Err(AppError::business("SELF_LOCK", "Không thể tự khoá tài khoản của mình").into());
     }
     guard_admin_target(state, user, id).await?;
-    let (username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+    let username = username_of(state, id).await?;
     let mut tx = state.db.begin().await?;
     if lock {
         if target_is_admin(state, id).await? {
@@ -469,7 +480,7 @@ async fn reset_password(
     guard_admin_target(&state, &user, id).await?;
     settings::password_policy(&state).await?.check("new_password", &req.new_password)?;
     let hash = hash_password(&req.new_password)?;
-    let (username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+    let username = username_of(&state, id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, must_change_password = 1, failed_login_count = 0, locked_until = NULL,
@@ -516,7 +527,7 @@ async fn sessions(State(state): State<AppState>, user: AuthUser, Path(id): Path<
 async fn logout_all(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("admin.user.logout")?;
     guard_admin_target(&state, &user, id).await?;
-    let (username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+    let username = username_of(&state, id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET version = version + 1, updated_by = ? WHERE id = ?")
         .bind(user.id)

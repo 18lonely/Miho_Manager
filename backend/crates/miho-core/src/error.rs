@@ -74,9 +74,9 @@ impl From<sqlx::Error> for AppError {
             .as_database_error()
             .and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
             .map(|m| m.number());
-        if matches!(e, sqlx::Error::RowNotFound) {
-            return Self::NotFound("Không tìm thấy dữ liệu".into());
-        }
+        // RowNotFound (dòng `fetch_one` cần có mà không có) là lỗi dữ liệu / lập trình, không phải "không tìm thấy"
+        // cho người dùng: rơi xuống nhánh Internal (500, có log). Tra theo id người dùng gửi lên thì dùng
+        // `fetch_optional` + `AppError::NotFound`.
         match mysql_no.and_then(Self::from_mysql_number) {
             Some(mapped) => {
                 if matches!(mysql_no, Some(1213 | 1205)) {
