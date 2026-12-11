@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use miho_core::debt::{add_entry, aging_bucket, pair_oldest_first, settle, unsettle, NewEntry};
 use miho_core::sequence::next_number;
-use miho_core::stock::vn_date;
+use miho_core::stock::{ensure_not_closed_from, vn_date};
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -360,6 +360,7 @@ pub(crate) fn opening_entry(side: &str, req: &OpeningReq) -> (Decimal, Decimal, 
 /// Ghi một dòng công nợ đầu kỳ (đã kiểm phía, số dư khác 0 sau làm tròn, quyền xem đối tác); dùng chung cho form và import Excel.
 pub(crate) async fn insert_opening(tx: &mut Transaction<'_, MySql>, user: &AuthUser, req: &OpeningReq) -> ApiResult<u64> {
     let side = parse_side(&req.side)?;
+    ensure_not_closed_from(tx, req.doc_date).await?;
     let (debit, credit, description) = opening_entry(side, req);
     let code = format!("SDĐK-{}", req.doc_date.format("%d%m%Y"));
     let id = add_entry(tx, NewEntry {
@@ -385,13 +386,16 @@ pub(crate) async fn insert_opening(tx: &mut Transaction<'_, MySql>, user: &AuthU
 async fn remove_opening(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("debt.opening.delete")?;
     let mut tx = state.db.begin().await?;
-    let row: Option<(String, Decimal, Decimal, Decimal, u64, String)> = sqlx::query_as(
-        "SELECT doc_code, debit, credit, open_amount, partner_id, side FROM debt_entries WHERE id = ? AND doc_type = 'OPENING' FOR UPDATE",
+    let row: Option<(String, Decimal, Decimal, Decimal, u64, String, NaiveDate)> = sqlx::query_as(
+        "SELECT doc_code, debit, credit, open_amount, partner_id, side, doc_date FROM debt_entries
+          WHERE id = ? AND doc_type = 'OPENING' FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (code, debit, credit, open, partner, side) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy số dư đầu kỳ".into()))?;
+    let (code, debit, credit, open, partner, side, doc_date) =
+        row.ok_or_else(|| AppError::NotFound("Không tìm thấy số dư đầu kỳ".into()))?;
+    ensure_not_closed_from(&mut tx, doc_date).await?;
     if open != debit + credit {
         return Err(AppError::business("DEBT_SETTLED", "Số dư đầu kỳ đã được cấn trừ, huỷ phiếu cấn trừ trước").into());
     }
@@ -501,8 +505,11 @@ async fn list_offsets(State(state): State<AppState>, user: AuthUser, Query(q): Q
     .fetch_all(&state.db)
     .await?;
     let index: HashMap<u64, usize> = rows.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+    // Hai câu đọc không cùng ảnh chụp: phiếu cấn trừ tạo giữa hai câu chỉ có dòng, không có đầu phiếu — bỏ qua.
     for l in lines {
-        rows[index[&l.offset_id]].lines.push(l);
+        if let Some(&i) = index.get(&l.offset_id) {
+            rows[i].lines.push(l);
+        }
     }
     Ok(Json(json!({ "items": rows })))
 }

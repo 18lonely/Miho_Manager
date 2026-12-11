@@ -516,6 +516,14 @@ pub async fn post_sales_delivery(tx: &mut Tx<'_>, so_id: u64, user: Option<u64>)
     .bind(so_id)
     .fetch_one(&mut **tx)
     .await?;
+    // Giao đơn ghi phải thu đủ tổng đơn (COD + phần khách trả trực tiếp). Thiếu thì `fill_shares` bỏ phần dư, doanh thu /
+    // VAT ghi thiếu mà bút toán vẫn cân: báo lỗi thay vì ghi sổ sai.
+    let covered: Decimal = shares.iter().map(|s| s.1).sum();
+    if covered < total {
+        return Err(AppError::Internal(anyhow::anyhow!(
+            "đơn bán {code}: công nợ phải thu {covered} nhỏ hơn tổng đơn {total}, không hạch toán đủ doanh thu"
+        )));
+    }
     let amounts = [("SALE_REVENUE", total - vat - shipping), ("SALE_VAT", vat), ("SALE_SHIPPING_FEE", shipping)];
     let mut postings: Vec<Posting> = fill_shares(&amounts, &shares)
         .into_iter()

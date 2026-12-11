@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use miho_core::stock::ensure_not_closed_from;
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -173,6 +174,23 @@ async fn validate(state: &AppState, req: &mut Req, id: Option<u64>) -> ApiResult
 
 async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, req: &Req) -> ApiResult<u64> {
     let mut tx = state.db.begin().await?;
+    // Số dư đầu quỹ có mặt trong sổ quỹ mọi kỳ từ ngày đầu kỳ: đổi số dư / ngày khi đã có kỳ khoá từ đó trở đi sẽ đổi
+    // số liệu đã khoá.
+    if let Some(id) = id {
+        let old: Option<(Decimal, Option<NaiveDate>)> =
+            sqlx::query_as("SELECT opening_balance, opening_date FROM cash_accounts WHERE id = ? FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some((balance, date)) = old {
+            if balance != req.opening_balance || date != req.opening_date {
+                // Không có ngày đầu kỳ = tính từ đầu sổ.
+                let first = NaiveDate::from_ymd_opt(1900, 1, 1).expect("ngày hợp lệ");
+                let from = [date, req.opening_date].into_iter().map(|d| d.unwrap_or(first)).min().unwrap_or(first);
+                ensure_not_closed_from(&mut tx, from).await?;
+            }
+        }
+    }
     if req.is_default {
         sqlx::query("UPDATE cash_accounts SET is_default = 0 WHERE id <> ?").bind(id.unwrap_or(0)).execute(&mut *tx).await?;
     }

@@ -395,12 +395,13 @@ async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin
             ("RECEIPT", Some("PO"), Some(p), None) => p,
             _ => return Err(AppError::business("ORIGIN_NOT_RETURNABLE", format!("Phiếu {code} không phải phiếu nhập kho theo đơn mua")).into()),
         };
-        // Giá trị dòng nhập như công nợ phải trả: giá trị làm tròn đến đồng + VAT làm tròn đến đồng.
+        // Giá trị dòng nhập đúng như công nợ phải trả và bút toán nhập mua (`round_dong(v) + round_dong(v × thuế suất)`,
+        // v chưa làm tròn): giá trị làm tròn đến đồng + VAT tính trên giá trị chưa làm tròn rồi làm tròn đến đồng.
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
             "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
                     l.lot_id, lo.lot_no, pol.unit_price, CAST(0 AS DECIMAL(19,2)) AS discount,
-                    ROUND(ROUND(l.total_cost, 0) * pol.tax_rate, 0) AS tax_amount,
-                    ROUND(l.total_cost, 0) + ROUND(ROUND(l.total_cost, 0) * pol.tax_rate, 0) AS line_total, {RETURNED}
+                    ROUND(l.total_cost * pol.tax_rate, 0) AS tax_amount,
+                    ROUND(l.total_cost, 0) + ROUND(l.total_cost * pol.tax_rate, 0) AS line_total, {RETURNED}
                FROM stock_document_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
                JOIN units un ON un.id = l.unit_id JOIN purchase_order_lines pol ON pol.id = l.source_line_id
                LEFT JOIN lots lo ON lo.id = l.lot_id

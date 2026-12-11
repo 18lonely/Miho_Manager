@@ -9,6 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use miho_core::debt::{add_entry, settle, NewEntry};
 use miho_core::inventory::Direction;
 use miho_core::pricing::{calculate, round_dong, CalcError, LineInput};
 use miho_core::purchase::{receipt_status, remaining_allowed};
@@ -735,21 +736,19 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     let amount: Decimal = values.iter().map(|(v, rate)| round_dong(*v) + round_dong(*v * *rate)).sum();
     let (posting_date, period_id): (NaiveDate, Option<u64>) =
         sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?").bind(doc_id).fetch_one(&mut *tx).await?;
-    sqlx::query(
-        "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
-                                   description, period_id)
-         VALUES (?, 'AP', 'STOCK_RECEIPT', ?, ?, ?, ?, 0, ?, ?, ?, ?)",
-    )
-    .bind(supplier)
-    .bind(doc_id)
-    .bind(&code)
-    .bind(posting_date)
-    .bind(posting_date + Duration::days(term_days.max(0).into()))
-    .bind(amount)
-    .bind(amount)
-    .bind(format!("Nhập kho theo đơn mua {po_code}"))
-    .bind(period_id)
-    .execute(&mut *tx)
+    add_entry(&mut tx, NewEntry {
+        partner_id: supplier,
+        side: "AP",
+        doc_type: "STOCK_RECEIPT",
+        doc_id,
+        doc_code: &code,
+        doc_date: posting_date,
+        due_date: Some(posting_date + Duration::days(term_days.max(0).into())),
+        debit: Decimal::ZERO,
+        credit: amount,
+        description: format!("Nhập kho theo đơn mua {po_code}"),
+        period_id,
+    })
     .await?;
 
     log_change(&mut *tx, &user.actor, "RECEIVE", "purchase", "purchase_order", id, Some(&po_code), None,
@@ -833,30 +832,22 @@ async fn cancel_receipt(
     if let Some((debt_id, partner, credit, _)) = debt {
         let (posting_date, period_id): (NaiveDate, Option<u64>) =
             sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?").bind(rev_id).fetch_one(&mut *tx).await?;
-        let rev_debt = sqlx::query(
-            "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
-                                       description, period_id)
-             VALUES (?, 'AP', 'STOCK_RECEIPT', ?, ?, ?, ?, ?, 0, 0, ?, ?)",
-        )
-        .bind(partner)
-        .bind(rev_id)
-        .bind(&rev_code)
-        .bind(posting_date)
-        .bind(posting_date)
-        .bind(credit)
-        .bind(format!("Huỷ phiếu nhập {doc_code}"))
-        .bind(period_id)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-        sqlx::query("UPDATE debt_entries SET open_amount = 0 WHERE id = ?").bind(debt_id).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO debt_settlements (debit_entry_id, credit_entry_id, amount, settled_date) VALUES (?, ?, ?, ?)")
-            .bind(rev_debt)
-            .bind(debt_id)
-            .bind(credit)
-            .bind(posting_date)
-            .execute(&mut *tx)
-            .await?;
+        // Dòng đảo bên Nợ cấn trừ hết dòng phải trả gốc (đã kiểm chưa trả / cấn trừ gì).
+        let rev_debt = add_entry(&mut tx, NewEntry {
+            partner_id: partner,
+            side: "AP",
+            doc_type: "STOCK_RECEIPT",
+            doc_id: rev_id,
+            doc_code: &rev_code,
+            doc_date: posting_date,
+            due_date: Some(posting_date),
+            debit: credit,
+            credit: Decimal::ZERO,
+            description: format!("Huỷ phiếu nhập {doc_code}"),
+            period_id,
+        })
+        .await?;
+        settle(&mut tx, rev_debt, debt_id, credit, posting_date).await?;
     }
     log_change(&mut *tx, &user.actor, "CANCEL_RECEIPT", "purchase", "purchase_order", id, Some(&po_code), None,
         Some(json!({ "receipt_code": doc_code, "reversal_code": rev_code }))).await?;

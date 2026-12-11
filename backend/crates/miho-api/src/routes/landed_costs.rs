@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use miho_core::debt::{add_entry, settle, NewEntry};
 use miho_core::journal;
 use miho_core::pricing::round_dong;
 use miho_core::purchase::allocate_by_basis;
@@ -587,21 +588,19 @@ async fn post_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path
     .fetch_all(&mut *tx)
     .await?;
     for (partner, amount, days) in items {
-        sqlx::query(
-            "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
-                                       description, period_id)
-             VALUES (?, 'AP', 'LANDED_COST', ?, ?, ?, ?, 0, ?, ?, ?, ?)",
-        )
-        .bind(partner)
-        .bind(id)
-        .bind(&code)
-        .bind(date)
-        .bind(date + Duration::days(days.max(0).into()))
-        .bind(amount)
-        .bind(amount)
-        .bind(format!("Chi phí mua hàng {code}"))
-        .bind(period_id)
-        .execute(&mut *tx)
+        add_entry(&mut tx, NewEntry {
+            partner_id: partner,
+            side: "AP",
+            doc_type: "LANDED_COST",
+            doc_id: id,
+            doc_code: &code,
+            doc_date: date,
+            due_date: Some(date + Duration::days(days.max(0).into())),
+            debit: Decimal::ZERO,
+            credit: amount,
+            description: format!("Chi phí mua hàng {code}"),
+            period_id: Some(period_id),
+        })
         .await?;
     }
     sqlx::query(
@@ -652,30 +651,22 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let today = vn_date(Utc::now());
     let (period_id, _) = open_period(&mut tx, today).await?;
     for (debt_id, partner, credit, _) in debts {
-        let rev = sqlx::query(
-            "INSERT INTO debt_entries (partner_id, side, doc_type, doc_id, doc_code, doc_date, due_date, debit, credit, open_amount,
-                                       description, period_id)
-             VALUES (?, 'AP', 'LANDED_COST', ?, ?, ?, ?, ?, 0, 0, ?, ?)",
-        )
-        .bind(partner)
-        .bind(id)
-        .bind(&code)
-        .bind(today)
-        .bind(today)
-        .bind(credit)
-        .bind(format!("Huỷ chi phí mua hàng {code}"))
-        .bind(period_id)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-        sqlx::query("UPDATE debt_entries SET open_amount = 0 WHERE id = ?").bind(debt_id).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO debt_settlements (debit_entry_id, credit_entry_id, amount, settled_date) VALUES (?, ?, ?, ?)")
-            .bind(rev)
-            .bind(debt_id)
-            .bind(credit)
-            .bind(today)
-            .execute(&mut *tx)
-            .await?;
+        // Dòng đảo bên Nợ cấn trừ hết dòng phải trả gốc (đã kiểm chưa trả / cấn trừ gì).
+        let rev = add_entry(&mut tx, NewEntry {
+            partner_id: partner,
+            side: "AP",
+            doc_type: "LANDED_COST",
+            doc_id: id,
+            doc_code: &code,
+            doc_date: today,
+            due_date: Some(today),
+            debit: credit,
+            credit: Decimal::ZERO,
+            description: format!("Huỷ chi phí mua hàng {code}"),
+            period_id: Some(period_id),
+        })
+        .await?;
+        settle(&mut tx, rev, debt_id, credit, today).await?;
     }
     sqlx::query(
         "UPDATE landed_costs SET status = 'CANCELLED', cancelled_at = NOW(3), cancel_reason = ?, version = version + 1 WHERE id = ?",

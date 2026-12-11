@@ -134,6 +134,24 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
     Ok((id, CostMethod::parse(&method).unwrap_or(CostMethod::Fifo)))
 }
 
+/// Số dư đầu kỳ (công nợ, quỹ) không gắn kỳ kế toán nhưng có mặt trong số liệu mọi kỳ từ ngày `date`: thêm / sửa / xoá khi
+/// đã có kỳ khoá chứa hoặc sau ngày đó sẽ làm lệch số liệu đã khoá. Đọc khoá chung để không chạy song song với đóng kỳ
+/// (đóng kỳ khoá riêng mọi dòng kỳ).
+pub async fn ensure_not_closed_from(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<()> {
+    let closed: Option<(String,)> =
+        sqlx::query_as("SELECT code FROM fiscal_periods WHERE status <> 'OPEN' AND end_date >= ? ORDER BY start_date LIMIT 1 FOR SHARE")
+            .bind(date)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some((code,)) = closed {
+        return Err(AppError::business(
+            "PERIOD_CLOSED",
+            format!("Kỳ {code} đã khoá nằm sau ngày {}: mở lại kỳ trước khi đổi số dư đầu kỳ", date.format("%d/%m/%Y")),
+        ));
+    }
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct DocRow {
     code: String,
@@ -1633,14 +1651,26 @@ pub async fn post_return_in(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<u64>) 
         let restore: Vec<(u64, Decimal)> = if l.tracking_type == "SERIAL" {
             let mut per_layer: BTreeMap<u64, Decimal> = BTreeMap::new();
             for sn in l.serials() {
-                let row: Option<(u64, String, Option<u64>)> =
-                    sqlx::query_as("SELECT id, status, cost_layer_id FROM serials WHERE variant_id = ? AND serial_no = ? FOR UPDATE")
-                        .bind(l.variant_id)
-                        .bind(sn)
-                        .fetch_optional(&mut **tx)
-                        .await?;
+                // Serial phải thuộc chính dòng xuất gốc: giá vốn hoàn lấy theo dòng xuất, lớp giá theo serial, lệch dòng thì
+                // nhập theo giá dòng này nhưng trả về lớp giá của dòng khác.
+                let row: Option<(u64, String, Option<u64>, bool)> = sqlx::query_as(
+                    "SELECT s.id, s.status, s.cost_layer_id,
+                            EXISTS(SELECT 1 FROM stock_line_serials ls WHERE ls.line_id = ? AND ls.serial_id = s.id)
+                       FROM serials s WHERE s.variant_id = ? AND s.serial_no = ? FOR UPDATE",
+                )
+                .bind(issue_line)
+                .bind(l.variant_id)
+                .bind(sn)
+                .fetch_optional(&mut **tx)
+                .await?;
                 match row {
-                    Some((_, status, Some(layer))) if status == "ISSUED" => *per_layer.entry(layer).or_default() += Decimal::ONE,
+                    Some((_, status, Some(layer), true)) if status == "ISSUED" => *per_layer.entry(layer).or_default() += Decimal::ONE,
+                    Some((_, status, Some(_), false)) if status == "ISSUED" => {
+                        return Err(AppError::business(
+                            "SERIAL_NOT_IN_ORIGIN",
+                            format!("Serial {sn} của SKU {} không thuộc dòng xuất của chứng từ gốc", l.sku),
+                        ))
+                    }
                     _ => return Err(AppError::business("SERIAL_NOT_AVAILABLE", format!("Serial {sn} của SKU {} không ở trạng thái đã xuất", l.sku))),
                 }
             }

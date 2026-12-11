@@ -195,6 +195,9 @@ async fn update(
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        log_change(&mut *tx, &user.actor, "UPDATE", "admin", "role", id, Some(&before.role.code),
+            Some(json!({ "name": before.role.name, "description": before.role.description })),
+            Some(json!({ "name": name, "description": non_empty(req.description.as_deref()) }))).await?;
     } else {
         let (name, perms) = validate(&req, &user)?;
         sqlx::query("UPDATE roles SET name = ?, description = ?, data_scope = ? WHERE id = ?")
@@ -204,7 +207,9 @@ async fn update(
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        if before.role.data_scope != req.data_scope || before.permissions != perms {
+        // So theo tập: `before` sắp theo thứ tự hiển thị, `perms` theo chữ cái.
+        let same_perms = before.permissions.iter().collect::<HashSet<_>>() == perms.iter().collect::<HashSet<_>>();
+        if before.role.data_scope != req.data_scope || !same_perms {
             write_permissions(&mut tx, id, &perms).await?;
         }
         log_change(&mut *tx, &user.actor, "UPDATE", "admin", "role", id, Some(&before.role.code),

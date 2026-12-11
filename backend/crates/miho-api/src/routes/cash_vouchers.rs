@@ -369,10 +369,11 @@ fn validate(req: &mut VoucherReq) -> Result<(), AppError> {
     if req.reason.is_empty() {
         err(&mut e, "reason", "Nhập lý do");
     }
+    // Làm tròn trước khi kiểm: 0,4 đồng làm tròn thành 0 không được lọt thành phiếu 0 đồng.
+    req.amount = req.amount.round_dp(0);
     if req.amount <= Decimal::ZERO {
         err(&mut e, "amount", "Số tiền phải lớn hơn 0");
     }
-    req.amount = req.amount.round_dp(0);
     let method = req.payment_method.get_or_insert_with(|| "CASH".into());
     if !matches!(method.as_str(), "CASH" | "TRANSFER") {
         err(&mut e, "payment_method", "Hình thức không hợp lệ");
