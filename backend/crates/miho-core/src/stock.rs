@@ -227,7 +227,7 @@ pub async fn reserve(tx: &mut Tx<'_>, source_type: &str, source_id: u64, wh: u64
             "SELECT b.id, b.lot_id, b.qty_on_hand - b.qty_reserved FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
               WHERE b.variant_id = ? AND b.warehouse_id = ? AND b.stock_status = 'GOOD' AND b.qty_on_hand > b.qty_reserved
                 AND (lo.exp_date IS NULL OR lo.exp_date >= ?)
-              ORDER BY lo.exp_date IS NULL, lo.exp_date, b.lot_key FOR UPDATE",
+              ORDER BY lo.exp_date IS NULL, lo.exp_date, b.lot_key FOR UPDATE OF b",
         )
         .bind(v)
         .bind(wh)
@@ -278,16 +278,19 @@ pub async fn reserve(tx: &mut Tx<'_>, source_type: &str, source_id: u64, wh: u64
 
 /// Nhả mọi giữ hàng còn hiệu lực của chứng từ nguồn; `status` là RELEASED (huỷ / mở lại) hoặc CONSUMED (đã xuất).
 pub async fn release(tx: &mut Tx<'_>, source_type: &str, source_id: u64, status: &str) -> AppResult<()> {
-    let rows: Vec<(u64, u64, u64, Option<u64>, Decimal)> = sqlx::query_as(
-        "SELECT id, variant_id, warehouse_id, lot_id, qty FROM stock_reservations
-          WHERE source_type = ? AND source_id = ? AND status = 'ACTIVE' ORDER BY variant_id, id FOR UPDATE",
-    )
-    .bind(source_type)
-    .bind(source_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    let variants: BTreeSet<u64> = rows.iter().map(|r| r.1).collect();
+    let find = "SELECT id, variant_id, warehouse_id, lot_id, qty FROM stock_reservations
+                 WHERE source_type = ? AND source_id = ? AND status = 'ACTIVE' ORDER BY variant_id, id";
+    // Khoá SKU (avg_costs) trước rồi mới khoá dòng giữ hàng, cùng thứ tự với `reserve` / `post_document`: khoá dòng giữ
+    // hàng trước thì giữ cả khoảng index nguồn, chặn `reserve` của chứng từ kề bên đang giữ SKU mà mình chờ → deadlock.
+    // Đọc thường để biết SKU; dòng giữ hàng ghi sau ảnh chụp thì đọc khoá lấy được, khoá thêm SKU của nó.
+    let seen: Vec<(u64, u64, u64, Option<u64>, Decimal)> =
+        sqlx::query_as(find).bind(source_type).bind(source_id).fetch_all(&mut **tx).await?;
+    let variants: BTreeSet<u64> = seen.iter().map(|r| r.1).collect();
     lock_variants(tx, &variants).await?;
+    let rows: Vec<(u64, u64, u64, Option<u64>, Decimal)> =
+        sqlx::query_as(&format!("{find} FOR UPDATE")).bind(source_type).bind(source_id).fetch_all(&mut **tx).await?;
+    let extra: BTreeSet<u64> = rows.iter().map(|r| r.1).filter(|v| !variants.contains(v)).collect();
+    lock_variants(tx, &extra).await?;
     for (id, variant, wh, lot, qty) in rows {
         sqlx::query(
             "UPDATE stock_balances SET qty_reserved = qty_reserved - ?
