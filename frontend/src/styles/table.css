@@ -506,9 +506,9 @@
 .ant-table-wrapper .ant-table-pagination .ant-pagination-item,
 .ant-table-wrapper .ant-table-pagination .ant-pagination-prev,
 .ant-table-wrapper .ant-table-pagination .ant-pagination-next {
-  min-width: 30px;
-  height: 30px;
-  line-height: 28px;
+  min-width: 32px;
+  height: 32px;
+  line-height: 30px;
   margin-inline-end: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -563,7 +563,7 @@
 .miho-dt-footer .ant-pagination .ant-select-selector {
   border-radius: var(--radius-sm) !important;
   border-color: var(--border-subtle) !important;
-  height: 30px !important;
+  height: 32px !important;
 }
 
 /* Nút cài đặt cột gọn gàng trong tiêu đề */
@@ -678,13 +678,14 @@
 .miho-col-resizer::after {
   content: '';
   position: absolute;
-  top: 24%;
-  bottom: 24%;
+  top: 0;
+  bottom: 0;
   left: 4px;
   width: 2px;
   border-radius: var(--radius-pill);
   background: transparent;
-  transition: background-color 0.14s ease, top 0.14s ease, bottom 0.14s ease;
+  transform: scaleY(0.52);
+  transition: background-color 0.14s ease, transform 0.14s var(--ease-out-expo);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -695,8 +696,7 @@
 
 .miho-col-resizer:hover::after,
 .miho-col-resizer[data-active='true']::after {
-  top: 0;
-  bottom: 0;
+  transform: scaleY(1);
   background: var(--color-primary) !important;
 }
 
@@ -723,14 +723,47 @@
 
 .miho-filterbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
 
+.miho-filterbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .miho-filterbar-search {
-  width: 280px;
+  flex: 1 1 200px;
+  min-width: 176px;
+  max-width: 260px;
+}
+
+.miho-filterbar-controls > .ant-select,
+.miho-filterbar-controls > .ant-picker,
+.miho-filterbar-controls > .ant-btn,
+.miho-filterbar-controls > .ant-space,
+.miho-filterbar-controls > .ant-checkbox-wrapper {
+  flex-shrink: 0;
+}
+
+.miho-filterbar-controls .ant-picker-range {
+  width: 228px;
+  height: 36px;
+}
+
+.miho-filterbar-controls .ant-picker-range .ant-picker-input > input {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.miho-filterbar-controls .ant-checkbox-wrapper {
+  white-space: nowrap;
 }
 
 .miho-filterbar-search .ant-input-affix-wrapper {
@@ -851,11 +884,16 @@
 }
 
 .miho-filterbar-extra {
-  margin-left: auto;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.miho-filterbar-extra .ant-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .miho-filterbar-mobile {
@@ -871,6 +909,11 @@
   gap: var(--space-2);
 }
 
+.miho-filterbar-mobile-row > .ant-badge,
+.miho-filterbar-mobile-row > .ant-btn {
+  flex-shrink: 0;
+}
+
 .miho-filterbar-mobile-search {
   flex: 1;
   min-width: 0;
@@ -878,9 +921,48 @@
 
 .miho-filterbar-mobile-extra {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.miho-filterbar-mobile-extra .ant-btn {
+  white-space: nowrap;
+}
+
+.miho-filterbar-mobile-extra .ant-space {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+/* Thanh bộ lọc phụ cho các trang không dùng FilterBar (Sổ nhật ký, Sổ quỹ, Hệ thống TK...) */
+.miho-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.miho-toolbar-row .ant-picker-range {
+  width: 228px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .miho-toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .miho-toolbar-row > *,
+  .miho-toolbar-row .miho-w-280,
+  .miho-toolbar-row .miho-w-300,
+  .miho-toolbar-row .ant-picker-range {
+    width: 100%;
+    max-width: 100%;
+  }
 }
 
 .miho-filterbar-sheet-body {

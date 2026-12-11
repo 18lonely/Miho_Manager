@@ -9,8 +9,8 @@ export const MOTION_SPRING = {
   press: { type: 'spring', stiffness: 550, damping: 30 } as const,
   /** Phản hồi nhấn cực nhanh (zero-overshoot, học từ Command Button) */
   pressFast: { type: 'spring', stiffness: 520, damping: 34, mass: 0.6 } as const,
-  /** Bật nảy gọn cho icon, checkbox, badge xác nhận */
-  pop: { type: 'spring', stiffness: 500, damping: 16 } as const,
+  /** Bật gọn không overshoot cho icon, checkbox, badge xác nhận */
+  pop: { type: 'spring', stiffness: 460, damping: 32 } as const,
   /** Thanh pill/indicator trượt giữa các Tab và mục Sidebar/Bottom Nav */
   selection: { type: 'spring', stiffness: 300, damping: 30 } as const,
   /** Highlight nền trượt theo con trỏ trên Sidebar & Command Palette */
@@ -25,7 +25,7 @@ export const MOTION_SPRING = {
 
 export const MOTION_TRANSITION: Record<string, Transition> = {
   dismiss: { duration: 0.18, ease: [0.33, 0.17, 0.67, 0.5] },
-  drawer: { duration: 0.36, ease: [0.34, 1.2, 0.64, 1] },
+  drawer: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
   drawerOut: { duration: 0.16, ease: [0.4, 0, 1, 1] },
   panelIn: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
   panelOut: { duration: 0.14, ease: [0.4, 0, 1, 1] },

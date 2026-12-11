@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Button, Card, Col, Empty, Row, Space, Tag, Typography } from 'antd';
 import {
   ArrowRight,
@@ -55,25 +55,20 @@ interface KpiCardProps {
   textValue?: ReactNode;
   sub?: ReactNode;
   icon: ReactNode;
-  accent: string;
-  accentSoft: string;
+  lead?: boolean;
   index: number;
   onClick?: () => void;
 }
 
-function KpiCard({ title, numericValue, textValue, sub, icon, accent, accentSoft, index, onClick }: KpiCardProps) {
+function KpiCard({ title, numericValue, textValue, sub, icon, lead, index, onClick }: KpiCardProps) {
   const num = numericValue != null && numericValue !== '' ? Number(numericValue) : null;
-  const accentVars = {
-    '--miho-kpi-accent': accent,
-    '--miho-kpi-accent-soft': accentSoft,
-  } as CSSProperties;
   return (
     <PressableCard
       index={index}
       onClick={onClick}
       className={onClick ? 'miho-kpi-pressable miho-kpi-pressable--clickable' : 'miho-kpi-pressable'}
     >
-      <div className="miho-kpi-card" style={accentVars}>
+      <div className={lead ? 'miho-kpi-card miho-kpi-card--lead' : 'miho-kpi-card'}>
         <div className="miho-kpi-head">
           <Typography.Text className="miho-kpi-title">
             {title}
@@ -188,8 +183,7 @@ export default function DashboardPage() {
                     numericValue={d.profit.net_revenue}
                     sub={`Giá vốn ${money(d.profit.cogs)}`}
                     icon={<TrendUp size={18} />}
-                    accent="var(--color-primary)"
-                    accentSoft="var(--color-primary-soft)"
+                    lead
                     onClick={() => navigate('/reports/profit')}
                   />
                 </Col>
@@ -200,8 +194,6 @@ export default function DashboardPage() {
                     numericValue={d.profit.gross_profit}
                     sub={`Biên lãi gộp ${pct(d.profit.gross_margin)}`}
                     icon={<ChartLineUp size={18} />}
-                    accent="var(--color-comp-emerald)"
-                    accentSoft="var(--color-comp-emerald-soft)"
                     onClick={() => navigate('/reports/profit')}
                   />
                 </Col>
@@ -216,8 +208,6 @@ export default function DashboardPage() {
                     numericValue={d.orders.count}
                     sub={`Giá trị TB/đơn ${money(d.orders.aov)}`}
                     icon={<ShoppingCart size={18} />}
-                    accent="var(--color-triadic-azure)"
-                    accentSoft="var(--color-triadic-azure-soft)"
                     onClick={() => navigate('/sales/orders')}
                   />
                 </Col>
@@ -228,8 +218,6 @@ export default function DashboardPage() {
                     textValue={`${pct(d.orders.cancel_rate)} / ${pct(d.orders.return_rate)}`}
                     sub={`${money(d.orders.cancelled)} đơn huỷ · ${money(d.orders.returned)} đơn trả / đổi`}
                     icon={<ArrowsLeftRight size={18} />}
-                    accent="var(--color-analog-coral)"
-                    accentSoft="var(--color-analog-coral-soft)"
                     onClick={() => navigate('/sales/returns')}
                   />
                 </Col>
@@ -253,8 +241,6 @@ export default function DashboardPage() {
                   numericValue={d.cash.total}
                   sub={d.cash.accounts.map((a) => `${a.name}: ${money(a.balance)}`).join(' · ')}
                   icon={<Wallet size={18} />}
-                  accent="var(--color-triadic-amber)"
-                  accentSoft="var(--color-triadic-amber-soft)"
                   onClick={() => navigate('/cash/book')}
                 />
               </Col>
@@ -267,8 +253,6 @@ export default function DashboardPage() {
                   numericValue={d.receivable.balance}
                   sub={`Quá hạn ${money(d.receivable.overdue)}`}
                   icon={<ClipboardText size={18} />}
-                  accent="var(--color-triadic-azure)"
-                  accentSoft="var(--color-triadic-azure-soft)"
                   onClick={() => navigate('/debts/receivable')}
                 />
               </Col>
@@ -281,8 +265,6 @@ export default function DashboardPage() {
                   numericValue={d.payable.balance}
                   sub={`Quá hạn ${money(d.payable.overdue)}`}
                   icon={<Bank size={18} />}
-                  accent="var(--color-analog-orchid)"
-                  accentSoft="var(--color-analog-orchid-soft)"
                   onClick={() => navigate('/debts/payable')}
                 />
               </Col>
@@ -295,8 +277,6 @@ export default function DashboardPage() {
                   numericValue={d.stock_value}
                   sub="Tổng giá vốn hàng tồn"
                   icon={<Warehouse size={18} />}
-                  accent="var(--color-comp-emerald)"
-                  accentSoft="var(--color-comp-emerald-soft)"
                   onClick={() => navigate('/inventory/stock')}
                 />
               </Col>
@@ -339,7 +319,7 @@ export default function DashboardPage() {
             <div className="miho-dash-alert-list">
               {alerts.map((a) => (
                 <div key={a.text} className="miho-dash-alert-row">
-                  <Space size={10} wrap>
+                  <Space size={8} wrap>
                     <Tag
                       className={`tabular-nums miho-dash-alert-tag miho-dash-alert-tag--${a.severity}`}
                     >

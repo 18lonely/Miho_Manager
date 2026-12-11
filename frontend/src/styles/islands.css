@@ -165,8 +165,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-pill);
   border: none;
   background: transparent;
@@ -317,10 +317,8 @@
 }
 
 .miho-island-left-title {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -353,9 +351,9 @@
 }
 
 .miho-island-left[data-compact='true'] .miho-island-subitem {
-  width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   justify-content: center;
 }
@@ -432,26 +430,26 @@
 }
 
 .miho-edge-trigger-anchor-top {
-  top: calc(-6px + env(safe-area-inset-top, 0px));
+  top: calc(-8px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translate3d(-50%, 0, 0);
 }
 
 .miho-edge-trigger-anchor-bottom {
-  bottom: calc(-6px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(-8px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translate3d(-50%, 0, 0);
 }
 
 .miho-edge-trigger-anchor-left {
   top: 50%;
-  left: -6px;
+  left: -8px;
   transform: translate3d(0, -50%, 0);
 }
 
 .miho-edge-trigger-anchor-right {
   top: calc(72px + env(safe-area-inset-top, 0px));
-  right: -6px;
+  right: -8px;
 }
 
 .miho-edge-trigger {
@@ -474,26 +472,26 @@
 
 .miho-edge-trigger-top {
   width: 104px;
-  height: 34px;
-  padding-top: 6px;
+  height: 36px;
+  padding-top: var(--space-2);
 }
 
 .miho-edge-trigger-bottom {
   width: 104px;
-  height: 34px;
-  padding-bottom: 6px;
+  height: 36px;
+  padding-bottom: var(--space-2);
 }
 
 .miho-edge-trigger-left {
-  width: 34px;
+  width: 36px;
   height: 104px;
-  padding-left: 6px;
+  padding-left: var(--space-2);
 }
 
 .miho-edge-trigger-right {
-  width: 34px;
+  width: 36px;
   height: 104px;
-  padding-right: 6px;
+  padding-right: var(--space-2);
 }
 
 .miho-edge-trigger-content {

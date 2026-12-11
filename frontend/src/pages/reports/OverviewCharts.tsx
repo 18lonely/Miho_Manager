@@ -43,7 +43,9 @@ export default function OverviewCharts({
 }) {
   useThemeMode();
   const textSecondary = cssVar('--text-secondary');
+  const textMuted = cssVar('--text-muted');
   const borderSubtle = cssVar('--border-subtle');
+  const borderStrong = cssVar('--border-strong');
   const primary = cssVar('--color-primary');
   const emerald = cssVar('--color-comp-emerald');
   const coral = cssVar('--color-analog-coral');
@@ -87,9 +89,9 @@ export default function OverviewCharts({
           itemStyle: { borderRadius: [6, 6, 0, 0] },
           data: [
             { value: profit.net_revenue, itemStyle: { color: primary } },
-            { value: profit.cogs, itemStyle: { color: coral } },
-            { value: profit.gross_profit, itemStyle: { color: emerald } },
-            { value: profit.profit_before_tax, itemStyle: { color: azure } },
+            { value: profit.cogs, itemStyle: { color: borderStrong } },
+            { value: profit.gross_profit, itemStyle: { color: textMuted } },
+            { value: profit.profit_before_tax, itemStyle: { color: textSecondary } },
           ],
         },
       ],

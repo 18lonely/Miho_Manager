@@ -53,11 +53,11 @@
   width: 32px;
   height: 32px;
   border-radius: var(--radius-sm);
-  background: var(--gradient-brand);
+  background: var(--color-primary);
   color: var(--color-on-primary);
   display: grid;
   place-items: center;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 16px;
   flex-shrink: 0;
 }
@@ -69,7 +69,7 @@
 }
 
 .miho-brand-name {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 16px;
   color: var(--text-primary);
   white-space: nowrap;
@@ -552,7 +552,7 @@
     max-width: 100vw !important;
   }
   .ant-drawer-footer {
-    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 
@@ -599,7 +599,7 @@
 }
 
 .miho-mobile-card-title {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 15px;
   color: var(--text-primary);
 }
@@ -629,7 +629,7 @@
 }
 
 .miho-mobile-card-val-total {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .miho-mobile-card-actions {

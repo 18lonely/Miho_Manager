@@ -41,7 +41,6 @@
 .miho-crud-modal .ant-modal-title {
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.015em;
   color: var(--text-primary);
   line-height: 1.4;
 }
@@ -188,6 +187,12 @@
 .miho-mobile-date-input {
   flex: 1;
   min-width: 0;
+  padding-inline: var(--space-2) !important;
+}
+
+.miho-mobile-date-input .ant-picker-input > input {
+  font-size: 14px !important;
+  font-variant-numeric: tabular-nums;
 }
 
 .miho-mobile-date-sep {

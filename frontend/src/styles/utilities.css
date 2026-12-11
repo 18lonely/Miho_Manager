@@ -175,7 +175,6 @@
 
 .miho-pw-title {
   margin-top: 0 !important;
-  letter-spacing: -0.015em;
 }
 
 .miho-pw-alert {
@@ -262,13 +261,10 @@
   color: var(--color-comp-emerald);
 }
 
-/* Checkbox micro-pop khi được tick */
+/* Checkbox micro-pop mượt không overshoot khi được tick */
 @keyframes miho-check-pop {
   0% {
-    transform: scale(0.84);
-  }
-  55% {
-    transform: scale(1.08);
+    transform: scale(0.92);
   }
   100% {
     transform: scale(1);
@@ -276,7 +272,7 @@
 }
 
 .ant-checkbox-checked .ant-checkbox-inner {
-  animation: miho-check-pop 200ms var(--ease-out-expo);
+  animation: miho-check-pop 160ms var(--ease-out-expo);
 }
 
 .miho-ledger-toolbar {
@@ -416,7 +412,7 @@
 .miho-error-boundary {
   padding: var(--space-6);
   max-width: 960px;
-  margin: var(--space-12) auto;
+  margin: var(--space-8) auto;
 }
 
 .miho-card-flex-col {
@@ -544,7 +540,6 @@
   place-items: center;
   padding: var(--space-4);
   background-color: var(--bg-canvas);
-  background-image: var(--gradient-surface);
   position: relative;
 }
 
@@ -581,14 +576,13 @@
   width: 48px;
   height: 48px;
   border-radius: var(--radius-md);
-  background: var(--gradient-brand);
+  background: var(--color-primary);
   color: var(--color-on-primary);
   display: grid;
   place-items: center;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 22px;
   margin-bottom: var(--space-3);
-  box-shadow: var(--shadow-md);
 }
 
 .miho-login-title {
@@ -656,20 +650,25 @@
 }
 
 .miho-kpi-icon {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-sm);
-  background: var(--miho-kpi-accent-soft);
-  color: var(--miho-kpi-accent);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
   display: grid;
   place-items: center;
   font-size: 16px;
   flex-shrink: 0;
 }
 
+.miho-kpi-card--lead .miho-kpi-icon {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
 .miho-kpi-value {
   font-size: 24px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2;
   color: var(--text-primary);
 }
@@ -704,7 +703,7 @@
 
 .miho-dash-alert-tag {
   margin-inline-end: 0 !important;
-  font-weight: 700;
+  font-weight: 600;
   border: none !important;
 }
 

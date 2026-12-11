@@ -33,5 +33,64 @@
 }
 
 .ant-card .ant-card-head-title {
-  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+/* Đồng bộ hiển thị icon mũi tên Select & icon lịch DatePicker (Phosphor Icons) */
+.ant-select .ant-select-arrow,
+.ant-picker .ant-picker-suffix,
+.ant-picker-range .ant-picker-range-separator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.miho-select-arrow {
+  transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+.ant-select-open .miho-select-arrow {
+  transform: rotate(180deg);
+  color: var(--color-primary);
+}
+
+/* Chống vỡ chữ, cắt tiêu đề & tràn ngang ở Card head / extra trên Mobile */
+@media (max-width: 767px) {
+  .ant-card .ant-card-head {
+    padding: 0 var(--space-3);
+  }
+
+  .ant-card .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+  }
+
+  .ant-card .ant-card-head-title {
+    padding: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ant-card .ant-card-extra {
+    padding: 0;
+    margin-inline-start: auto;
+    max-width: 100%;
+  }
+
+  .ant-card .ant-card-extra .ant-space {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+
+  .ant-card .ant-card-extra .ant-btn {
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miho-select-arrow {
+    transition: none;
+  }
 }
