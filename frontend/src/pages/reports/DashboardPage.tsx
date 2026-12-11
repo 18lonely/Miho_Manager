@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
-import { Button, Card, Col, DatePicker, Empty, Row, Space, Tag, Typography } from 'antd';
+import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react';
+import { Button, Card, Col, Empty, Row, Space, Tag, Typography } from 'antd';
 import {
   ArrowRight,
   ArrowsLeftRight,
@@ -19,6 +19,7 @@ import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
 import EmptyState from '@/components/ui/EmptyState';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { PressableCard, SlidingNumber } from '@/motion/primitives';
 
 const OverviewCharts = lazy(() => import('./OverviewCharts'));
@@ -62,43 +63,26 @@ interface KpiCardProps {
 
 function KpiCard({ title, numericValue, textValue, sub, icon, accent, accentSoft, index, onClick }: KpiCardProps) {
   const num = numericValue != null && numericValue !== '' ? Number(numericValue) : null;
+  const accentVars = {
+    '--miho-kpi-accent': accent,
+    '--miho-kpi-accent-soft': accentSoft,
+  } as CSSProperties;
   return (
-    <PressableCard index={index} onClick={onClick} style={{ height: '100%', cursor: onClick ? 'pointer' : undefined }}>
-      <div
-        style={{
-          height: '100%',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '14px 16px',
-          boxShadow: 'var(--shadow-sm)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Typography.Text style={{ color: 'var(--text-secondary)', fontSize: 13.5, fontWeight: 500 }}>
+    <PressableCard
+      index={index}
+      onClick={onClick}
+      className={onClick ? 'miho-kpi-pressable miho-kpi-pressable--clickable' : 'miho-kpi-pressable'}
+    >
+      <div className="miho-kpi-card" style={accentVars}>
+        <div className="miho-kpi-head">
+          <Typography.Text className="miho-kpi-title">
             {title}
           </Typography.Text>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 'var(--radius-sm)',
-              background: accentSoft,
-              color: accent,
-              display: 'grid',
-              placeItems: 'center',
-              fontSize: 16,
-              flexShrink: 0,
-            }}
-          >
+          <span aria-hidden="true" className="miho-kpi-icon">
             {icon}
           </span>
         </div>
-        <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2, color: 'var(--text-primary)' }}>
+        <div className="miho-kpi-value">
           {textValue !== undefined ? (
             <span className="tabular-nums">{textValue}</span>
           ) : num != null && Number.isFinite(num) ? (
@@ -108,7 +92,7 @@ function KpiCard({ title, numericValue, textValue, sub, icon, accent, accentSoft
           )}
         </div>
         {sub && (
-          <Typography.Text style={{ color: 'var(--text-muted)', fontSize: 12.5, lineHeight: 1.4 }}>
+          <Typography.Text className="miho-kpi-sub">
             {sub}
           </Typography.Text>
         )}
@@ -170,32 +154,20 @@ export default function DashboardPage() {
   }
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
+    <Space direction="vertical" size={16} className="miho-w-full">
+      <div className="miho-dash-header">
         <div>
-          <Typography.Title level={4} style={{ margin: 0, color: 'var(--text-primary)' }}>
+          <Typography.Title level={4} className="miho-dash-title">
             Tổng quan kinh doanh
           </Typography.Title>
-          <Typography.Text style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+          <Typography.Text className="miho-dash-period">
             Kỳ xem: {range[0].format('DD/MM/YYYY')} — {range[1].format('DD/MM/YYYY')}
           </Typography.Text>
         </div>
-        <DatePicker.RangePicker
-          format="DD/MM/YYYY"
+        <ResponsiveRangePicker
           value={range}
-          allowClear={false}
           presets={PRESETS}
-          onChange={(r) => {
-            if (r?.[0] && r[1]) setRange([r[0], r[1]]);
-          }}
+          onChange={setRange}
         />
       </div>
 
@@ -203,10 +175,7 @@ export default function DashboardPage() {
 
       {(d?.profit || d?.orders) && (
         <section>
-          <Typography.Text
-            strong
-            style={{ display: 'block', marginBottom: 10, fontSize: 14, color: 'var(--text-secondary)' }}
-          >
+          <Typography.Text strong className="miho-dash-section-title">
             Kinh doanh trong kỳ
           </Typography.Text>
           <Row gutter={[12, 12]}>
@@ -272,10 +241,7 @@ export default function DashboardPage() {
 
       {(d?.cash || d?.receivable || d?.payable || d?.stock_value != null) && (
         <section>
-          <Typography.Text
-            strong
-            style={{ display: 'block', marginBottom: 10, fontSize: 14, color: 'var(--text-secondary)' }}
-          >
+          <Typography.Text strong className="miho-dash-section-title">
             Tài chính & Tồn kho hiện tại
           </Typography.Text>
           <Row gutter={[12, 12]}>
@@ -361,44 +327,25 @@ export default function DashboardPage() {
         <Card
           title={
             <Space size={8}>
-              <WarningCircle style={{ color: 'var(--color-analog-coral)' }} />
+              <WarningCircle className="miho-dash-alert-icon" />
               <span>Cảnh báo cần xử lý</span>
               {alerts.length > 0 && <Tag color="error">{alerts.length}</Tag>}
             </Space>
           }
-          styles={{ body: { padding: alerts.length ? '8px 16px' : 16 } }}
         >
           {alerts.length === 0 ? (
             <EmptyState description="Không có cảnh báo nào cần xử lý" />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {alerts.map((a, idx) => (
-                <div
-                  key={a.text}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '10px 0',
-                    borderBottom: idx < alerts.length - 1 ? '1px solid var(--border-subtle)' : 'none',
-                  }}
-                >
+            <div className="miho-dash-alert-list">
+              {alerts.map((a) => (
+                <div key={a.text} className="miho-dash-alert-row">
                   <Space size={10} wrap>
                     <Tag
-                      className="tabular-nums"
-                      style={{
-                        marginInlineEnd: 0,
-                        fontWeight: 700,
-                        color: a.severity === 'danger' ? 'var(--color-danger)' : 'var(--color-analog-coral)',
-                        background:
-                          a.severity === 'danger' ? 'var(--color-danger-soft)' : 'var(--color-analog-coral-soft)',
-                        border: 'none',
-                      }}
+                      className={`tabular-nums miho-dash-alert-tag miho-dash-alert-tag--${a.severity}`}
                     >
                       {fmtNumber(a.count)}
                     </Tag>
-                    <Typography.Text style={{ color: 'var(--text-primary)' }}>{a.text}</Typography.Text>
+                    <Typography.Text className="miho-text-primary">{a.text}</Typography.Text>
                   </Space>
                   <Button
                     type="link"

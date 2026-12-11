@@ -1,0 +1,276 @@
+/* Modal & Drawer chuẩn CrudPopup */
+.ant-modal-mask,
+.ant-drawer-mask {
+  background: var(--bg-mask) !important;
+  backdrop-filter: blur(4px);
+}
+
+.ant-modal .ant-modal-content {
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-popup), var(--shadow-rim);
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle);
+}
+
+/* CrudPopup Modal căn giữa màn hình: cố định header/footer, cuộn dọc gọn trong body, cấm tràn ngang */
+.miho-crud-modal {
+  max-width: calc(100vw - var(--space-8));
+}
+
+.miho-crud-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--space-8));
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.miho-crud-modal .ant-modal-close {
+  top: var(--space-4);
+  inset-inline-end: var(--space-4);
+}
+
+.miho-crud-modal .ant-modal-header {
+  flex-shrink: 0;
+  margin: 0 !important;
+  padding: var(--space-4) var(--space-5) !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.miho-crud-modal .ant-modal-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.miho-crud-modal .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-5) !important;
+  background: var(--bg-canvas);
+  overflow-x: hidden !important;
+  overflow-y: auto;
+}
+
+.miho-crud-modal .ant-modal-footer {
+  flex-shrink: 0;
+  margin: 0 !important;
+  padding: var(--space-3) var(--space-5) !important;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.miho-crud-modal-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-right: var(--space-8);
+}
+
+.miho-crud-modal-title-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.miho-crud-footer {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.miho-crud-footer--mobile-confirm {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.miho-crud-footer--mobile {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.ant-drawer .ant-drawer-content,
+.ant-drawer .ant-drawer-wrapper-body,
+.ant-drawer .ant-drawer-header,
+.ant-drawer .ant-drawer-footer {
+  background: var(--bg-surface) !important;
+}
+
+.ant-drawer .ant-drawer-body {
+  background: var(--bg-canvas) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto;
+}
+
+.ant-drawer-bottom .ant-drawer-content-wrapper {
+  border-top-left-radius: var(--radius-sheet);
+  border-top-right-radius: var(--radius-sheet);
+  overflow: hidden;
+  max-height: 92dvh;
+}
+
+.ant-drawer-bottom .ant-drawer-content {
+  border-top-left-radius: var(--radius-sheet);
+  border-top-right-radius: var(--radius-sheet);
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.ant-drawer-bottom .ant-drawer-wrapper-body {
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-crud-drawer .ant-drawer-header {
+  padding: var(--space-3) var(--space-4) !important;
+  flex-shrink: 0;
+}
+
+.miho-crud-drawer .ant-drawer-header-title {
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.miho-crud-drawer .ant-drawer-title {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.miho-crud-drawer-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.miho-crud-drawer-title-text {
+  word-break: break-word;
+}
+
+.miho-crud-drawer .ant-drawer-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) !important;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.miho-crud-drawer .ant-drawer-footer {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.miho-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  margin: 0 auto;
+}
+
+/* Bộ chọn khoảng ngày 2 ô tách biệt trên Mobile (tránh RangePicker 2 tháng rộng 885px) */
+.miho-mobile-date-range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.miho-mobile-date-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.miho-mobile-date-sep {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Nhóm Radio không bị dính chữ hoặc vỡ từng từ trên màn hình hẹp */
+.miho-radio-group-wrap {
+  display: inline-flex !important;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.miho-radio-group-wrap .ant-radio-button-wrapper {
+  border-radius: var(--radius-sm) !important;
+  border-inline-start-width: 1px !important;
+  white-space: nowrap;
+}
+
+.miho-radio-group-wrap .ant-radio-button-wrapper::before {
+  display: none !important;
+}
+
+/* Khoảng cách chuẩn giữa các lựa chọn Radio trong form */
+.ant-radio-group:not(.ant-radio-group-solid) .ant-radio-wrapper {
+  margin-inline-end: var(--space-4);
+}
+
+.miho-mb-3 {
+  margin-bottom: var(--space-3);
+}
+
+.miho-mt-2 {
+  margin-top: var(--space-2);
+}
+
+/* Chuẩn cảm ứng & chống iOS Safari auto-zoom trên Mobile (< 768px) */
+@media (max-width: 767px) {
+  .ant-modal-close,
+  .ant-drawer-close {
+    width: 44px !important;
+    height: 44px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+
+  input,
+  textarea,
+  .ant-input,
+  .ant-input-password input,
+  .ant-input-number-input,
+  .ant-select-selection-search-input,
+  .ant-picker-input > input {
+    font-size: 16px !important;
+  }
+
+  .ant-card .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) 0;
+  }
+
+  .ant-card .ant-card-head-title {
+    padding: 0;
+    white-space: normal;
+  }
+
+  .ant-card .ant-card-extra {
+    margin-inline-start: 0;
+    padding: 0;
+    max-width: 100%;
+  }
+
+  .ant-card .ant-card-extra .ant-space {
+    flex-wrap: wrap;
+  }
+}
+
+/* Vùng cuộn popup không kéo theo trang nền */
+.ant-modal-body,
+.ant-drawer-body {
+  overscroll-behavior: contain;
+}
+

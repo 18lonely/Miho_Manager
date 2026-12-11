@@ -56,18 +56,8 @@ export default function Login() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100dvh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 16,
-        backgroundColor: 'var(--bg-canvas)',
-        backgroundImage: 'var(--gradient-surface)',
-        position: 'relative',
-      }}
-    >
-      <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 10 }}>
+    <div className="miho-login-page">
+      <div className="miho-login-theme-btn">
         <Button
           type="text"
           shape="circle"
@@ -78,42 +68,19 @@ export default function Login() {
         />
       </div>
 
-      <AnimatedPage style={{ width: '100%', maxWidth: 400 }}>
-        <Card
-          style={{
-            borderRadius: 'var(--radius-lg)',
-            boxShadow: 'var(--shadow-md)',
-            borderColor: 'var(--border-subtle)',
-          }}
-          styles={{ body: { padding: '28px 24px 20px' } }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 22 }}>
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--gradient-brand)',
-                color: '#ffffff',
-                display: 'grid',
-                placeItems: 'center',
-                fontWeight: 700,
-                fontSize: 22,
-                marginBottom: 12,
-                boxShadow: 'var(--shadow-md)',
-              }}
-            >
-              M
-            </div>
-            <Typography.Title level={3} style={{ margin: '0 0 4px', color: 'var(--text-primary)' }}>
+      <AnimatedPage className="miho-login-wrap">
+        <Card className="miho-login-card">
+          <div className="miho-login-brand">
+            <div className="miho-login-logo">M</div>
+            <Typography.Title level={3} className="miho-login-title">
               Miho Manager
             </Typography.Title>
-            <Typography.Text style={{ color: 'var(--text-secondary)' }}>
+            <Typography.Text className="miho-text-secondary">
               Đăng nhập hệ thống quản trị nội bộ
             </Typography.Text>
           </div>
 
-          {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
+          {error && <Alert type="error" message={error} showIcon className="miho-mb-4" />}
 
           <Form layout="vertical" onFinish={onFinish} autoComplete="on" requiredMark={false}>
             <Form.Item
@@ -123,7 +90,7 @@ export default function Login() {
             >
               <Input
                 size="large"
-                prefix={<User style={{ color: 'var(--text-muted)' }} />}
+                prefix={<User className="miho-text-muted" />}
                 autoFocus
                 autoComplete="username"
                 placeholder="Nhập tên đăng nhập"
@@ -136,15 +103,15 @@ export default function Login() {
             >
               <Input.Password
                 size="large"
-                prefix={<Lock style={{ color: 'var(--text-muted)' }} />}
+                prefix={<Lock className="miho-text-muted" />}
                 autoComplete="current-password"
                 placeholder="Nhập mật khẩu"
               />
             </Form.Item>
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} style={{ marginTop: 4 }}>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} className="miho-mt-1">
               Đăng nhập
             </Button>
-            <Button type="link" block style={{ marginTop: 8 }} onClick={openForgot}>
+            <Button type="link" block className="miho-mt-2" onClick={openForgot}>
               Quên mật khẩu?
             </Button>
           </Form>
@@ -166,10 +133,10 @@ export default function Login() {
           <Alert type="success" showIcon message={forgotMsg} />
         ) : (
           <>
-            <Typography.Paragraph style={{ color: 'var(--text-secondary)' }}>
+            <Typography.Paragraph className="miho-text-secondary">
               Yêu cầu được gửi tới quản trị hệ thống. Quản trị đặt mật khẩu tạm rồi báo lại cho bạn; bạn đổi mật khẩu ở lần đăng nhập tới.
             </Typography.Paragraph>
-            {forgotError && <Alert type="error" message={forgotError} showIcon style={{ marginBottom: 16 }} />}
+            {forgotError && <Alert type="error" message={forgotError} showIcon className="miho-mb-4" />}
             <Form form={forgotForm} layout="vertical" onFinish={sendForgot}>
               <Form.Item
                 name="username"

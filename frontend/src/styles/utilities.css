@@ -1,0 +1,514 @@
+/* Căn chỉnh Phosphor SVG icons hài hoà bên trong các thành phần Ant Design */
+.ant-btn > .ant-btn-icon,
+.ant-input-prefix,
+.ant-input-suffix,
+.ant-statistic-content-prefix,
+.ant-statistic-content-suffix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ant-tag > svg,
+.ant-space-item > svg {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+}
+
+.ant-dropdown-menu-item > svg,
+.ant-menu-item > svg {
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * Phase 3: Odometer, HoldConfirmButton, PasswordStrength & Checkbox Micro-pop
+ * ============================================================================ */
+
+/* Odometer KPI (SlidingNumber) */
+.miho-odometer {
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1.2;
+}
+
+.miho-odometer-digit {
+  display: inline-block;
+  height: 1.2em;
+  overflow: hidden;
+  vertical-align: bottom;
+  mask-image: linear-gradient(180deg, transparent 0%, currentColor 16%, currentColor 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, currentColor 16%, currentColor 84%, transparent 100%);
+}
+
+.miho-odometer-track {
+  display: flex;
+  flex-direction: column;
+  transform: translate3d(0, calc(var(--miho-digit, 0) * -10%), 0);
+  transition: transform var(--dur-slow) var(--ease-out-expo) var(--miho-digit-delay, 0ms);
+}
+
+.miho-odometer-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.2em;
+  line-height: 1.2;
+}
+
+.miho-odometer-static {
+  display: inline-block;
+  line-height: 1.2;
+}
+
+/* HoldConfirmButton (nhấn giữ xác nhận thao tác rủi ro cao) */
+@keyframes miho-hold-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  50% {
+    transform: translate3d(4px, 0, 0);
+  }
+  75% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+.miho-hold-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--color-danger);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), border-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-hold-btn--block {
+  width: 100%;
+}
+
+.miho-hold-btn[data-tone='primary'] {
+  color: var(--color-primary);
+}
+
+.miho-hold-btn[data-holding='true'] {
+  transform: scale(0.97);
+}
+
+.miho-hold-btn[data-shaking='true'] {
+  animation: miho-hold-shake 280ms var(--ease-out-expo);
+}
+
+.miho-hold-btn[data-done='true'] {
+  background: var(--color-comp-emerald);
+  border-color: var(--color-comp-emerald);
+  color: var(--color-on-primary);
+}
+
+.miho-hold-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.miho-hold-btn-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--color-danger);
+  transform-origin: left center;
+  transform: scaleX(var(--miho-hold-progress, 0));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.miho-hold-btn[data-tone='primary'] .miho-hold-btn-fill {
+  background: var(--color-primary);
+}
+
+.miho-hold-btn[data-done='true'] .miho-hold-btn-fill {
+  background: var(--color-comp-emerald);
+}
+
+.miho-hold-btn-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.miho-hold-btn-label--top {
+  position: absolute;
+  inset: 0;
+  color: var(--color-on-primary);
+  pointer-events: none;
+  clip-path: inset(0 calc((1 - var(--miho-hold-progress, 0)) * 100%) 0 0);
+}
+
+/* ChangePassword & Thanh đo độ mạnh mật khẩu 4 nấc stagger */
+.miho-pw-page {
+  display: grid;
+  place-items: center;
+  padding: var(--space-8) var(--space-4);
+}
+
+.miho-pw-card {
+  width: 100%;
+  max-width: 440px;
+}
+
+.miho-pw-title {
+  margin-top: 0 !important;
+  letter-spacing: -0.015em;
+}
+
+.miho-pw-alert {
+  margin-bottom: var(--space-4);
+}
+
+.miho-pw-strength {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-2) * -1);
+  margin-bottom: var(--space-4);
+}
+
+.miho-pw-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+}
+
+.miho-pw-bar {
+  position: relative;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.miho-pw-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--dur-base) var(--ease-out-expo), background-color var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-pw-bar[data-bar='2']::after {
+  transition-delay: 60ms;
+}
+
+.miho-pw-bar[data-bar='3']::after {
+  transition-delay: 120ms;
+}
+
+.miho-pw-bar[data-bar='4']::after {
+  transition-delay: 180ms;
+}
+
+.miho-pw-bar[data-active='true']::after {
+  transform: scaleX(1);
+}
+
+.miho-pw-strength[data-level='2'] .miho-pw-bar::after {
+  background: var(--color-analog-coral);
+}
+
+.miho-pw-strength[data-level='3'] .miho-pw-bar::after {
+  background: var(--color-triadic-amber);
+}
+
+.miho-pw-strength[data-level='4'] .miho-pw-bar::after {
+  background: var(--color-comp-emerald);
+}
+
+.miho-pw-strength-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-danger);
+  transition: color var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-pw-strength[data-level='2'] .miho-pw-strength-label {
+  color: var(--color-analog-coral);
+}
+
+.miho-pw-strength[data-level='3'] .miho-pw-strength-label {
+  color: var(--color-triadic-amber);
+}
+
+.miho-pw-strength[data-level='4'] .miho-pw-strength-label {
+  color: var(--color-comp-emerald);
+}
+
+/* Checkbox micro-pop khi được tick */
+@keyframes miho-check-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ant-checkbox-checked .ant-checkbox-inner {
+  animation: miho-check-pop 200ms var(--ease-out-expo);
+}
+
+.miho-ledger-toolbar {
+  margin-bottom: var(--space-3);
+}
+
+.miho-select-ledger {
+  width: 100%;
+  max-width: 360px;
+}
+
+.miho-flex-end-full {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.miho-w-full {
+  width: 100%;
+}
+
+.miho-mb-4 {
+  margin-bottom: var(--space-4);
+}
+
+.miho-mt-1 {
+  margin-top: var(--space-1);
+}
+
+.miho-text-muted {
+  color: var(--text-muted);
+}
+
+.miho-text-secondary {
+  color: var(--text-secondary);
+}
+
+.miho-text-primary {
+  color: var(--text-primary);
+}
+
+/* Trang Đăng nhập (Login.tsx) */
+.miho-login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background-color: var(--bg-canvas);
+  background-image: var(--gradient-surface);
+  position: relative;
+}
+
+.miho-login-theme-btn {
+  position: fixed;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: var(--z-sticky);
+}
+
+.miho-login-wrap {
+  width: 100%;
+  max-width: 400px;
+}
+
+.miho-login-card {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-subtle);
+}
+
+.miho-login-card .ant-card-body {
+  padding: var(--space-6) var(--space-6) var(--space-5);
+}
+
+.miho-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: var(--space-6);
+}
+
+.miho-login-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--gradient-brand);
+  color: var(--color-on-primary);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 22px;
+  margin-bottom: var(--space-3);
+  box-shadow: var(--shadow-md);
+}
+
+.miho-login-title {
+  margin: 0 0 var(--space-1) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Tổng quan kinh doanh (DashboardPage.tsx) */
+.miho-dash-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.miho-dash-title {
+  margin: 0 !important;
+  color: var(--text-primary) !important;
+}
+
+.miho-dash-period {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.miho-dash-section-title {
+  display: block;
+  margin-bottom: var(--space-3);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.miho-kpi-pressable {
+  height: 100%;
+}
+
+.miho-kpi-pressable--clickable {
+  cursor: pointer;
+}
+
+.miho-kpi-card {
+  height: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.miho-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.miho-kpi-title {
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.miho-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--miho-kpi-accent-soft);
+  color: var(--miho-kpi-accent);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.miho-kpi-value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.miho-kpi-sub {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.miho-dash-alert-icon {
+  color: var(--color-analog-coral);
+}
+
+.miho-dash-alert-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-dash-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.miho-dash-alert-row:last-child {
+  border-bottom: none;
+}
+
+.miho-dash-alert-tag {
+  margin-inline-end: 0 !important;
+  font-weight: 700;
+  border: none !important;
+}
+
+.miho-dash-alert-tag--warning {
+  color: var(--color-analog-coral) !important;
+  background: var(--color-analog-coral-soft) !important;
+}
+
+.miho-dash-alert-tag--danger {
+  color: var(--color-danger) !important;
+  background: var(--color-danger-soft) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miho-odometer-track,
+  .miho-pw-bar::after,
+  .miho-pw-strength-label {
+    transition: none;
+  }
+  .miho-hold-btn[data-holding='true'] {
+    transform: none;
+  }
+  .miho-hold-btn[data-shaking='true'],
+  .ant-checkbox-checked .ant-checkbox-inner {
+    animation: none;
+  }
+}

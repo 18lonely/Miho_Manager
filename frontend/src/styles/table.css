@@ -1,0 +1,1013 @@
+/* ============================================================================
+ * Modern Minimal Data Table (tham chiếu Dribbble Modern Data Table UI,
+ * giữ nguyên 100% bảng màu Rose Berry Light & Dark)
+ * - Khung thẻ nổi tinh tế, bo góc lớn (--radius-lg), đổ bóng khuếch tán mềm
+ * - Chỉ dùng đường kẻ ngang siêu mảnh (không lưới dọc rối mắt)
+ * - Tiêu đề thoáng, nhẹ, tương phản dịu; dòng dữ liệu rộng rãi dễ quét mắt
+ * - Status pill pastel có chấm trạng thái; nút phân trang vuông bo góc nổi bật
+ * - Kéo độ rộng cột mượt 60fps & khóa tối đa 1 màn hình trên Desktop
+ * ============================================================================ */
+
+.ant-table-wrapper {
+  --miho-row-h: 48px;
+  --miho-head-h: 44px;
+  --miho-cell-px: var(--space-4);
+}
+
+.ant-table-wrapper .ant-table-small {
+  --miho-row-h: 40px;
+  --miho-head-h: 36px;
+  --miho-cell-px: var(--space-3);
+}
+
+.ant-table-wrapper .ant-table-large {
+  --miho-row-h: 56px;
+  --miho-head-h: 48px;
+  --miho-cell-px: var(--space-5);
+}
+
+.ant-table-wrapper .ant-table {
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: 14px;
+}
+
+/* Bảng độc lập / bảng con trong popup vẫn có khung thẻ sạch sẽ, không lưới dọc */
+.ant-table-wrapper:not(.miho-dt-inner) .ant-table-container {
+  border: 1px solid var(--table-frame-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+/* Heading tinh gọn: nền cực dịu, chữ medium muted, chỉ viền ngang mảnh */
+.ant-table-wrapper .ant-table-thead > tr > th,
+.ant-table-wrapper .ant-table-thead > tr > td {
+  height: var(--miho-head-h);
+  padding: 0 var(--miho-cell-px) !important;
+  background: var(--table-header-bg) !important;
+  color: var(--text-muted) !important;
+  font-size: 12.5px;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--table-header-border) !important;
+  border-right: none !important;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* Ẩn vạch ngăn cột ::before mặc định của AntD để giữ tiêu đề thoáng sạch */
+.ant-table-wrapper .ant-table-thead > tr > th:not(:last-child):not(.ant-table-selection-column):not(.ant-table-row-expand-icon-cell):not([colspan])::before {
+  display: none !important;
+}
+
+/* Ô dữ liệu (Value): chiều cao thoáng, 1 dòng gọn gàng, chỉ kẻ ngang siêu mảnh */
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  height: var(--miho-row-h);
+  padding: 0 var(--miho-cell-px) !important;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--table-cell-border-h) !important;
+  border-right: none !important;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  transition: background-color 0.14s ease;
+}
+
+/* Bỏ viền đáy ở hàng cuối khi không có dòng tổng để tránh trùng viền với footer */
+.ant-table-wrapper .ant-table-tbody > tr:last-child > td {
+  border-bottom-color: transparent !important;
+}
+
+/* Link mã chứng từ / tên chính trong bảng sắc nét, dễ nhận diện */
+.ant-table-wrapper .ant-table-tbody > tr > td > a {
+  font-weight: 500;
+  color: var(--color-primary);
+  transition: color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-tbody > tr > td > a:hover {
+    color: var(--color-primary-hover);
+  }
+}
+
+/* Nội dung bên trong cell luôn giữ 1 dòng, cắt "..." thay vì rớt dòng */
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-space {
+  flex-wrap: nowrap !important;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* Tag / Badge trong bảng theo phong cách pill pastel mềm mại (Dribbble Modern Table) */
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  margin-inline-end: 0;
+  border-radius: var(--radius-pill);
+  border-color: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-default,
+[data-theme='dark'] .ant-tag:not([class*='ant-tag-']),
+[data-theme='dark'] .ant-tag-default {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-green,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-success,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-lime,
+[data-theme='dark'] .ant-tag-green,
+[data-theme='dark'] .ant-tag-success,
+[data-theme='dark'] .ant-tag-lime {
+  background: var(--color-comp-emerald-soft);
+  color: var(--color-comp-emerald);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-orange,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-gold,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-warning,
+[data-theme='dark'] .ant-tag-orange,
+[data-theme='dark'] .ant-tag-gold,
+[data-theme='dark'] .ant-tag-warning {
+  background: var(--color-triadic-amber-soft);
+  color: var(--color-triadic-amber);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-volcano,
+[data-theme='dark'] .ant-tag-volcano {
+  background: var(--color-analog-coral-soft);
+  color: var(--color-analog-coral);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-red,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-error,
+[data-theme='dark'] .ant-tag-red,
+[data-theme='dark'] .ant-tag-error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-blue,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-cyan,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-geekblue,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-processing,
+[data-theme='dark'] .ant-tag-blue,
+[data-theme='dark'] .ant-tag-cyan,
+[data-theme='dark'] .ant-tag-geekblue,
+[data-theme='dark'] .ant-tag-processing {
+  background: var(--color-triadic-azure-soft);
+  color: var(--color-triadic-azure);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-purple,
+[data-theme='dark'] .ant-tag-purple {
+  background: var(--color-analog-orchid-soft);
+  color: var(--color-analog-orchid);
+  border-color: transparent;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-magenta,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag-pink,
+[data-theme='dark'] .ant-tag-magenta,
+[data-theme='dark'] .ant-tag-pink {
+  background: var(--color-primary-soft) !important;
+  color: var(--color-primary) !important;
+  border-color: transparent !important;
+}
+
+/* ColorTag / LookupTag cấu hình màu từ CSDL: giữ màu gốc ở Light, tự chuyển soft-tint dịu ở Dark */
+.ant-tag.miho-color-tag {
+  color: var(--miho-tag-fg, var(--text-secondary));
+  background: var(--miho-tag-bg, var(--bg-subtle));
+  border-color: var(--miho-tag-bg, var(--border-subtle));
+}
+
+[data-theme='dark'] .ant-tag.miho-color-tag {
+  color: color-mix(in srgb, var(--miho-tag-fg, var(--text-primary)) 75%, var(--text-primary)) !important;
+  background: color-mix(in srgb, var(--miho-tag-fg, var(--text-muted)) 20%, var(--bg-surface)) !important;
+  border-color: color-mix(in srgb, var(--miho-tag-fg, var(--border-strong)) 35%, transparent) !important;
+}
+
+/* Status Pill có chấm tròn trạng thái (ActiveTag / Status) */
+.miho-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.miho-status-pill-active {
+  background: var(--color-comp-emerald-soft);
+  color: var(--color-comp-emerald);
+}
+
+.miho-status-pill-inactive {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.miho-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* Nút hành động chỉ có icon trong dòng bảng: ô vuông bo góc viền mảnh tinh tế */
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-btn-icon-only.ant-btn-text,
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-btn-icon-only.ant-btn-default {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), border-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-tbody > tr > td .ant-btn-icon-only.ant-btn-text:hover,
+  .ant-table-wrapper .ant-table-tbody > tr > td .ant-btn-icon-only.ant-btn-default:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+  .ant-table-wrapper .ant-table-tbody > tr > td .ant-btn-icon-only.ant-btn-dangerous:hover {
+    border-color: var(--color-danger);
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+}
+
+/* Checkbox trong bảng bo góc 4px rõ nét */
+.ant-table-wrapper .ant-checkbox-inner {
+  border-radius: var(--radius-xs);
+  border-color: var(--border-strong);
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td > a,
+.ant-table-wrapper .ant-table-tbody > tr > td > span:not(.ant-tag):not(.ant-badge):not(.miho-status-pill) {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+/* Giữ nguyên hiển thị cho ô chứa form input trong bảng nhập liệu (modal/drawer) */
+.ant-table-wrapper .ant-table-tbody > tr > td:has(.ant-input, .ant-select, .ant-input-number, .ant-picker) {
+  padding-top: var(--space-1) !important;
+  padding-bottom: var(--space-1) !important;
+  overflow: visible;
+}
+
+/* Hàng hover mềm mượt trên thiết bị trỏ chuột, không viền gắt */
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+    background: var(--table-row-hover) !important;
+  }
+}
+
+/* Hàng được chọn: nền phủ hồng dịu xuyên suốt hàng */
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: var(--color-primary-soft) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected:hover > td {
+    background: var(--bg-hover) !important;
+  }
+}
+
+/* Cột ghim (fixed left/right) giữ nền đặc để không xuyên chữ khi cuộn ngang */
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell-fix-left,
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: var(--table-header-bg) !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-cell-fix-left,
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: var(--bg-surface);
+}
+
+/* Dòng tổng cộng (Summary) phân cấp rõ ràng, đồng bộ phong cách không lưới dọc */
+.ant-table-wrapper .ant-table-summary > tr > td {
+  height: var(--miho-row-h);
+  padding: 0 var(--miho-cell-px) !important;
+  background: var(--table-summary-bg) !important;
+  border-top: 1px solid var(--table-header-border) !important;
+  border-bottom: none !important;
+  border-right: none !important;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Thanh cuộn mảnh, hiện đại đồng bộ Rose Berry bên trong vùng dữ liệu bảng */
+.ant-table-wrapper .ant-table-body,
+.ant-table-wrapper .ant-table-content {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.ant-table-wrapper .ant-table-body::-webkit-scrollbar,
+.ant-table-wrapper .ant-table-content::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ant-table-wrapper .ant-table-body::-webkit-scrollbar-track,
+.ant-table-wrapper .ant-table-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ant-table-wrapper .ant-table-body::-webkit-scrollbar-thumb,
+.ant-table-wrapper .ant-table-content::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+}
+
+.ant-table-wrapper .ant-table-body::-webkit-scrollbar-thumb:hover,
+.ant-table-wrapper .ant-table-content::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* ============================================================================
+ * Khung DataTable hiện đại (Outer Card + Resizer + Guide Line + Modern Footer)
+ * ============================================================================ */
+
+.miho-dt-root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+
+.miho-dt-root.miho-dt-viewport {
+  flex: 1;
+  min-height: 0;
+}
+
+.miho-dt-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--table-frame-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--table-shadow);
+  overflow: hidden;
+}
+
+.miho-dt-body-slot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.miho-dt-frame .miho-dt-inner,
+.miho-dt-frame .miho-dt-inner .ant-spin-nested-loading,
+.miho-dt-frame .miho-dt-inner .ant-spin-container,
+.miho-dt-frame .miho-dt-inner .ant-table,
+.miho-dt-frame .miho-dt-inner .ant-table-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0 !important;
+}
+
+.miho-dt-frame .miho-dt-inner .ant-table-header {
+  flex-shrink: 0;
+  border-radius: 0 !important;
+}
+
+.miho-dt-frame .miho-dt-inner .ant-table-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.miho-dt-frame .miho-dt-inner .ant-table-summary {
+  flex-shrink: 0;
+}
+
+/* Đổ bóng nhẹ dưới Heading khi vùng body đang cuộn xuống */
+.miho-dt-frame[data-scrolled='true'] .ant-table-header {
+  box-shadow: var(--table-scroll-shadow);
+  position: relative;
+  z-index: 3;
+}
+
+/* Empty state căn giữa đẹp mắt khi bảng khóa chiều cao */
+.miho-dt-frame .ant-table-placeholder > td {
+  border-bottom: none !important;
+  height: auto !important;
+  padding: var(--space-8) var(--space-4) !important;
+  white-space: normal !important;
+}
+
+/* Thanh Footer liền mạch cùng bề mặt thẻ, phân trang hiện đại */
+.miho-dt-footer {
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  background: var(--table-footer-bg);
+  border-top: 1px solid var(--table-header-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.miho-dt-footer-custom {
+  width: 100%;
+}
+
+.miho-dt-footer-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miho-dt-footer-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Nhãn đếm dòng đang chọn nổi bật theo màu thương hiệu Rose Berry */
+.miho-dt-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+/* Phân trang hiện đại (Dribbble style): ô vuông bo góc, trang hiện tại tô đặc màu thương hiệu */
+.miho-dt-footer .ant-pagination,
+.ant-table-wrapper .ant-table-pagination.ant-pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-item,
+.miho-dt-footer .ant-pagination .ant-pagination-prev,
+.miho-dt-footer .ant-pagination .ant-pagination-next,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-item,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-prev,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-next {
+  min-width: 30px;
+  height: 30px;
+  line-height: 28px;
+  margin-inline-end: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-prev .ant-pagination-item-link,
+.miho-dt-footer .ant-pagination .ant-pagination-next .ant-pagination-item-link,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-prev .ant-pagination-item-link,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-next .ant-pagination-item-link {
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-item a,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-item a {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-dt-footer .ant-pagination .ant-pagination-item:not(.ant-pagination-item-active):hover,
+  .miho-dt-footer .ant-pagination .ant-pagination-prev:not(.ant-pagination-disabled):hover,
+  .miho-dt-footer .ant-pagination .ant-pagination-next:not(.ant-pagination-disabled):hover,
+  .ant-table-wrapper .ant-table-pagination .ant-pagination-item:not(.ant-pagination-item-active):hover {
+    border-color: var(--border-strong);
+    background: var(--bg-subtle);
+  }
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-item-active,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-item-active {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  box-shadow: var(--table-btn-primary-shadow);
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-item-active a,
+.ant-table-wrapper .ant-table-pagination .ant-pagination-item-active a {
+  color: var(--color-on-primary) !important;
+  font-weight: 600;
+}
+
+.miho-dt-footer .ant-pagination .ant-pagination-options {
+  margin-inline-start: var(--space-2);
+}
+
+.miho-dt-footer .ant-pagination .ant-select-selector {
+  border-radius: var(--radius-sm) !important;
+  border-color: var(--border-subtle) !important;
+  height: 30px !important;
+}
+
+/* Nút cài đặt cột gọn gàng trong tiêu đề */
+.miho-dt-settings-btn {
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-dt-settings-btn:hover {
+    color: var(--color-primary) !important;
+    background: var(--color-primary-soft) !important;
+  }
+}
+
+/* Popover cài đặt cột & mật độ dòng */
+.miho-dt-settings-panel {
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-dt-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.miho-dt-settings-list {
+  max-height: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-right: var(--space-1);
+}
+
+.miho-dt-settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  transition: background-color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-dt-settings-row:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+.miho-dt-settings-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.miho-dt-settings-pin {
+  width: 112px;
+  flex-shrink: 0;
+}
+
+/* Không cắt dấu 3 chấm (...) ở cột icon cài đặt và cột mở rộng dòng */
+.ant-table-wrapper th.miho-dt-settings-col,
+.ant-table-wrapper td.miho-dt-settings-col,
+.ant-table-wrapper .ant-table-row-expand-icon-cell {
+  text-overflow: clip !important;
+  padding-inline: var(--space-1) !important;
+}
+
+.miho-diff-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.miho-activity-expand {
+  max-width: 100%;
+}
+
+.miho-pnl-indent {
+  padding-left: var(--space-4);
+}
+
+.miho-text-xs {
+  font-size: 12px;
+}
+
+.miho-break-all {
+  word-break: break-word;
+}
+
+.miho-dt-settings-hint {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Tay cầm kéo kích thước cột ở cạnh phải ô Heading (chỉ hiện khi hover) */
+.miho-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 6;
+  touch-action: none;
+  user-select: none;
+}
+
+.miho-col-resizer::after {
+  content: '';
+  position: absolute;
+  top: 24%;
+  bottom: 24%;
+  left: 4px;
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  transition: background-color 0.14s ease, top 0.14s ease, bottom 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-thead > tr > th:hover .miho-col-resizer::after {
+    background: var(--border-strong);
+  }
+}
+
+.miho-col-resizer:hover::after,
+.miho-col-resizer[data-active='true']::after {
+  top: 0;
+  bottom: 0;
+  background: var(--color-primary) !important;
+}
+
+/* Đường gióng dọc chạy suốt chiều cao bảng khi đang kéo cột */
+.miho-dt-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-primary);
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 30;
+  display: none;
+}
+
+.miho-dt-guide[data-visible='true'] {
+  display: block;
+}
+
+/* ============================================================================
+ * FilterBar hiện đại (đồng bộ phong cách thanh công cụ bảng Dribbble)
+ * ============================================================================ */
+
+.miho-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.miho-filterbar-search {
+  width: 280px;
+}
+
+.miho-filterbar-search .ant-input-affix-wrapper {
+  border-radius: var(--radius-sm);
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  transition: border-color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filterbar-search .ant-input-affix-wrapper:focus-within,
+.miho-filterbar-mobile-search.ant-input-affix-wrapper:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.miho-filterbar-search .ant-input-affix-wrapper:focus-within .miho-filterbar-search-icon,
+.miho-filterbar-mobile-search.ant-input-affix-wrapper:focus-within .miho-filterbar-search-icon {
+  color: var(--color-primary);
+}
+
+.miho-filterbar-search-icon {
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filterbar .ant-select .ant-select-selector,
+.miho-filterbar .ant-picker {
+  border-radius: var(--radius-sm) !important;
+  border-color: var(--border-subtle);
+}
+
+.miho-filterbar-reload {
+  border-radius: var(--radius-sm);
+  border-color: transparent;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  box-shadow: none;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filterbar-reload .ant-btn-icon > svg {
+  transition: transform var(--dur-slow) var(--ease-out-expo);
+}
+
+.miho-filterbar-reload[data-spinning='true'] .ant-btn-icon > svg {
+  transform: rotate(360deg);
+}
+
+/* Nhóm Filter Pills nổi khối (học từ DesignBookmark Filter Bar) */
+.miho-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+
+.miho-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform var(--dur-fast) var(--ease-out-expo), background-color var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-out-expo), box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.miho-filter-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-filter-pill:hover:not([data-active='true']) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+}
+
+.miho-filter-pill[data-active='true'] {
+  background: var(--bg-surface);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm), var(--shadow-rim);
+}
+
+/* Accordion mượt bằng grid-template-rows (không cần đo chiều cao bằng JS) */
+.miho-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.miho-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-filterbar-reload:hover {
+    background: var(--bg-hover) !important;
+    color: var(--color-primary-hover) !important;
+    border-color: transparent !important;
+  }
+}
+
+.miho-filterbar-extra {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.miho-filterbar-mobile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.miho-filterbar-mobile-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-filterbar-mobile-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.miho-filterbar-mobile-extra {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.miho-filterbar-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-filterbar-sheet-footer {
+  display: flex;
+  gap: var(--space-2);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Khóa đúng 1 màn hình (100dvh) trên Desktop cho các trang có DataTable chính */
+@media (min-width: 768px) {
+  .miho-shell:has(.miho-main .miho-dt-viewport) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .miho-shell:has(.miho-main .miho-dt-viewport) .miho-main {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .miho-shell:has(.miho-main .miho-dt-viewport) .miho-content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 14px 16px 16px;
+  }
+
+  .miho-workspace:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-workspace:has(.miho-dt-viewport) > .miho-subtabs {
+    flex-shrink: 0;
+  }
+
+  .miho-page:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-page:has(.miho-dt-viewport) > .ant-card,
+  .miho-page:has(.miho-dt-viewport) .ant-card:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-page:has(.miho-dt-viewport) .ant-card:has(.miho-dt-viewport) > .ant-card-head {
+    flex-shrink: 0;
+  }
+
+  .miho-page:has(.miho-dt-viewport) .ant-card:has(.miho-dt-viewport) > .ant-card-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 12px 14px 14px;
+  }
+
+  /* Hỗ trợ các trang có Tabs bọc DataTable (Tồn kho, Sổ cái, Công nợ...) */
+  .miho-page .ant-tabs:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-page .ant-tabs:has(.miho-dt-viewport) > .ant-tabs-nav {
+    flex-shrink: 0;
+    margin-bottom: 10px;
+  }
+
+  .miho-page .ant-tabs:has(.miho-dt-viewport) > .ant-tabs-content-holder {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-page .ant-tabs:has(.miho-dt-viewport) > .ant-tabs-content-holder > .ant-tabs-content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .miho-page .ant-tabs:has(.miho-dt-viewport) .ant-tabs-tabpane-active:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Hỗ trợ div / Row / Col trung gian chứa trực tiếp .miho-dt-viewport */
+  .miho-page .ant-row:has(.miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .miho-page .ant-col:has(.miho-dt-viewport) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .miho-page div:not(.ant-tabs-tabpane-hidden):has(> .miho-dt-viewport) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
