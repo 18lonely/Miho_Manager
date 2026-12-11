@@ -50,7 +50,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - Phạm vi dữ liệu `DataScope` gồm `Own` < `Warehouse` < `All`; người có nhiều vai trò lấy phạm vi rộng nhất. Danh sách cần lọc theo `warehouse_ids` khi phạm vi là `Warehouse`.
 
 **Quy ước API:**
-- Lỗi đi qua `AppError` (core) → `ApiError` (api), trả theo RFC 7807 kèm `code` máy đọc được. Lỗi nghiệp vụ dùng `AppError::business("STOCK_NOT_ENOUGH", "...")` (HTTP 422); lỗi theo trường dùng `AppError::field(...)`.
+- Lỗi đi qua `AppError` (core) → `ApiError` (api), trả theo RFC 7807 kèm `code` máy đọc được. Lỗi nghiệp vụ dùng `AppError::business("STOCK_NOT_ENOUGH", "...")` (HTTP 422); lỗi theo trường dùng `AppError::field(...)`. Lỗi tạm thời mà gửi lại là chạy được (deadlock / chờ khoá MySQL 1213 / 1205, yêu cầu cùng `Idempotency-Key` đang xử lý) dùng `AppError::Retry` (HTTP 409, mã `RETRY`): `api/client.ts` tự gửi lại tối đa 2 lần với cùng khoá; 409 khác (`Conflict`: trùng dữ liệu, lệch `version`, sai trạng thái) không tự thử lại.
 - Phân trang dùng `PageQuery`/`Page<T>` trong `common.rs`. Thao tác ghi gọi `common::log_change` (before/after JSON) trong cùng giao dịch.
 - Chống tạo trùng: middleware `idempotency.rs` nhận header `Idempotency-Key` trên mọi POST (lưu phản hồi 2xx trên Redis 24 giờ, trả lại khi trùng khoá); `api/client.ts` tự gắn khoá cho POST JSON. Khoá lạc quan khi sửa chứng từ dùng trường `version` trong body (lệch → 409), không dùng `If-Match`.
 - CSRF: chỉ `/auth/refresh` và `/auth/logout` dựa vào cookie nên phải gửi header `X-CSRF-Token` khớp cookie `miho_csrf` (HMAC của refresh token, `security::csrf_token`); route khác dùng `Authorization: Bearer` nên không cần.

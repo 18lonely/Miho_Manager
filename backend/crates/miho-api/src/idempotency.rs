@@ -47,7 +47,7 @@ fn valid_key(k: &str) -> bool {
 fn replay(entry: Option<Entry>, target: &str) -> Response {
     let Some(entry) = entry else {
         // Khoá vừa bị xoá (request đầu lỗi) giữa hai lệnh Redis: coi như đang xử lý, client gửi lại.
-        return ApiError(AppError::Conflict("Yêu cầu trước đó đang được xử lý, vui lòng thử lại".into())).into_response();
+        return ApiError(AppError::Retry("Yêu cầu trước đó đang được xử lý, vui lòng thử lại".into())).into_response();
     };
     if entry.target != target {
         return ApiError(AppError::business(
@@ -57,7 +57,7 @@ fn replay(entry: Option<Entry>, target: &str) -> Response {
         .into_response();
     }
     let Some(saved) = entry.done else {
-        return ApiError(AppError::Conflict("Yêu cầu trước đó đang được xử lý, vui lòng chờ trong giây lát".into()))
+        return ApiError(AppError::Retry("Yêu cầu trước đó đang được xử lý, vui lòng chờ trong giây lát".into()))
             .into_response();
     };
     let mut res = Response::new(Body::from(saved.body));

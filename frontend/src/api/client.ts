@@ -66,7 +66,10 @@ api.interceptors.request.use((config: IdemConfig) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   const url = config.url ?? '';
   if (url === '/auth/logout') Object.assign(config.headers, csrfHeader());
-  if (config.method === 'post' && !url.startsWith('/auth/') && !(config.data instanceof FormData)) {
+  // Đã có khoá (gửi lại sau 401 / lỗi RETRY, hoặc nơi gọi tự gắn) thì giữ nguyên: lúc gửi lại body đã thành chuỗi JSON
+  // nên chữ ký tính lại sẽ khác và sinh khoá mới.
+  if (config.method === 'post' && !url.startsWith('/auth/') && !(config.data instanceof FormData)
+    && !config.headers['Idempotency-Key']) {
     const sig = `${url}?${JSON.stringify(config.params ?? null)}#${JSON.stringify(config.data ?? null)}`;
     let key = idemKeys.get(sig);
     if (!key) {
@@ -78,6 +81,9 @@ api.interceptors.request.use((config: IdemConfig) => {
   }
   return config;
 });
+
+/** Thời gian chờ (ms) trước mỗi lần tự gửi lại khi gặp lỗi tạm thời 409 RETRY. */
+const RETRY_DELAYS = [400, 1200];
 
 let refreshing: Promise<TokenRes | null> | null = null;
 
@@ -108,12 +114,21 @@ api.interceptors.response.use(
     return r;
   },
   async (error: AxiosError) => {
-    const original = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined;
+    const original = error.config as (InternalAxiosRequestConfig & { _retried?: boolean; _retryCount?: number }) | undefined;
     const url = original?.url ?? '';
     if (error.response?.status === 401 && original && !original._retried && !url.startsWith('/auth/')) {
       original._retried = true;
       const res = await refreshSession();
       if (res) return api(original);
+    }
+    // Lỗi tạm thời (409 mã RETRY: deadlock, chờ khoá, yêu cầu cùng khoá đang xử lý): không có gì được ghi nên gửi lại
+    // cùng Idempotency-Key. 409 khác (trùng dữ liệu, lệch version, sai trạng thái) gửi lại vẫn lỗi nên không thử.
+    const n = original?._retryCount ?? 0;
+    if (error.response?.status === 409 && (error.response.data as Problem | undefined)?.code === 'RETRY'
+      && original && n < RETRY_DELAYS.length) {
+      original._retryCount = n + 1;
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS[n] + Math.random() * 300));
+      return api(original);
     }
     return Promise.reject(error);
   },

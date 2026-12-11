@@ -15,6 +15,10 @@ pub enum AppError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// Tranh chấp tạm thời (deadlock, chờ khoá, yêu cầu cùng khoá đang xử lý...): không có gì được ghi, gửi lại là
+    /// chạy được. HTTP 409 như `Conflict` nhưng mã RETRY để client tự thử lại (`api/client.ts`).
+    #[error("{0}")]
+    Retry(String),
     /// Vi phạm quy tắc nghiệp vụ, kèm mã lỗi máy đọc được (vd STOCK_NOT_ENOUGH).
     #[error("{message}")]
     Business { code: &'static str, message: String },
@@ -41,7 +45,7 @@ impl AppError {
             Self::Unauthorized => 401,
             Self::Forbidden => 403,
             Self::NotFound(_) => 404,
-            Self::Conflict(_) => 409,
+            Self::Conflict(_) | Self::Retry(_) => 409,
             Self::Business { .. } => 422,
             Self::TooManyRequests { .. } => 429,
             Self::Internal(_) => 500,
@@ -56,6 +60,7 @@ impl AppError {
             Self::Forbidden => "FORBIDDEN",
             Self::NotFound(_) => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
+            Self::Retry(_) => "RETRY",
             Self::Business { code, .. } => code,
             Self::TooManyRequests { .. } => "TOO_MANY_REQUESTS",
             Self::Internal(_) => "INTERNAL_ERROR",
@@ -97,7 +102,7 @@ impl AppError {
             3819 => Self::BadRequest("Dữ liệu vi phạm ràng buộc kiểm tra (số âm, giá trị không hợp lệ…)".into()),
             // Deadlock (MySQL huỷ cả giao dịch) / hết thời gian chờ khoá (MySQL chỉ huỷ câu lệnh, handler trả lỗi nên
             // giao dịch bị rollback khi bỏ): không có gì được ghi, gửi lại là chạy được.
-            1213 | 1205 => Self::Conflict("Dữ liệu đang được thao tác đồng thời, vui lòng thử lại".into()),
+            1213 | 1205 => Self::Retry("Dữ liệu đang được thao tác đồng thời, vui lòng thử lại".into()),
             _ => return None,
         })
     }
@@ -119,9 +124,11 @@ mod tests {
     fn mysql_lock_errors_are_retryable_conflicts() {
         for no in [1213, 1205] {
             let e = AppError::from_mysql_number(no).expect("có ánh xạ");
-            assert_eq!((e.status(), e.code()), (409, "CONFLICT"));
+            assert_eq!((e.status(), e.code()), (409, "RETRY"));
             assert!(e.to_string().contains("thử lại"));
         }
+        // Trùng dữ liệu vẫn là CONFLICT: gửi lại không giải quyết được, client không tự thử lại.
+        assert_eq!(AppError::from_mysql_number(1062).map(|e| e.code()), Some("CONFLICT"));
         assert_eq!(AppError::from_mysql_number(3819).map(|e| e.status()), Some(400));
         assert!(AppError::from_mysql_number(1146).is_none());
     }

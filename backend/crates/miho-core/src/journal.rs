@@ -866,7 +866,7 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     let (seen,): (i64,) = sqlx::query_as(&count).fetch_one(&mut **tx).await?;
     let (actual,): (i64,) = sqlx::query_as(&format!("{count} FOR SHARE")).fetch_one(&mut **tx).await?;
     if seen != actual {
-        return Err(AppError::Conflict("Có chứng từ vừa ghi sổ cùng lúc, vui lòng thử lại".into()));
+        return Err(AppError::Retry("Có chứng từ vừa ghi sổ cùng lúc, vui lòng thử lại".into()));
     }
 
     // Gỡ liên kết đảo trước (khoá ngoại tự tham chiếu) rồi xoá; dòng bút toán xoá theo ON DELETE CASCADE.
