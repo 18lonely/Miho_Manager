@@ -552,13 +552,17 @@ pub async fn create_in_tx(tx: &mut Tx<'_>, user: &AuthUser, mut req: VoucherReq)
     }
     validate(&mut req)?;
     let code = next_number(tx, sequence_of(&req.voucher_type)).await?;
+    // Ngày theo giờ Việt Nam (MySQL chạy UTC nên không dùng CURDATE()); write_voucher ghi lại ngày chứng từ ngay sau.
+    let today = vn_date(Utc::now());
     let id = sqlx::query(
         "INSERT INTO cash_vouchers (code, voucher_type, cash_account_id, doc_date, posting_date, reason, amount, cashier_id, created_by)
-         VALUES (?, ?, ?, CURDATE(), CURDATE(), ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&code)
     .bind(&req.voucher_type)
     .bind(req.cash_account_id)
+    .bind(today)
+    .bind(today)
     .bind(&req.reason)
     .bind(req.amount)
     .bind(user.id)

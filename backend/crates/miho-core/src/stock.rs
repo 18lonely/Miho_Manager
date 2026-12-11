@@ -63,10 +63,11 @@ pub async fn cost_method_at<'e, E: MySqlExecutor<'e>>(exec: E, date: NaiveDate) 
 }
 
 /// Kỳ kế toán (tháng) chứa ngày ghi sổ; chưa có thì tạo kỳ mở, chụp phương pháp giá vốn đang cấu hình.
-/// Kỳ đã khoá thì không cho ghi.
+/// Kỳ đã khoá thì không cho ghi. Dòng kỳ được khoá chung (FOR SHARE) tới hết giao dịch: đóng kỳ (FOR UPDATE) phải chờ
+/// mọi giao dịch đang ghi sổ vào kỳ, còn giao dịch ghi sổ đến sau chờ đóng kỳ xong rồi đọc trạng thái mới nhất.
 pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, CostMethod)> {
-    let find = "SELECT id, status, cost_method FROM fiscal_periods WHERE ? BETWEEN start_date AND end_date LIMIT 1";
-    let mut row: Option<(u64, String, String)> = sqlx::query_as(find).bind(date).fetch_optional(&mut **tx).await?;
+    let find = "SELECT id FROM fiscal_periods WHERE ? BETWEEN start_date AND end_date LIMIT 1";
+    let mut row: Option<(u64,)> = sqlx::query_as(find).bind(date).fetch_optional(&mut **tx).await?;
     if row.is_none() {
         // Không mở kỳ mới nằm trước một kỳ đã đóng (các kỳ phải đóng theo thứ tự).
         let (later_closed,): (bool,) =
@@ -100,9 +101,16 @@ pub async fn open_period(tx: &mut Tx<'_>, date: NaiveDate) -> AppResult<(u64, Co
         .bind(method.code())
         .execute(&mut **tx)
         .await?;
-        row = sqlx::query_as(find).bind(date).fetch_optional(&mut **tx).await?;
+        // Đọc khoá để thấy cả kỳ do giao dịch khác vừa tạo (đọc thường chỉ thấy ảnh chụp đầu giao dịch).
+        row = sqlx::query_as(&format!("{find} FOR SHARE")).bind(date).fetch_optional(&mut **tx).await?;
     }
-    let (id, status, method) = row.ok_or_else(|| AppError::Internal(anyhow::anyhow!("không tạo được kỳ kế toán")))?;
+    let (id,) = row.ok_or_else(|| AppError::Internal(anyhow::anyhow!("không tạo được kỳ kế toán")))?;
+    // Khoá theo khoá chính (không khoá khoảng) để không chặn việc tạo kỳ mới.
+    let (status, method): (String, String) =
+        sqlx::query_as("SELECT status, cost_method FROM fiscal_periods WHERE id = ? FOR SHARE")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
     if status != "OPEN" {
         return Err(AppError::business("PERIOD_CLOSED", format!("Kỳ kế toán chứa ngày {} đã khoá", date.format("%d/%m/%Y"))));
     }
@@ -1058,8 +1066,13 @@ pub async fn post_document_recost(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<
         return Err(AppError::business("DOC_EMPTY", "Phiếu chưa có dòng hàng"));
     }
     let date = vn_date(doc.doc_date);
-    let (period_id, method) = open_period(tx, date).await?;
     let variants = variants_of(&lines);
+    // Ghi lùi ngày có thể phải dựng lại sổ (khoá riêng mọi kỳ mở): khoá trước khi khoá chung kỳ của chứng từ và khoá
+    // giá vốn, để không nâng khoá giữa chừng rồi deadlock với giao dịch ghi sổ khác cùng kỳ / cùng SKU.
+    if !variants_after(tx, &variants, doc.doc_date).await?.is_empty() {
+        journal::lock_open_periods(tx).await?;
+    }
+    let (period_id, method) = open_period(tx, date).await?;
 
     let mut avg = lock_avg(tx, &variants).await?;
     // Ghi lùi ngày: SKU đã có phát sinh muộn hơn thì ghi xong phải tính lại giá vốn các phát sinh đó.

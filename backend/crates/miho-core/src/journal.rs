@@ -833,14 +833,18 @@ enum Source {
 /// Bút toán sinh tự động từ chứng từ (dựng lại sổ xoá và sinh lại): không phải bút toán tay, không phải số dư đầu kỳ.
 const AUTO_ENTRY: &str = "is_manual = 0 AND COALESCE(source_type, '') <> 'OPENING'";
 
+/// Khoá riêng các kỳ đang mở (theo ngày bắt đầu) tới hết giao dịch; ghi sổ vào các kỳ đó (`open_period`) phải chờ.
+pub async fn lock_open_periods(tx: &mut Tx<'_>) -> AppResult<Vec<(u64, NaiveDate, NaiveDate)>> {
+    Ok(sqlx::query_as("SELECT id, start_date, end_date FROM fiscal_periods WHERE status = 'OPEN' ORDER BY start_date FOR UPDATE")
+        .fetch_all(&mut **tx)
+        .await?)
+}
+
 /// Dựng lại sổ cho các kỳ đang mở: xoá bút toán tự động trong các kỳ đó rồi sinh lại từ chứng từ theo đúng thứ tự
 /// thời gian (bút toán đảo đọc bút toán gốc đã sinh trước). Bút toán thủ công, số dư đầu kỳ và kỳ đã khoá giữ nguyên.
 /// Trả về (số bút toán đã xoá, số bút toán đã sinh).
 pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResult<(u64, u64)> {
-    let periods: Vec<(u64, NaiveDate, NaiveDate)> =
-        sqlx::query_as("SELECT id, start_date, end_date FROM fiscal_periods WHERE status = 'OPEN' ORDER BY start_date FOR UPDATE")
-            .fetch_all(&mut **tx)
-            .await?;
+    let periods = lock_open_periods(tx).await?;
     if periods.is_empty() {
         return Ok((0, 0));
     }
