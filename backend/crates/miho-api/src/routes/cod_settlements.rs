@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::sales_orders::{can_access, event, refresh_payment};
@@ -550,7 +550,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     user.require("sales.cod.update")?;
     let mut tx = state.db.begin().await?;
     let s = lock(&mut tx, &user, id, &["DRAFT"]).await?;
-    if req.version.is_some_and(|v| v != s.version) {
+    if require_version(req.version)? != s.version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let lines = validate(&mut tx, &user, &mut req, Some(id)).await?;

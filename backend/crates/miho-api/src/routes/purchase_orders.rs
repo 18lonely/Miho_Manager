@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{doc_datetime, insert_lines, push_warehouse_scope, warehouse_allowed, LineReq};
@@ -452,7 +452,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     if !warehouse_allowed(&user, req.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let version = req.version.unwrap_or(before.header.version);
+    let version = require_version(req.version)?;
     let mut tx = state.db.begin().await?;
     let n = sqlx::query(
         "UPDATE purchase_orders SET supplier_id = ?, warehouse_id = ?, order_date = ?, expected_date = ?, buyer_user_id = ?,

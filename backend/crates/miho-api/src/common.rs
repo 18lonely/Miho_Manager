@@ -1,6 +1,7 @@
 //! Tiện ích dùng chung cho các route: phân trang, chuẩn hoá đầu vào, ghi nhật ký.
 
 use miho_core::audit::{self, ActivityEntry, Actor};
+use miho_core::AppError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::MySqlExecutor;
@@ -74,6 +75,12 @@ impl<T: Serialize> CursorPage<T> {
 
 pub fn non_empty(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Khoá lạc quan khi sửa: `version` trong body là bắt buộc (thiếu thì không biết người sửa đang xem bản nào,
+/// sẽ ghi đè thay đổi của người khác mà không báo).
+pub fn require_version(sent: Option<u32>) -> Result<u32, AppError> {
+    sent.ok_or_else(|| AppError::field("version", "Thiếu phiên bản dữ liệu, vui lòng tải lại trang rồi sửa lại"))
 }
 
 /// Ghi nhật ký hoạt động gọn cho thao tác CRUD.

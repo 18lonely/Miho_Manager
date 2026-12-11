@@ -670,6 +670,54 @@ async fn variants_after(tx: &mut Tx<'_>, variants: &BTreeSet<u64>, at: DateTime<
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// Theo SKU: (số dòng sổ kho, số dòng sau thời điểm `at`). `lock` = đọc khoá (thấy bản mới nhất), không thì đọc theo
+/// ảnh chụp của giao dịch. Sổ kho không bao giờ bị xoá dòng, nên hai cách đọc lệch nhau nghĩa là ảnh chụp đã cũ.
+async fn move_counts(tx: &mut Tx<'_>, variants: &BTreeSet<u64>, at: DateTime<Utc>, lock: bool) -> AppResult<BTreeMap<u64, (i64, i64)>> {
+    let mut qb = QueryBuilder::<MySql>::new("SELECT variant_id, COUNT(*), CAST(SUM(move_date > ");
+    qb.push_bind(at).push(") AS SIGNED) FROM stock_moves WHERE variant_id IN (");
+    let mut sep = qb.separated(", ");
+    for v in variants {
+        sep.push_bind(*v);
+    }
+    qb.push(") GROUP BY variant_id");
+    if lock {
+        qb.push(" FOR SHARE");
+    }
+    let rows: Vec<(u64, i64, i64)> = qb.build_query_as().fetch_all(&mut **tx).await?;
+    Ok(rows.into_iter().map(|(v, n, after)| (v, (n, after))).collect())
+}
+
+/// Ghi lùi ngày tính lại giá vốn bằng các đọc thường (ảnh chụp REPEATABLE READ). Ảnh chụp có thể đã chụp trước lúc chờ
+/// khoá SKU: phiên khác ghi sổ cùng SKU và commit trong lúc chờ thì ảnh chụp không thấy, giá vốn tính lại sẽ sai mà không
+/// báo lỗi. Trả về các SKU có phát sinh sau `at` theo dữ liệu mới nhất; còn SKU như vậy mà ảnh chụp đã cũ (sổ kho hoặc số
+/// dư giá trị lệch bản mới nhất) thì báo thử lại: giao dịch mới chụp ảnh sau khi phiên kia xong.
+async fn fresh_variants_after(
+    tx: &mut Tx<'_>,
+    variants: &BTreeSet<u64>,
+    at: DateTime<Utc>,
+    avg: &HashMap<u64, AvgState>,
+) -> AppResult<BTreeSet<u64>> {
+    let latest = move_counts(tx, variants, at, true).await?;
+    let later: BTreeSet<u64> = latest.iter().filter(|(_, (_, after))| *after > 0).map(|(v, _)| *v).collect();
+    if later.is_empty() {
+        return Ok(later);
+    }
+    let seen = move_counts(tx, variants, at, false).await?;
+    let mut qb = QueryBuilder::<MySql>::new("SELECT variant_id, qty, purchase_value, landed_value FROM avg_costs WHERE variant_id IN (");
+    let mut sep = qb.separated(", ");
+    for v in variants {
+        sep.push_bind(*v);
+    }
+    qb.push(")");
+    let seen_avg: Vec<(u64, Decimal, Decimal, Decimal)> = qb.build_query_as().fetch_all(&mut **tx).await?;
+    let avg_stale = seen_avg.len() != avg.len()
+        || seen_avg.iter().any(|(v, q, p, l)| avg.get(v).is_none_or(|s| (s.qty, s.purchase_value, s.landed_value) != (*q, *p, *l)));
+    if seen != latest || avg_stale {
+        return Err(AppError::Retry("Có chứng từ kho cùng SKU vừa ghi sổ, vui lòng thử lại".into()));
+    }
+    Ok(later)
+}
+
 /// Chi phí mua hàng ghi sổ (hoặc huỷ) sau ngày chứng từ đã đổi đơn giá lớp giá giữa chừng: chưa tính lại được.
 async fn check_landed_after(tx: &mut Tx<'_>, variants: &BTreeSet<u64>, at: DateTime<Utc>) -> AppResult<()> {
     let mut qb = QueryBuilder::<MySql>::new(
@@ -1095,8 +1143,9 @@ pub async fn post_document_recost(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<
     let (period_id, method) = open_period(tx, date).await?;
 
     let mut avg = lock_avg(tx, &variants).await?;
-    // Ghi lùi ngày: SKU đã có phát sinh muộn hơn thì ghi xong phải tính lại giá vốn các phát sinh đó.
-    let later = variants_after(tx, &variants, doc.doc_date).await?;
+    // Ghi lùi ngày: SKU đã có phát sinh muộn hơn thì ghi xong phải tính lại giá vốn các phát sinh đó (đọc bản mới nhất
+    // sau khi khoá SKU, không theo ảnh chụp có thể đã cũ).
+    let later = fresh_variants_after(tx, &variants, doc.doc_date, &avg).await?;
     if !later.is_empty() {
         check_landed_after(tx, &later, doc.doc_date).await?;
     }

@@ -20,7 +20,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require_version, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -631,7 +631,7 @@ async fn update(
     if !warehouse_allowed(&user, req.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    if req.version.is_some_and(|v| v != before.header.version) {
+    if require_version(req.version)? != before.header.version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let doc_date = doc_datetime(req.doc_date)?;

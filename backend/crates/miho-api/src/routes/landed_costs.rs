@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
@@ -509,7 +509,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     user.require("purchase.landed_cost.update")?;
     let mut tx = state.db.begin().await?;
     let (code, _, _, _, version) = lock(&mut tx, &user, id, "DRAFT").await?;
-    if req.version.is_some_and(|v| v != version) {
+    if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     validate(&mut tx, &user, &mut req).await?;
@@ -542,10 +542,13 @@ async fn post_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path
     user.require("purchase.landed_cost.post")?;
     let mut tx = state.db.begin().await?;
     let (code, date, basis, total, _) = lock(&mut tx, &user, id, "DRAFT").await?;
-    // Phiếu nhập có thể đã bị huỷ sau khi lập nháp.
+    let (period_id, _) = open_period(&mut tx, date).await?;
+    lock_skus(&mut tx, id).await?;
+    // Kiểm và đọc sau khi khoá SKU, bằng đọc khoá (bản mới nhất): phiếu nhập có thể vừa bị huỷ / hàng vừa xuất trong
+    // lúc chờ khoá, đọc thường theo ảnh chụp chụp trước đó không thấy.
     let (bad,): (Option<String>,) = sqlx::query_as(
         "SELECT MIN(d.code) FROM landed_cost_receipts r JOIN stock_documents d ON d.id = r.stock_document_id
-          WHERE r.landed_cost_id = ? AND (d.status <> 'POSTED' OR d.reversal_of_id IS NOT NULL)",
+          WHERE r.landed_cost_id = ? AND (d.status <> 'POSTED' OR d.reversal_of_id IS NOT NULL) FOR SHARE",
     )
     .bind(id)
     .fetch_one(&mut *tx)
@@ -553,9 +556,7 @@ async fn post_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path
     if let Some(c) = bad {
         return Err(AppError::business("RECEIPT_CANCELLED", format!("Phiếu nhập {c} đã huỷ, hãy bỏ khỏi phiếu chi phí mua")).into());
     }
-    let (period_id, _) = open_period(&mut tx, date).await?;
-    lock_skus(&mut tx, id).await?;
-    let mut lines: Vec<AllocOut> = sqlx::query_as(LINE_SQL).bind(id).fetch_all(&mut *tx).await?;
+    let mut lines: Vec<AllocOut> = sqlx::query_as(&format!("{LINE_SQL} FOR SHARE")).bind(id).fetch_all(&mut *tx).await?;
     if !preview(&basis, total, &mut lines) {
         return Err(AppError::business("LANDED_NO_BASIS", "Các phiếu nhập không có giá trị / số lượng để phân bổ").into());
     }

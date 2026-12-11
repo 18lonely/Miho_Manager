@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, Authz, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::signed_url;
 use crate::routes::settings;
@@ -365,7 +365,7 @@ async fn update(
     let c = clean(&req)?;
     check_avatar(&state, req.avatar_file_id).await?;
     let before = load_detail(&state, id).await?;
-    if req.version.is_some_and(|v| v != before.user.version) {
+    if require_version(req.version)? != before.user.version {
         return Err(AppError::Conflict("Người dùng đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let admin_role = admin_role_id(&state).await?;
@@ -380,9 +380,9 @@ async fn update(
     if had_admin && !has_admin {
         ensure_other_active_admin(&mut tx, id).await?;
     }
-    sqlx::query(
+    let n = sqlx::query(
         "UPDATE users SET full_name = ?, email = ?, phone = ?, department_id = ?, avatar_file_id = ?, updated_by = ?,
-                version = version + 1 WHERE id = ?",
+                version = version + 1 WHERE id = ? AND version = ?",
     )
     .bind(&c.full_name)
     .bind(&c.email)
@@ -391,8 +391,13 @@ async fn update(
     .bind(req.avatar_file_id)
     .bind(user.id)
     .bind(id)
+    .bind(before.user.version)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::Conflict("Người dùng đã được người khác cập nhật, vui lòng tải lại".into()).into());
+    }
     set_links(&mut tx, id, &req.role_ids, &req.warehouse_ids).await?;
     log_change(&mut *tx, &user.actor, "UPDATE", "admin", "user", id, Some(&before.user.username),
         Some(json!({ "full_name": before.user.full_name, "email": before.user.email, "phone": before.user.phone,

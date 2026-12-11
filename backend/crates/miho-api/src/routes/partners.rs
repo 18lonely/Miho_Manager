@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
@@ -508,7 +508,7 @@ async fn update(
 ) -> ApiResult<Json<PartnerRow>> {
     user.require(&k.kind.perm("update"))?;
     let before = load(&state, &user, k.kind, id).await?;
-    if req.version.is_some_and(|v| v != before.version) {
+    if require_version(req.version)? != before.version {
         return Err(AppError::Conflict("Đối tác đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let mut c = clean(req, k.kind)?;
@@ -521,12 +521,12 @@ async fn update(
     let code = c.code.clone().unwrap_or_else(|| before.code.clone());
 
     let mut tx = state.db.begin().await?;
-    sqlx::query(
+    let n = sqlx::query(
         "UPDATE partners SET code = ?, name = ?, is_customer = ?, is_supplier = ?, is_carrier = ?, is_marketplace = ?,
                 customer_type_id = ?, supplier_group_id = ?, phone = ?, email = ?, tax_code = ?, address = ?,
                 owner_user_id = ?, price_list_id = ?, credit_limit = ?, payment_term_days = ?, supplier_payment_term_days = ?,
                 bank_account_no = ?, bank_name = ?, note = ?, status = ?, search_text = ?, updated_by = ?, version = version + 1
-          WHERE id = ?",
+          WHERE id = ? AND version = ?",
     )
     .bind(&code)
     .bind(&c.name)
@@ -552,8 +552,13 @@ async fn update(
     .bind(search_text(&c, &code))
     .bind(user.id)
     .bind(id)
+    .bind(before.version)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::Conflict("Đối tác đã được người khác cập nhật, vui lòng tải lại".into()).into());
+    }
     set_tags(&mut tx, id, &c.tag_ids).await?;
     c.code = Some(code.clone());
     log_change(&mut *tx, &user.actor, "UPDATE", "partner", "partner", id, Some(&code), Some(json!(before)), Some(json!(c))).await?;

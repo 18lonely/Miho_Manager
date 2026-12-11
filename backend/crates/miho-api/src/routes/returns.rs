@@ -39,7 +39,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::sales_orders::{cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine};
@@ -768,6 +768,15 @@ async fn lock(tx: &mut Tx<'_>, id: u64) -> ApiResult<(String, String, String, u6
         .ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu trả hàng".into()).into())
 }
 
+/// Xác nhận / hoàn tất dùng dòng hàng, cách xử lý tiền của bản đọc trước khi khoá: phiếu bị sửa giữa chừng thì báo tải lại
+/// thay vì xử lý theo nội dung cũ.
+fn ensure_unchanged(locked_version: u32, before: &Detail) -> ApiResult<()> {
+    if locked_version != before.header.version {
+        return Err(AppError::Conflict("Phiếu vừa được người khác cập nhật, vui lòng tải lại".into()).into());
+    }
+    Ok(())
+}
+
 async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReturnReq>) -> ApiResult<Json<Detail>> {
     let before = load_detail(&state, &user, id).await?;
     user.require(&perm(&before.header.return_type, "update")?)?;
@@ -779,7 +788,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     if req.return_type != return_type || req.origin_id != origin_id {
         return Err(AppError::field("origin_id", "Không đổi được loại phiếu / chứng từ gốc; hãy xoá nháp và lập phiếu mới").into());
     }
-    if req.version.is_some_and(|v| v != version) {
+    if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let (_, lines) = compute(&mut tx, &user, &req, false).await?;
@@ -896,7 +905,8 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
     let before = load_detail(state, user, id).await?;
     user.require(&perm(&before.header.return_type, perm_action)?)?;
     let mut tx = state.db.begin().await?;
-    let (code, return_type, status, ..) = lock(&mut tx, id).await?;
+    let (code, return_type, status, _, version) = lock(&mut tx, id).await?;
+    ensure_unchanged(version, &before)?;
     let next = next_status(&status, action)?;
     let mut exchange_order = None;
     if return_type == EXCHANGE {
@@ -941,7 +951,8 @@ async fn complete(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let h = &before.header;
     user.require(&perm(&h.return_type, "post")?)?;
     let mut tx = state.db.begin().await?;
-    let (code, return_type, status, ..) = lock(&mut tx, id).await?;
+    let (code, return_type, status, _, version) = lock(&mut tx, id).await?;
+    ensure_unchanged(version, &before)?;
     let next = next_status(&status, Action::Complete)?;
     let (origin, lines) = compute(&mut tx, &user, &req_of(&before), true).await?;
     let amount = save_lines(&mut tx, id, &lines).await?;

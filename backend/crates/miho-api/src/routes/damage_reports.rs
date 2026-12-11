@@ -26,7 +26,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::signed_url;
@@ -361,7 +361,7 @@ async fn update(
     if status != "DRAFT" {
         return Err(AppError::Conflict(format!("Phiếu {code} không còn ở trạng thái nháp")).into());
     }
-    if req.version.is_some_and(|v| v != version) {
+    if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let disp = validate(&mut tx, &user, &mut req).await?;

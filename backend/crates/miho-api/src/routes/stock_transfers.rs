@@ -26,7 +26,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
@@ -362,14 +362,14 @@ async fn update(
     user.require("inventory.transfer.update")?;
     let before = load_detail(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
-    let (code, status, from, ..) = lock(&mut tx, id).await?;
+    let (code, status, from, _, _, version) = lock(&mut tx, id).await?;
     if status != "DRAFT" {
         return Err(AppError::Conflict(format!("Phiếu {code} không còn ở trạng thái nháp")).into());
     }
     if !warehouse_allowed(&user, from) {
         return Err(AppError::Forbidden.into());
     }
-    if req.version.is_some_and(|v| v != before.header.version) {
+    if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     validate(&mut tx, &user, &mut req).await?;

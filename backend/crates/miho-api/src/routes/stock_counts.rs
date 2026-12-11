@@ -27,7 +27,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
@@ -350,7 +350,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let mut tx = state.db.begin().await?;
     let (code, status, _, _, version) = lock(&mut tx, &user, id).await?;
     require_status(&code, &status, "DRAFT", "nháp")?;
-    if req.version.is_some_and(|v| v != version) {
+    if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     validate(&mut tx, &user, &req).await?;
@@ -662,10 +662,12 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 
     let (mut surplus, mut shortage) = (Vec::new(), Vec::new());
     let mut serial_diff = Vec::new();
+    // Biến động và giá vốn đọc khoá (bản mới nhất): đọc thường theo ảnh chụp chụp lúc đọc dòng, trước khi chờ khoá SKU,
+    // nên không thấy phiếu cùng SKU commit trong lúc chờ.
     for (line_id, variant, sku, tracking, unit, lot, lot_no, st, system_qty, counted) in &lines {
         let (moves,): (Decimal,) = sqlx::query_as(
             "SELECT COALESCE(SUM(qty_in - qty_out), 0) FROM stock_moves
-              WHERE id > ? AND variant_id = ? AND warehouse_id = ? AND lot_id <=> ? AND stock_status = ?",
+              WHERE id > ? AND variant_id = ? AND warehouse_id = ? AND lot_id <=> ? AND stock_status = ? FOR SHARE",
         )
         .bind(mark)
         .bind(variant)
@@ -674,10 +676,11 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
         .bind(st)
         .fetch_one(&mut *tx)
         .await?;
-        let (unit_cost,): (Decimal,) = sqlx::query_as("SELECT COALESCE((SELECT unit_cost FROM avg_costs WHERE variant_id = ?), 0)")
+        let unit_cost: Decimal = sqlx::query_scalar("SELECT unit_cost FROM avg_costs WHERE variant_id = ? FOR SHARE")
             .bind(variant)
-            .fetch_one(&mut *tx)
-            .await?;
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_default();
         let (diff, value) = difference(*counted, *system_qty, moves, unit_cost);
         sqlx::query(
             "UPDATE stock_count_lines SET moves_after_snapshot = ?, diff_qty = ?, unit_cost = ?, diff_value = ? WHERE id = ?",

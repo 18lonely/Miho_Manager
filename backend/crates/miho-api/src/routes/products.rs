@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{signed_url, thumb_url};
 use crate::state::AppState;
@@ -759,7 +759,7 @@ async fn update(
     user.require("product.product.update")?;
     let base = validate(&mut req)?;
     let before = load_detail(&state, id).await?;
-    if req.version.is_some_and(|v| v != before.product.version) {
+    if require_version(req.version)? != before.product.version {
         return Err(AppError::Conflict("Sản phẩm đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     // Đổi ĐVT cơ sở / kiểu theo dõi sau khi có chứng từ kho sẽ làm sai số lượng và lô/serial đã ghi.
@@ -781,11 +781,11 @@ async fn update(
     let code = req.code.clone().unwrap_or_else(|| before.product.code.clone());
 
     let mut tx = state.db.begin().await?;
-    sqlx::query(
+    let n = sqlx::query(
         "UPDATE products SET code = ?, name = ?, category_id = ?, brand_id = ?, base_unit_id = ?, tracking_type = ?,
                 expiry_warning_days = ?, sale_tax_rate_id = ?, purchase_tax_rate_id = ?, description = ?, is_active = ?,
                 updated_by = ?, version = version + 1
-          WHERE id = ?",
+          WHERE id = ? AND version = ?",
     )
     .bind(&code)
     .bind(&req.name)
@@ -800,8 +800,13 @@ async fn update(
     .bind(req.is_active.unwrap_or(true))
     .bind(user.id)
     .bind(id)
+    .bind(before.product.version)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::Conflict("Sản phẩm đã được người khác cập nhật, vui lòng tải lại".into()).into());
+    }
     save_children(&mut tx, id, &code, base, &req).await?;
     req.code = Some(code.clone());
     log_change(&mut *tx, &user.actor, "UPDATE", "product", "product", id, Some(&code), Some(json!(before)), Some(json!(req)))

@@ -27,7 +27,7 @@ use sqlx::types::Json as SqlJson;
 use sqlx::{Executor, MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require_version, Page, PageQuery, COUNT_CAP};
 use crate::error::{ApiError, ApiResult};
 use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
@@ -945,7 +945,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict(format!("Đơn {} đã xác nhận, mở lại về Nháp để sửa", before.header.code)).into());
     }
     let p = prepare(&state, &user, &req).await?;
-    let version = req.version.unwrap_or(before.header.version);
+    let version = require_version(req.version)?;
     let mut tx = state.db.begin().await?;
     let n = sqlx::query(
         "UPDATE sales_orders SET status = 'DRAFT', approval_status = 'NONE', updated_by = ?, version = version + 1

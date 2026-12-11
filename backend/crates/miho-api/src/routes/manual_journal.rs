@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::AuthUser;
-use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
+use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::state::AppState;
@@ -332,7 +332,7 @@ async fn lock(tx: &mut Tx<'_>, id: u64, allowed: &[&str]) -> ApiResult<Locked> {
 }
 
 fn check_version(req: Option<u32>, x: &Locked) -> ApiResult<()> {
-    if req.is_some_and(|v| v != x.version) {
+    if require_version(req)? != x.version {
         return Err(AppError::Conflict("Bút toán đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     Ok(())

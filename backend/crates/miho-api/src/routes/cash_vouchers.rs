@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::auth::{AuthUser, DataScope};
-use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, Page, PageQuery, COUNT_CAP};
+use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require_version, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::routes::cod_settlements::refresh_received;
 use crate::routes::sales_orders::{exchange_credit, refresh_payment};
@@ -598,7 +598,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let mut tx = state.db.begin().await?;
     let n = sqlx::query("UPDATE cash_vouchers SET version = version + 1 WHERE id = ? AND status = 'DRAFT' AND version = ?")
         .bind(id)
-        .bind(req.version.unwrap_or(before.header.version))
+        .bind(require_version(req.version)?)
         .execute(&mut *tx)
         .await?
         .rows_affected();

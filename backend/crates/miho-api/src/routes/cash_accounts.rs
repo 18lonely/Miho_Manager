@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::AuthUser;
-use crate::common::{log_change, non_empty, CursorPage};
+use crate::common::{log_change, non_empty, require_version, CursorPage};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -197,7 +197,7 @@ async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, req: &Req) -> 
         .bind(req.is_default)
         .bind(req.is_active);
     if let Some(id) = id {
-        query = query.bind(id).bind(req.version.unwrap_or_default());
+        query = query.bind(id).bind(require_version(req.version)?);
     }
     let r = query.execute(&mut *tx).await?;
     let new_id = match id {
