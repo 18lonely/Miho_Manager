@@ -851,6 +851,16 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
     let in_open = |d: NaiveDate| periods.iter().any(|(_, s, e)| *s <= d && d <= *e);
     let ids = periods.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(",");
 
+    // Chứng từ nguồn đọc theo ảnh chụp của giao dịch, có thể chụp trước khi khoá được kỳ (ghi lùi ngày đọc chứng từ
+    // trước). Giao dịch khác ghi sổ và commit trong khoảng đó thì ảnh chụp không thấy nguồn của nó, còn lệnh xoá bên
+    // dưới thì vẫn xoá bút toán của nó: so số bút toán theo ảnh chụp với số thực (đọc khoá), lệch thì báo thử lại.
+    let count = format!("SELECT COUNT(*) FROM journal_entries WHERE {AUTO_ENTRY} AND period_id IN ({ids})");
+    let (seen,): (i64,) = sqlx::query_as(&count).fetch_one(&mut **tx).await?;
+    let (actual,): (i64,) = sqlx::query_as(&format!("{count} FOR SHARE")).fetch_one(&mut **tx).await?;
+    if seen != actual {
+        return Err(AppError::Conflict("Có chứng từ vừa ghi sổ cùng lúc, vui lòng thử lại".into()));
+    }
+
     // Gỡ liên kết đảo trước (khoá ngoại tự tham chiếu) rồi xoá; dòng bút toán xoá theo ON DELETE CASCADE.
     sqlx::query(&format!("UPDATE journal_entries SET reversal_of_id = NULL WHERE {AUTO_ENTRY} AND period_id IN ({ids})"))
         .execute(&mut **tx)

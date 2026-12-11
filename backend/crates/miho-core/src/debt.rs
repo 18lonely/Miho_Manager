@@ -3,9 +3,11 @@
 //! Phải thu (AR): Nợ = tăng phải thu (đơn đã giao, hoàn tiền KH), Có = giảm (thu tiền).
 //! Phải trả (AP): Có = tăng phải trả (nhập kho mua), Nợ = giảm (trả tiền NCC). Chạy TRONG giao dịch của chứng từ.
 
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use sqlx::{MySql, Transaction};
+use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::{AppError, AppResult};
 
@@ -92,13 +94,30 @@ pub async fn settle(tx: &mut Tx<'_>, a: u64, b: u64, amount: Decimal, date: Naiv
     ))
 }
 
+/// Khoá các dòng công nợ theo id tăng dần, cùng thứ tự với `settle`. Mọi hàm cấn trừ / bỏ cấn trừ khoá dòng công nợ
+/// trước rồi mới đụng `debt_settlements`, để thu tiền và huỷ cấn trừ cùng lúc trên một khoản nợ không deadlock.
+async fn lock_entries(tx: &mut Tx<'_>, ids: &BTreeSet<u64>) -> AppResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut qb = QueryBuilder::<MySql>::new("SELECT id FROM debt_entries WHERE id IN (");
+    let mut sep = qb.separated(", ");
+    for id in ids {
+        sep.push_bind(*id);
+    }
+    qb.push(") ORDER BY id FOR UPDATE");
+    qb.build().fetch_all(&mut **tx).await?;
+    Ok(())
+}
+
 /// Bỏ một lần cấn trừ (huỷ phiếu cấn trừ công nợ): trả lại phần còn mở cho cả hai dòng.
 pub async fn unsettle(tx: &mut Tx<'_>, settlement: u64) -> AppResult<()> {
+    let find = "SELECT debit_entry_id, credit_entry_id, amount FROM debt_settlements WHERE id = ?";
+    // Hai dòng công nợ của một lần cấn trừ không đổi: đọc thường để biết cần khoá dòng nào, khoá xong mới khoá cấn trừ.
+    let (debit, credit, _): (u64, u64, Decimal) = sqlx::query_as(find).bind(settlement).fetch_one(&mut **tx).await?;
+    lock_entries(tx, &BTreeSet::from([debit, credit])).await?;
     let (debit, credit, amount): (u64, u64, Decimal) =
-        sqlx::query_as("SELECT debit_entry_id, credit_entry_id, amount FROM debt_settlements WHERE id = ? FOR UPDATE")
-            .bind(settlement)
-            .fetch_one(&mut **tx)
-            .await?;
+        sqlx::query_as(&format!("{find} FOR UPDATE")).bind(settlement).fetch_one(&mut **tx).await?;
     sqlx::query("UPDATE debt_entries SET open_amount = open_amount + ? WHERE id IN (?, ?)")
         .bind(amount)
         .bind(debit)
@@ -111,14 +130,21 @@ pub async fn unsettle(tx: &mut Tx<'_>, settlement: u64) -> AppResult<()> {
 
 /// Bỏ mọi cấn trừ của một dòng công nợ (huỷ chứng từ): trả lại phần còn mở cho cả hai phía.
 pub async fn unsettle_all(tx: &mut Tx<'_>, entry: u64) -> AppResult<()> {
-    let rows: Vec<(u64, u64, u64, Decimal)> = sqlx::query_as(
-        "SELECT id, debit_entry_id, credit_entry_id, amount FROM debt_settlements
-          WHERE debit_entry_id = ? OR credit_entry_id = ? FOR UPDATE",
-    )
-    .bind(entry)
-    .bind(entry)
-    .fetch_all(&mut **tx)
-    .await?;
+    // Chỉ tìm theo index của phía dòng này (dòng bên Nợ chỉ nằm ở debit_entry_id và ngược lại), không dùng OR: đọc khoá
+    // chỉ khoá khoảng quanh dòng này, không quét cả bảng hay khoá khoảng cuối index chặn mọi lần cấn trừ mới.
+    let (is_debit,): (bool,) = sqlx::query_as("SELECT debit > 0 FROM debt_entries WHERE id = ?").bind(entry).fetch_one(&mut **tx).await?;
+    let col = if is_debit { "debit_entry_id" } else { "credit_entry_id" };
+    let find = format!("SELECT id, debit_entry_id, credit_entry_id, amount FROM debt_settlements WHERE {col} = ?");
+    // Đọc thường để biết các dòng đối ứng, khoá chúng cùng dòng này theo id tăng dần rồi mới đọc khoá các lần cấn trừ.
+    // Lần cấn trừ ghi trước khi khoá mà ảnh chụp không thấy thì đọc khoá lấy được, khoá thêm dòng đối ứng của nó.
+    let seen: Vec<(u64, u64, u64, Decimal)> = sqlx::query_as(&find).bind(entry).fetch_all(&mut **tx).await?;
+    let mut locked: BTreeSet<u64> = seen.iter().flat_map(|r| [r.1, r.2]).collect();
+    locked.insert(entry);
+    lock_entries(tx, &locked).await?;
+    let rows: Vec<(u64, u64, u64, Decimal)> =
+        sqlx::query_as(&format!("{find} FOR UPDATE")).bind(entry).fetch_all(&mut **tx).await?;
+    let extra: BTreeSet<u64> = rows.iter().flat_map(|r| [r.1, r.2]).filter(|id| !locked.contains(id)).collect();
+    lock_entries(tx, &extra).await?;
     for (id, debit, credit, amount) in rows {
         sqlx::query("UPDATE debt_entries SET open_amount = open_amount + ? WHERE id IN (?, ?)")
             .bind(amount)
