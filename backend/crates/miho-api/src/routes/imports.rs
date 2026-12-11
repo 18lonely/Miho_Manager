@@ -1709,6 +1709,22 @@ async fn check_debts(
         .iter()
         .filter_map(|p| p.phone.as_deref().map(|ph| (ph, p)))
         .collect();
+    // Số dư đầu kỳ đã ghi của các đối tác trong file, để chặn import lại cùng file (công nợ đầu kỳ nhân đôi).
+    // Trong một file nhiều dòng giống nhau vẫn hợp lệ (nhiều hoá đơn), chỉ so với dòng đã có trong sổ.
+    let mut existing: HashSet<(u64, NaiveDate, Decimal, Decimal, String)> = HashSet::new();
+    if !found.is_empty() {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "SELECT partner_id, doc_date, debit, credit, COALESCE(description, '') FROM debt_entries
+              WHERE doc_type = 'OPENING' AND side = ",
+        );
+        qb.push_bind(side).push(" AND partner_id IN (");
+        let mut sep = qb.separated(", ");
+        for p in &found {
+            sep.push_bind(p.id);
+        }
+        qb.push(")");
+        existing = qb.build_query_as().fetch_all(&state.db).await?.into_iter().collect();
+    }
 
     let mut errors: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
     let mut ready: Vec<OpeningReq> = Vec::with_capacity(rows.len());
@@ -1749,14 +1765,22 @@ async fn check_debts(
         let doc_date = date_cell(g("doc_date"), "Ngày số dư", e);
         let due_date = date_cell(g("due_date"), "Hạn thanh toán", e);
         if let (Some(p), Some(doc_date)) = (partner, doc_date) {
-            ready.push(OpeningReq {
+            let req = OpeningReq {
                 side: side.into(),
                 partner_id: p.id,
                 amount,
                 doc_date,
                 due_date,
                 description: opt(g("description")),
-            });
+            };
+            let (debit, credit, description) = debts::opening_entry(side, &req);
+            if !amount.is_zero() && existing.contains(&(p.id, doc_date, debit, credit, description)) {
+                e.push(format!(
+                    "Đối tác {} đã có số dư đầu kỳ y hệt dòng này (ngày, số tiền, diễn giải); file có thể đã được import",
+                    p.code
+                ));
+            }
+            ready.push(req);
         }
     }
     Ok(Checked {
@@ -1907,6 +1931,34 @@ mod tests {
             row(6, &[("code", "SP2"), ("name", "Quần")]),
         ];
         assert_eq!(group_rows(&rows), vec![vec![0, 1], vec![2, 3], vec![4]]);
+    }
+
+    /// Khoá kiểm trùng số dư đầu kỳ: số tiền đọc từ CSDL (2 chữ số lẻ) phải khớp số đã làm tròn đồng khi import.
+    #[test]
+    fn opening_duplicate_key() {
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let req = |amount: &str, description: Option<&str>| OpeningReq {
+            side: "AR".into(),
+            partner_id: 7,
+            amount: Decimal::from_str(amount).unwrap(),
+            doc_date: date,
+            due_date: None,
+            description: description.map(str::to_string),
+        };
+        let stored: HashSet<(u64, NaiveDate, Decimal, Decimal, String)> = [
+            (7, date, Decimal::new(150_000_000, 2), Decimal::new(0, 2), "Số dư công nợ đầu kỳ".to_string()),
+            (7, date, Decimal::new(0, 2), Decimal::new(20_000, 2), "KH trả trước".to_string()),
+        ]
+        .into();
+        let key = |r: &OpeningReq| {
+            let (d, c, s) = debts::opening_entry("AR", r);
+            (7, date, d, c, s)
+        };
+        assert!(stored.contains(&key(&req("1500000.4", None))));
+        assert!(stored.contains(&key(&req("-200", Some("KH trả trước")))));
+        // Khác diễn giải / số tiền / dấu thì không coi là trùng.
+        assert!(!stored.contains(&key(&req("1500000", Some("HĐ 001")))));
+        assert!(!stored.contains(&key(&req("200", Some("KH trả trước")))));
     }
 
     #[test]

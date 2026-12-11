@@ -1137,6 +1137,9 @@ pub async fn post_document_recost(tx: &mut Tx<'_>, doc_id: u64, user_id: Option<
                 let fifo = consume_layers(tx, l, doc.warehouse_id, origin).await?;
                 let (purchase, landed) = match method {
                     _ if origin.is_some() => fifo,
+                    // Xuất hết tồn SKU: lấy toàn bộ giá trị còn lại (khớp sổ cái) như bình quân, không để sót phần lẻ
+                    // do đơn giá lớp giá chỉ giữ 4 chữ số (giá nhập / chi phí mua chia theo số lượng). Phát lại ở recost.rs.
+                    CostMethod::Fifo if l.base_qty >= state.qty => (state.purchase_value, state.landed_value),
                     CostMethod::Fifo => fifo,
                     CostMethod::AvgMoving => state.avg_value(l.base_qty),
                     CostMethod::AvgPeriod => {

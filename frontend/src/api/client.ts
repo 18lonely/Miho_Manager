@@ -57,7 +57,7 @@ export const api = axios.create({ baseURL: '/api/v1', withCredentials: true, tim
 const idemKeys = new Map<string, string>();
 type IdemConfig = InternalAxiosRequestConfig & { _idemSig?: string };
 
-function newKey() {
+export function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 }

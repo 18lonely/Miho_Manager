@@ -5,8 +5,9 @@
 //! - Nhập (giá nhập), phiếu đảo phiếu nhập giữ nguyên giá trị; xuất tính lại theo phương pháp của kỳ.
 //! - Xuất serial và trả NCC theo phiếu nhập gốc giữ đúng lớp giá đang lấy; xuất khác lấy lại FIFO theo ngày lớp (lô: trong lô).
 //! - Khách trả hàng / phiếu đảo của dòng xuất được phát lại thì hoàn về lớp giá và giá vốn mới của dòng xuất đó.
-//! - Số dư giá trị lúc mốc = hiện tại − tác động đã ghi của các phát sinh từ mốc (lần xuất hết hàng đưa số dư về 0 không
-//!   tua lại được phần lẻ do làm tròn).
+//! - Số dư giá trị lúc mốc = hiện tại − tác động đã ghi của các phát sinh từ mốc (FIFO / bình quân di động xuất hết hàng
+//!   lấy toàn bộ giá trị còn lại nên tua lại đúng; bình quân cuối kỳ xuất hết hàng đưa số dư về 0 không tua lại được
+//!   phần lẻ do làm tròn).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -199,6 +200,8 @@ pub fn replay(layers: &[Layer], avg: AvgState, events: &[Event]) -> Result<Outco
                 let fifo = (money(p), money(l));
                 let (purchase, landed) = match e.method {
                     _ if *layer_cost => fifo,
+                    // Như engine: xuất hết tồn SKU thì lấy toàn bộ giá trị còn lại, không sót phần lẻ của đơn giá lớp giá.
+                    CostMethod::Fifo if e.qty >= state.qty => (state.purchase_value, state.landed_value),
                     CostMethod::Fifo => fifo,
                     CostMethod::AvgMoving => state.avg_value(e.qty),
                     CostMethod::AvgPeriod => {
@@ -343,6 +346,25 @@ mod tests {
         assert_eq!(out.lines[&10].total(), d(890));
         assert_eq!(out.remaining[&2], d(7));
         assert_eq!(out.avg.value(), d(910));
+    }
+
+    /// FIFO xuất hết tồn: nhập 300 với giá trị 100.000 (đơn giá lớp làm tròn 333,3333), xuất cả 300 phải lấy đủ
+    /// 100.000 theo số dư giá trị, không phải 300 × 333,3333 = 99.999,99 (sót 0,01 treo trên TK hàng tồn kho).
+    #[test]
+    fn fifo_issue_all_takes_remaining_value() {
+        let unit = Decimal::new(3_333_333, 4);
+        let layers = vec![Layer { id: 1, lot_id: None, date: day(1), qty_in: d(300), remaining: d(0), unit_purchase: unit, unit_landed: Decimal::ZERO }];
+        let events = vec![ev(10, 300, 100_000, vec![(1, -300)], free())];
+        let out = replay(&layers, AvgState::default(), &events).unwrap();
+        assert_eq!(out.lines[&10].purchase, d(100_000));
+        assert_eq!(out.avg, AvgState::default());
+
+        // Xuất một phần vẫn theo lớp giá.
+        let layers = vec![Layer { remaining: d(100), ..layers[0].clone() }];
+        let events = vec![ev(10, 200, 66_666, vec![(1, -200)], free())];
+        let avg = AvgState { qty: d(100), purchase_value: d(33_334), landed_value: Decimal::ZERO };
+        let out = replay(&layers, avg, &events).unwrap();
+        assert_eq!(out.lines[&10].purchase, Decimal::new(6_666_666, 2));
     }
 
     /// Bình quân di động: nhập 10 × 100, xuất 5 ngày 5 (500). Ghi lùi ngày 3 nhập 10 × 160 → xuất ngày 5 = 5 × 130.

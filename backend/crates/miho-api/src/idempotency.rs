@@ -69,6 +69,18 @@ fn replay(entry: Option<Entry>, target: &str) -> Response {
     res
 }
 
+/// Phản hồi lưu thay cho phản hồi thành công quá lớn: lần gửi lại nhận 409 báo yêu cầu đã xử lý xong.
+async fn done_too_large() -> Option<Saved> {
+    let res = ApiError(AppError::Conflict("Yêu cầu này đã được xử lý xong; tải lại trang để xem kết quả".into())).into_response();
+    let (parts, body) = res.into_parts();
+    let bytes = to_bytes(body, MAX_BODY).await.ok()?;
+    Some(Saved {
+        status: parts.status.as_u16(),
+        content_type: parts.headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string),
+        body: String::from_utf8(bytes.to_vec()).ok()?,
+    })
+}
+
 /// Middleware: chỉ áp cho POST có header `Idempotency-Key` và access token hợp lệ (không có token thì để handler trả 401).
 /// Redis lỗi thì bỏ qua (fail-open) như rate limit.
 pub async fn idempotency(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -128,21 +140,25 @@ pub async fn idempotency(State(state): State<AppState>, req: Request, next: Next
         return res;
     }
     let (parts, body) = res.into_parts();
-    let bytes = match to_bytes(body, MAX_BODY).await {
+    // Đọc hết phản hồi (handler đã dựng xong trong bộ nhớ): giới hạn ở đây mà vượt thì trả 500 dù chứng từ đã commit
+    // (vd kết quả import nhiều dòng), người dùng gửi lại sẽ ghi trùng.
+    let bytes = match to_bytes(body, usize::MAX).await {
         Ok(b) => b,
         Err(e) => {
             let _: redis::RedisResult<()> = conn.del(&rkey).await;
             return ApiError(AppError::Internal(anyhow::anyhow!("idempotency: không đọc được phản hồi: {e}"))).into_response();
         }
     };
-    let saved = std::str::from_utf8(&bytes).ok().map(|body| Entry {
-        target,
-        done: Some(Saved {
+    let saved = match std::str::from_utf8(&bytes) {
+        Ok(body) if bytes.len() <= MAX_BODY => Some(Saved {
             status: parts.status.as_u16(),
             content_type: parts.headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string),
             body: body.to_string(),
         }),
-    });
+        // Phản hồi quá lớn để lưu (hoặc không phải văn bản): vẫn đánh dấu đã xong, gửi lại thì báo đã xử lý thay vì chạy lại handler.
+        _ => done_too_large().await,
+    };
+    let saved = saved.map(|done| Entry { target, done: Some(done) });
     let stored = match saved.and_then(|e| serde_json::to_string(&e).ok()) {
         Some(s) => conn.set_ex::<_, _, ()>(&rkey, s, DONE_TTL_SECS).await,
         None => conn.del::<_, ()>(&rkey).await,
@@ -182,5 +198,16 @@ mod tests {
         assert_eq!(res.status(), StatusCode::CREATED);
         assert_eq!(res.headers()["idempotent-replayed"], "true");
         assert_eq!(res.headers()[CONTENT_TYPE], "application/json");
+    }
+
+    /// Phản hồi thành công quá lớn: lần gửi lại nhận 409 "đã xử lý xong", không chạy lại handler.
+    #[tokio::test]
+    async fn too_large_replays_conflict() {
+        let t = "POST /api/v1/imports/stock_receipt/commit";
+        let done = done_too_large().await.expect("dựng được phản hồi thay thế");
+        assert!(done.body.contains("đã được xử lý xong"));
+        let res = replay(Some(Entry { target: t.into(), done: Some(done) }), t);
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert_eq!(res.headers()["idempotent-replayed"], "true");
     }
 }

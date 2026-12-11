@@ -340,14 +340,24 @@ async fn create_opening(State(state): State<AppState>, user: AuthUser, Json(req)
     Ok(Json(json!({ "id": id })))
 }
 
+/// (Nợ, Có, diễn giải) của dòng công nợ đầu kỳ; dùng chung cho ghi sổ và kiểm dòng trùng khi import Excel.
+pub(crate) fn opening_entry(side: &str, req: &OpeningReq) -> (Decimal, Decimal, String) {
+    let amount = req.amount.round_dp(0);
+    // Phải thu dương → bên Nợ; phải trả dương → bên Có.
+    let on_debit = (side == "AR") == (amount > Decimal::ZERO);
+    let abs = amount.abs();
+    let description = non_empty(req.description.as_deref()).unwrap_or("Số dư công nợ đầu kỳ").to_string();
+    if on_debit {
+        (abs, Decimal::ZERO, description)
+    } else {
+        (Decimal::ZERO, abs, description)
+    }
+}
+
 /// Ghi một dòng công nợ đầu kỳ (đã kiểm phía, số dư khác 0 sau làm tròn, quyền xem đối tác); dùng chung cho form và import Excel.
 pub(crate) async fn insert_opening(tx: &mut Transaction<'_, MySql>, user: &AuthUser, req: &OpeningReq) -> ApiResult<u64> {
     let side = parse_side(&req.side)?;
-    let amount = req.amount.round_dp(0);
-    let positive = amount > Decimal::ZERO;
-    // Phải thu dương → bên Nợ; phải trả dương → bên Có.
-    let on_debit = (side == "AR") == positive;
-    let abs = amount.abs();
+    let (debit, credit, description) = opening_entry(side, req);
     let code = format!("SDĐK-{}", req.doc_date.format("%d%m%Y"));
     let id = add_entry(tx, NewEntry {
         partner_id: req.partner_id,
@@ -357,9 +367,9 @@ pub(crate) async fn insert_opening(tx: &mut Transaction<'_, MySql>, user: &AuthU
         doc_code: &code,
         doc_date: req.doc_date,
         due_date: req.due_date.or(Some(req.doc_date)),
-        debit: if on_debit { abs } else { Decimal::ZERO },
-        credit: if on_debit { Decimal::ZERO } else { abs },
-        description: non_empty(req.description.as_deref()).unwrap_or("Số dư công nợ đầu kỳ").to_string(),
+        debit,
+        credit,
+        description,
         period_id: None,
     })
     .await?;

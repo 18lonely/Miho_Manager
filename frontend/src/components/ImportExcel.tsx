@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, App, Button, DatePicker, Input, Modal, Popconfirm, Space, Switch, Table, Typography, Upload } from 'antd';
 import { DownloadSimple, FileXls, UploadSimple } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { api, problemOf } from '@/api/client';
+import { api, newKey, problemOf } from '@/api/client';
 import { LookupSelect, RefSelect } from '@/components/common';
 
 export type ImportKind = 'customer' | 'supplier' | 'product' | 'stock_receipt' | 'debt_receivable' | 'debt_payable'
@@ -56,6 +56,9 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
   const stock = kind === 'stock_receipt';
   const debt = kind === 'debt_receivable' || kind === 'debt_payable';
   const prices = kind === 'price_list';
+  // Client chỉ tự gắn Idempotency-Key cho POST JSON: ghi import (multipart, có thể chạy lâu) dùng một khoá cho mỗi lần
+  // chọn file, nên bấm lại sau khi hết thời gian chờ không ghi lần hai (API trả lại kết quả lần đầu).
+  const commitKey = useMemo(() => newKey(), [file]);
 
   const post = async (step: 'validate' | 'commit', f: File) => {
     const fd = new FormData();
@@ -69,7 +72,8 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
           note: head.note.trim() || undefined,
         }
         : prices ? { price_list_id: priceListId } : undefined;
-    return (await api.post<Preview>(`/imports/${kind}/${step}`, fd, { timeout: 300_000, params })).data;
+    const headers = step === 'commit' ? { 'Idempotency-Key': commitKey } : undefined;
+    return (await api.post<Preview>(`/imports/${kind}/${step}`, fd, { timeout: 300_000, params, headers })).data;
   };
 
   const check = useMutation({
