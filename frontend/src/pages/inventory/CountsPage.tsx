@@ -266,19 +266,19 @@ export default function CountsPage() {
         )}>
         {!detail || detail.status === 'DRAFT' ? (
           <Form form={form} layout="vertical" disabled={!editable} onValuesChange={() => setFormDirty(true)}>
-            <Row gutter={12}>
-              <Col span={6}>
+            <Row gutter={[12, 0]}>
+              <Col xs={24} md={8}>
                 <Form.Item name="warehouse_id" label="Kho" rules={[{ required: true, message: 'Chọn kho' }]}>
                   <RefSelect catalog="warehouses" onChange={() => scope === 'LOCATION' && form.setFieldValue('scope_ids', [])} />
                 </Form.Item>
               </Col>
-              <Col span={6}>
+              <Col xs={24} md={8}>
                 <Form.Item name="scope_type" label="Phạm vi">
-                  <Radio.Group optionType="button" onChange={() => form.setFieldValue('scope_ids', [])}
+                  <Radio.Group className="miho-radio-group-wrap" optionType="button" onChange={() => form.setFieldValue('scope_ids', [])}
                     options={Object.entries(SCOPE).map(([value, label]) => ({ value, label }))} />
                 </Form.Item>
               </Col>
-              <Col span={12}>
+              <Col xs={24} md={8}>
                 {scope === 'CATEGORY' && (
                   <Form.Item name="scope_ids" label="Danh mục (gồm danh mục con)" rules={[{ required: true, message: 'Chọn danh mục' }]}>
                     <RefSelect catalog="product-categories" mode="multiple" />
@@ -302,9 +302,9 @@ export default function CountsPage() {
               <Alert type="info" showIcon style={{ marginBottom: 12 }}
                 message="Nhập SL thực đếm theo ĐVT cơ sở rồi bấm Lưu số đếm (nhiều người có thể đếm song song các dòng khác nhau). Hàng có mà sổ không có: Thêm dòng." />
             )}
-            <Descriptions size="small" column={4} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} bordered className="miho-mb-3">
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
-              <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
+              <Descriptions.Item label="Trạng thái">{STATUS[detail.status] ?? detail.status}</Descriptions.Item>
               <Descriptions.Item label="Kho">{detail.warehouse_name}</Descriptions.Item>
               <Descriptions.Item label="Phạm vi">{SCOPE[detail.scope_type]}</Descriptions.Item>
               <Descriptions.Item label="Chụp sổ">{fmtDateTime(detail.snapshot_at)}</Descriptions.Item>
@@ -325,7 +325,7 @@ export default function CountsPage() {
               </Typography.Text>
             </Space>
             <Table<CountLine>
-              rowKey="id" size="small" dataSource={lines} pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
+              rowKey="id" size="small" dataSource={lines} scroll={{ x: 'max-content' }} pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
               columns={[
                 { title: 'Vị trí', dataIndex: 'location_code', width: 80 },
                 { title: 'SKU', dataIndex: 'sku', width: 120 },

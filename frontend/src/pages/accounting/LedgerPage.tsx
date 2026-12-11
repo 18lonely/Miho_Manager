@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, DatePicker, Select, Space, Tabs, Typography } from 'antd';
+import { App, Button, Card, Select, Space, Tabs, Typography } from 'antd';
 import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { api, problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged, useOptions } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface TbRow {
   id: number;
@@ -159,16 +160,16 @@ export default function LedgerPage() {
   ];
   const ledgerTab = (
     <>
-      <Space style={{ marginBottom: 12 }}>
-        <Select style={{ width: 360 }} showSearch optionFilterProp="label" placeholder="Chọn tài khoản (gồm TK con)"
+      <div className="miho-ledger-toolbar">
+        <Select className="miho-select-ledger" showSearch optionFilterProp="label" placeholder="Chọn tài khoản (gồm TK con)"
           value={account} onChange={setAccount}
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
-      </Space>
+      </div>
       <DataTable<LedgerLine> tableKey="ledger"
         rowKey="line_id" size="small" bordered loading={ledger.isFetching} dataSource={d?.items}
         pagination={false}
         footer={() => (
-          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Space className="miho-flex-end-full">
             <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
             <Button icon={<CaretLeft />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
             <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <CaretRight /></Button>
@@ -215,9 +216,8 @@ export default function LedgerPage() {
   return (
     <Card title="Sổ cái & Bảng cân đối phát sinh"
       extra={
-        <Space>
-          <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
-            onChange={(r) => { if (r?.[0] && r[1]) setRange([r[0], r[1]]); }} />
+        <Space wrap>
+          <ResponsiveRangePicker value={range} onChange={setRange} />
           <Button icon={<Printer />} onClick={print} loading={printing} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
         </Space>
       }>

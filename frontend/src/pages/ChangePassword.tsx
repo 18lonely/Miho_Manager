@@ -120,9 +120,11 @@ function ChangePasswordForm({
           <Input.Password autoComplete="new-password" />
         </Form.Item>
         {!hideSubmit && (
-          <Button type="primary" htmlType="submit" block loading={submitting}>
-            Đổi mật khẩu
-          </Button>
+          <div className="miho-pw-actions">
+            <Button type="primary" htmlType="submit" block loading={submitting}>
+              Đổi mật khẩu
+            </Button>
+          </div>
         )}
       </Form>
     </>
@@ -156,6 +158,7 @@ export function ChangePasswordPopup({ open, onClose }: { open: boolean; onClose:
 /** Trang đổi mật khẩu riêng — chỉ bắt buộc khi `must_change_password === true` ở lần đăng nhập đầu. */
 export default function ChangePassword() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [form] = Form.useForm<{ current: string; next: string; confirm?: string }>();
 
   return (
@@ -165,6 +168,11 @@ export default function ChangePassword() {
           Đổi mật khẩu
         </Typography.Title>
         <ChangePasswordForm form={form} onSuccess={() => navigate('/', { replace: true })} />
+        {!user?.must_change_password && (
+          <Button block className="miho-mt-2" onClick={() => navigate(-1)}>
+            Quay lại
+          </Button>
+        )}
       </Card>
     </div>
   );

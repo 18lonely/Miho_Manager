@@ -69,18 +69,22 @@ export default function CrudPopup({
     onClose();
   };
 
+  const footerClass = [
+    'miho-crud-footer',
+    isMobile ? 'miho-crud-footer--mobile' : '',
+    isMobile && variant === 'confirm' ? 'miho-crud-footer--mobile-confirm' : '',
+  ].filter(Boolean).join(' ');
+
+  // Chuẩn hoá 1 vị trí duy nhất: đưa nút hành động (`extra` hoặc `onOk`) xuống Footer cố định đáy popup
+  const moveExtraToFooter = footer === undefined && !onOk && Boolean(extra);
+  const headerExtra = moveExtraToFooter ? undefined : extra;
+
   const defaultFooter =
     footer !== undefined
       ? footer
       : onOk
         ? (
-          <div
-            className={[
-              'miho-crud-footer',
-              isMobile ? 'miho-crud-footer--mobile' : '',
-              isMobile && variant === 'confirm' ? 'miho-crud-footer--mobile-confirm' : '',
-            ].filter(Boolean).join(' ')}
-          >
+          <div className={footerClass}>
             {!hideCancel && (
               <Button block={isMobile && variant === 'confirm'} onClick={handleClose} disabled={confirmLoading}>
                 {cancelText}
@@ -98,7 +102,9 @@ export default function CrudPopup({
             </Button>
           </div>
         )
-        : null;
+        : moveExtraToFooter
+          ? <div className={footerClass}>{extra}</div>
+          : null;
 
   // Mobile (< 768px): luôn dùng Bottom Sheet / Full-screen Sheet
   if (isMobile) {
@@ -110,19 +116,17 @@ export default function CrudPopup({
         destroyOnHidden
         loading={loading}
         height={variant === 'wide' ? '92dvh' : 'auto'}
+        className="miho-crud-drawer"
         title={
-          <div>
+          <div className="miho-crud-drawer-title">
             <div className="miho-sheet-handle" />
-            <div>{title}</div>
+            <div className="miho-crud-drawer-title-text">{title}</div>
           </div>
         }
-        extra={extra}
+        extra={headerExtra}
         footer={defaultFooter}
         styles={{
           wrapper: { height: variant === 'wide' ? '92dvh' : 'auto', maxHeight: '92dvh' },
-          header: { paddingTop: 12 },
-          body: { padding: '16px', overflowX: 'hidden', overflowY: 'auto' },
-          footer: { padding: '12px 16px' },
         }}
       >
         {open ? children : null}
@@ -143,10 +147,10 @@ export default function CrudPopup({
       width={resolvedWidth}
       className={variant === 'wide' ? 'miho-crud-modal miho-crud-modal--wide' : 'miho-crud-modal'}
       title={
-        extra ? (
+        headerExtra ? (
           <div className="miho-crud-modal-title-row">
             <span>{title}</span>
-            <div className="miho-crud-modal-title-extra">{extra}</div>
+            <div className="miho-crud-modal-title-extra">{headerExtra}</div>
           </div>
         ) : (
           title

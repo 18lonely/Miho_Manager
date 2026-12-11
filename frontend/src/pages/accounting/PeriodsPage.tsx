@@ -52,6 +52,11 @@ const COST_METHOD: Record<string, string> = {
 
 const fmtDate = (d: string) => dayjs(d).format('DD/MM/YYYY');
 
+/** Định dạng các số nguyên/thập phân dài (>= 4 chữ số hoặc có phần thập phân) trong chuỗi mô tả từ API. */
+function formatDetailNumbers(text: string): string {
+  return text.replace(/(?<![\d.,-])(\d{4,}(?:\.\d+)?|\d+\.\d+)(?![\d.,])/g, (m) => fmtNumber(m));
+}
+
 function CheckIcon({ c }: { c: Check }) {
   if (c.ok) return <CheckCircle style={{ color: 'var(--color-comp-emerald)' }} />;
   if (c.blocking) return <XCircle style={{ color: 'var(--color-danger)' }} />;
@@ -92,7 +97,7 @@ function CloseModal({ period, onClose }: { period: Period; onClose: () => void }
                 <CheckIcon c={c} />
                 <div>
                   <b>{c.label}</b>
-                  <div><Typography.Text type="secondary">{c.detail}</Typography.Text></div>
+                  <div><Typography.Text type="secondary" className="tabular-nums">{formatDetailNumbers(c.detail)}</Typography.Text></div>
                   {c.items?.map(([label, n]) => <div key={label}>• {label}: {n}</div>)}
                 </div>
               </Space>
