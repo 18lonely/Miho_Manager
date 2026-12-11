@@ -6,6 +6,7 @@ import {
 import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
@@ -317,9 +318,9 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           { title: t.origin, dataIndex: 'origin_code', width: 140 },
           { title: t.partner, dataIndex: 'partner_name' },
           { title: 'Kho', dataIndex: 'warehouse_name', width: 150 },
-          { title: 'Ngày', dataIndex: 'return_date', width: 110 },
+          { title: 'Ngày', dataIndex: 'return_date', width: 115, render: (d: string) => (d ? dayjs(d).format('DD/MM/YYYY') : '') },
           { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (s: Status) => STATUS[s] },
-          { title: 'Hình thức', dataIndex: 'settlement', width: 170, render: (s: keyof typeof t.settlement | null) => (s ? t.settlement[s] : '') },
+          { title: 'Hình thức', dataIndex: 'settlement', width: 170, render: (s: keyof typeof t.settlement | null) => (s ? t.settlement[s] : '—') },
           { title: 'Giá trị trả', dataIndex: 'return_amount', width: 120, align: 'right', render: fmtNumber },
           ...(exchange ? [
             { title: 'Hàng mới', dataIndex: 'new_goods_amount', width: 120, align: 'right' as const, render: fmtNumber },

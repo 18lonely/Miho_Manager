@@ -43,27 +43,88 @@ const MODULES = [
   { value: 'auth', label: 'Đăng nhập' },
   { value: 'admin', label: 'Quản trị' },
   { value: 'catalog', label: 'Danh mục' },
+  { value: 'product', label: 'Sản phẩm' },
+  { value: 'partner', label: 'Đối tác' },
+  { value: 'sales', label: 'Bán hàng' },
+  { value: 'purchase', label: 'Mua hàng' },
+  { value: 'inventory', label: 'Kho' },
+  { value: 'cash', label: 'Quỹ' },
+  { value: 'debt', label: 'Công nợ' },
+  { value: 'expense', label: 'Chi phí' },
+  { value: 'accounting', label: 'Kế toán' },
+  { value: 'report', label: 'Báo cáo' },
+  { value: 'monitor', label: 'Giám sát' },
   { value: 'files', label: 'File' },
 ];
 
-/** So sánh trước/sau: chỉ hiện các trường thay đổi. */
+const FIELD_LABELS: Record<string, string> = {
+  id: 'Mã ID',
+  code: 'Mã',
+  name: 'Tên',
+  username: 'Tên đăng nhập',
+  full_name: 'Họ tên',
+  email: 'Email',
+  phone: 'Điện thoại',
+  address: 'Địa chỉ',
+  status: 'Trạng thái',
+  is_active: 'Đang sử dụng',
+  is_default: 'Mặc định',
+  note: 'Ghi chú',
+  description: 'Mô tả',
+  price_list_id: 'Bảng giá',
+  list_price: 'Giá niêm yết',
+  unit_price: 'Đơn giá',
+  total_amount: 'Tổng tiền',
+  discount_amount: 'Chiết khấu',
+  tax_amount: 'Thuế VAT',
+  warehouse_id: 'Kho',
+  customer_id: 'Khách hàng',
+  supplier_id: 'Nhà cung cấp',
+  partner_id: 'Đối tác',
+  category_id: 'Danh mục',
+  brand_id: 'Thương hiệu',
+  department_id: 'Phòng ban',
+  role_ids: 'Vai trò',
+  created_at: 'Thời điểm tạo',
+  updated_at: 'Thời điểm cập nhật',
+  deleted_at: 'Thời điểm xoá',
+  posted_at: 'Thời điểm ghi sổ',
+  cancelled_at: 'Thời điểm huỷ',
+  cancel_reason: 'Lý do huỷ',
+  locked_until: 'Khoá đến',
+  must_change_password: 'Bắt buộc đổi mật khẩu',
+};
+
+const ISO_DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+function formatDiffVal(v: unknown) {
+  if (v === null || v === undefined) return <Typography.Text type="secondary">—</Typography.Text>;
+  if (typeof v === 'boolean') return v ? 'Có' : 'Không';
+  if (typeof v === 'string' && ISO_DT_RE.test(v)) return fmtDateTime(v);
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+/** So sánh trước/sau: chỉ hiện các trường thay đổi, bản địa hoá tên trường & bọc cuộn ngang. */
 function Diff({ before, after }: { before: Record<string, unknown> | null; after: Record<string, unknown> | null }) {
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
-  const show = (v: unknown) => (v === null || v === undefined ? <Typography.Text type="secondary">—</Typography.Text> : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const changed = keys.filter((k) => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]));
   if (!changed.length) return <Typography.Text type="secondary">Không có dữ liệu thay đổi</Typography.Text>;
   return (
-    <Table
-      size="small"
-      pagination={false}
-      rowKey="k"
-      dataSource={changed.map((k) => ({ k, b: before?.[k], a: after?.[k] }))}
-      columns={[
-        { title: 'Trường', dataIndex: 'k', width: 200 },
-        { title: 'Trước', dataIndex: 'b', render: show },
-        { title: 'Sau', dataIndex: 'a', render: show },
-      ]}
-    />
+    <div className="miho-diff-scroll">
+      <Table
+        size="small"
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        rowKey="k"
+        dataSource={changed.map((k) => ({ k, label: FIELD_LABELS[k] ?? k, b: before?.[k], a: after?.[k] }))}
+        columns={[
+          { title: 'Trường', dataIndex: 'label', width: 200 },
+          { title: 'Trước', dataIndex: 'b', width: 280, render: formatDiffVal },
+          { title: 'Sau', dataIndex: 'a', width: 280, render: formatDiffVal },
+        ]}
+      />
+    </div>
   );
 }
 
@@ -100,14 +161,15 @@ export default function ActivityPage() {
           </Space>
         )}
         expandable={{
+          columnWidth: 48,
           expandedRowRender: (r) => (
-            <>
+            <div className="miho-activity-expand">
               <Diff before={r.before_data} after={r.after_data} />
-              <Descriptions size="small" column={1} style={{ marginTop: 8 }}>
-                <Descriptions.Item label="Thiết bị">{r.user_agent}</Descriptions.Item>
+              <Descriptions size="small" column={1} className="miho-mt-2">
+                <Descriptions.Item label="Thiết bị"><span className="miho-break-all">{r.user_agent}</span></Descriptions.Item>
                 <Descriptions.Item label="Mã yêu cầu">{r.request_id}</Descriptions.Item>
               </Descriptions>
-            </>
+            </div>
           ),
         }}
         columns={[

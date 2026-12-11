@@ -83,7 +83,7 @@ const money = {
   formatter: (x?: number) => fmtNumber(x as number),
   parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
 };
-const receiptLabel = (r: Receipt) => `${r.code} · ${r.po_code ?? ''} · ${r.supplier_name ?? ''} · ${fmtNumber(r.total_value)}`;
+const receiptLabel = (r: Receipt) => [r.code, r.po_code, r.supplier_name, fmtNumber(r.total_value)].filter(Boolean).join(' · ');
 
 /** Chi phí mua hàng (landed cost): phân bổ vào giá vốn các phiếu nhập theo đơn mua. */
 export default function LandedCostsPage() {
@@ -184,7 +184,7 @@ export default function LandedCostsPage() {
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
-          { title: 'Ngày', dataIndex: 'cost_date', width: 105, render: fmtDate },
+          { title: 'Ngày', dataIndex: 'cost_date', width: 118, render: fmtDate },
           { title: 'Phiếu nhập', dataIndex: 'receipt_codes', width: 220 },
           { title: 'NCC dịch vụ', dataIndex: 'partner_names', width: 200 },
           { title: 'Tiêu thức', dataIndex: 'basis', width: 120, render: (b) => BASIS[b] },

@@ -172,13 +172,12 @@ export default function BackupsPage() {
 
       <Card title="Lịch sử sao lưu" size="small">
         <DataTable<Run> tableKey="backup-runs" fillViewport={false} rowKey="id" size="small" dataSource={runs} loading={isFetching && !data} pagination={{ pageSize: 20 }}
-          scroll={{ x: 1100 }}
           columns={[
             { title: '#', dataIndex: 'id', width: 60 },
             { title: 'Bắt đầu', dataIndex: 'started_at', render: fmtDateTime, width: 150 },
             { title: 'Kết thúc', dataIndex: 'finished_at', render: fmtDateTime, width: 150 },
             {
-              title: 'Kiểu', dataIndex: 'trigger_type', width: 130,
+              title: 'Kiểu', dataIndex: 'trigger_type', width: 140,
               render: (t, r) => (t === 'MANUAL' ? `Chạy tay${r.created_by_name ? ` (${r.created_by_name})` : ''}` : 'Theo lịch'),
             },
             {
@@ -187,14 +186,14 @@ export default function BackupsPage() {
                 <Tooltip title={r.error}><Tag color={STATUS[s]?.color}>{STATUS[s]?.label ?? s}</Tag></Tooltip>
               ),
             },
-            { title: 'Dung lượng', dataIndex: 'size_bytes', render: fmtSize, width: 100, align: 'right' },
+            { title: 'Dung lượng', dataIndex: 'size_bytes', render: fmtSize, width: 110, align: 'right' },
             {
-              title: 'Bản sao', key: 'where',
+              title: 'Bản sao', key: 'where', width: 240,
               render: (_, r) => r.location && (
                 <Space direction="vertical" size={0}>
                   <Typography.Text type={r.file_exists ? undefined : 'secondary'} delete={!r.file_exists}>{fileName(r.location)}</Typography.Text>
-                  {r.remote_location && <Typography.Text type="secondary" style={{ fontSize: 12 }}>Drive: {r.remote_location}</Typography.Text>}
-                  {r.error && <Typography.Text type="danger" style={{ fontSize: 12 }}>{r.error}</Typography.Text>}
+                  {r.remote_location && <Typography.Text type="secondary" className="miho-text-xs">Drive: {r.remote_location}</Typography.Text>}
+                  {r.error && <Typography.Text type="danger" className="miho-text-xs">{r.error}</Typography.Text>}
                 </Space>
               ),
             },
@@ -203,13 +202,13 @@ export default function BackupsPage() {
               render: (_, r) => r.restore_status && (
                 <Space direction="vertical" size={0}>
                   <Tag color={STATUS[r.restore_status]?.color}>{STATUS[r.restore_status]?.label}</Tag>
-                  {r.restore_checked_at && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fmtDateTime(r.restore_checked_at)}</Typography.Text>}
-                  {r.restore_note && <Typography.Text type={r.restore_status === 'FAILED' ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>{r.restore_note}</Typography.Text>}
+                  {r.restore_checked_at && <Typography.Text type="secondary" className="miho-text-xs">{fmtDateTime(r.restore_checked_at)}</Typography.Text>}
+                  {r.restore_note && <Typography.Text type={r.restore_status === 'FAILED' ? 'danger' : 'secondary'} className="miho-text-xs">{r.restore_note}</Typography.Text>}
                 </Space>
               ),
             },
             {
-              title: '', key: 'act', width: 90, fixed: 'right',
+              title: '', key: 'act', width: 96, align: 'center', ellipsis: false,
               render: (_, r) => r.status === 'SUCCESS' && r.file_exists && (
                 <Space>
                   {can('monitor.backup.restore') && (

@@ -103,7 +103,7 @@ export default function CashAccountsPage() {
           { title: 'Số dư hiện tại', dataIndex: 'balance', width: 140, align: 'right', render: (v) => <b>{fmtNumber(v)}</b> },
           { title: 'Thủ quỹ', dataIndex: 'keeper_name', width: 150 },
           { title: 'Trạng thái', dataIndex: 'is_active', width: 110, render: (a) => <ActiveTag active={a} /> },
-          { key: 'a', width: 80, render: (_, r) => can('cash.account.delete') && (
+          { key: 'a', width: 88, align: 'center', ellipsis: false, render: (_, r) => can('cash.account.delete') && (
             <Popconfirm title={`Xoá quỹ ${r.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
               onConfirm={() => remove.mutateAsync(r.id)}>
               <Button size="small" danger>Xoá</Button>

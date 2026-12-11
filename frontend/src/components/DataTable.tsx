@@ -246,6 +246,17 @@ export default function DataTable<T extends object>({
 
   const [bodyHeight, setBodyHeight] = useState<number>(360);
   const [scrolled, setScrolled] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Đóng Popover Cài đặt bảng khi nhấn phím Esc
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settingsOpen]);
 
   // Phân trang nội bộ khi caller truyền pagination={undefined} (client-side) nhưng vẫn cần hiển thị trên footer cố định
   const [localPage, setLocalPage] = useState(1);
@@ -430,9 +441,9 @@ export default function DataTable<T extends object>({
 
   // Tính tổng chiều rộng các cột để scroll.x ổn định khi kéo cột (không co bóp cột kế bên)
   const totalWidth = useMemo(() => {
-    let sum = 44; // cột cài đặt
-    if (props.rowSelection) sum += 44;
-    if (props.expandable) sum += 44;
+    let sum = 48; // cột cài đặt
+    if (props.rowSelection) sum += 48;
+    if (props.expandable) sum += 48;
     for (const c of shown) {
       if ('children' in c && Array.isArray(c.children)) {
         for (const ch of c.children as ColumnType<T>[]) {
@@ -528,13 +539,21 @@ export default function DataTable<T extends object>({
 
   const settingsCol: ColumnType<T> = {
     key: '__settings',
-    width: 44,
+    width: 48,
     align: 'center',
+    className: 'miho-dt-settings-col',
     fixed: pinnedRight ? 'right' : undefined,
     ellipsis: false,
     title: (
-      <Popover trigger="click" placement="bottomRight" title="Cài đặt bảng" content={panel}>
-        <Tooltip title="Cài đặt cột & mật độ">
+      <Popover
+        trigger="click"
+        placement="bottomRight"
+        title="Cài đặt bảng"
+        content={panel}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+      >
+        <Tooltip title="Cài đặt cột & mật độ" open={settingsOpen ? false : undefined}>
           <Button
             type="text"
             size="small"
@@ -628,7 +647,22 @@ export default function DataTable<T extends object>({
 
   // Mobile Card View (< 768px) khi không có rowSelection phức tạp
   if (isMobile && mobileView === 'card' && !props.rowSelection) {
-    const flatCols = visible.filter(({ col }) => !('children' in col)) as { id: string; col: ColumnType<T> }[];
+    // Làm phẳng cả cột nhóm (ColumnGroupType) để không mất số liệu con (vd Bảng cân đối phát sinh)
+    const flatCols: { id: string; col: ColumnType<T>; label: string }[] = visible.flatMap(({ id, col }) => {
+      if ('children' in col && Array.isArray(col.children)) {
+        const groupTitle = typeof col.title === 'string' ? col.title : '';
+        return (col.children as ColumnType<T>[]).map((ch, j) => {
+          const cid = colId(ch, j);
+          const childTitle = colLabel(ch, cid);
+          return {
+            id: cid,
+            col: ch,
+            label: groupTitle ? `${groupTitle} · ${childTitle}` : childTitle,
+          };
+        });
+      }
+      return [{ id, col: col as ColumnType<T>, label: colLabel(col, id) }];
+    });
     const actionCols = flatCols.filter(({ id, col }) => isActionCol(col, id));
     const dataCols = flatCols.filter(({ id, col }) => !isActionCol(col, id));
     const headCol = dataCols[0];
@@ -666,12 +700,12 @@ export default function DataTable<T extends object>({
                       {statusCol && <div>{renderCell(statusCol.col, row, idx)}</div>}
                     </div>
 
-                    {bodyCols.map(({ id, col }) => {
+                    {bodyCols.map(({ id, col, label }) => {
                       const rendered = renderCell(col, row, idx);
                       if (rendered == null || rendered === '' || rendered === false) return null;
                       return (
                         <div key={id} className="miho-mobile-card-row">
-                          <span className="miho-mobile-card-label">{colLabel(col, id)}</span>
+                          <span className="miho-mobile-card-label">{label}</span>
                           <span
                             className={`miho-mobile-card-val${col.align === 'right' ? ' tabular-nums miho-mobile-card-val-num' : ''}`}
                           >
@@ -704,7 +738,7 @@ export default function DataTable<T extends object>({
                         const found = dataCols.find((c) => c.id === k);
                         return (
                           <div key={k} className="miho-mobile-card-row">
-                            <span className="miho-mobile-card-label">{found ? colLabel(found.col, k) : k}</span>
+                            <span className="miho-mobile-card-label">{found ? found.label : k}</span>
                             <span className="miho-mobile-card-val tabular-nums miho-mobile-card-val-total">
                               {val}
                             </span>

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Space, Tag, Tooltip, Typography } from 'antd';
 import { ArrowClockwise } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -59,9 +59,9 @@ export default function ReconciliationPage() {
           r.account_id ? <a onClick={() => openLedger(r.account_id!)}>{num(v)}</a> : num(v)
         ) },
         { title: 'Chênh lệch', dataIndex: 'diff', width: 140, align: 'right', render: num },
-        { title: 'Trong đó: số dư ban đầu chưa có bút toán', dataIndex: 'unposted', width: 170, align: 'right', render: num },
-        { title: 'Chênh lệch cần kiểm tra', dataIndex: 'unexplained', width: 150, align: 'right', render: (v, r) => (
-          r.matched ? num(v) : <Typography.Text type="danger" strong>{num(v)}</Typography.Text>
+        { title: <Tooltip title="Trong đó: số dư ban đầu chưa có bút toán">Số dư đầu chưa ghi sổ</Tooltip>, dataIndex: 'unposted', width: 175, align: 'right', render: num },
+        { title: 'Chênh lệch cần kiểm tra', dataIndex: 'unexplained', width: 165, align: 'right', render: (v, r) => (
+          r.matched ? (Math.abs(Number(v)) <= 0.01 ? '0' : num(v)) : <Typography.Text type="danger" strong>{num(v)}</Typography.Text>
         ) },
         { title: 'Kết quả', dataIndex: 'matched', width: 90, align: 'center', render: (v: boolean) => (
           v ? <Tag color="green">Khớp</Tag> : <Tag color="red">Lệch</Tag>

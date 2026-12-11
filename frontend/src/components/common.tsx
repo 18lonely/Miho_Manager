@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ColorPicker, Select, Tag, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
@@ -6,11 +6,15 @@ import { problemOf } from '@/api/client';
 import { useLookups, useOptions } from '@/api/hooks';
 export { default as FilterBar } from '@/components/ui/FilterBar';
 
-/** Nhãn màu theo cấu hình danh mục. */
+/** Nhãn màu theo cấu hình danh mục (tự động điều chỉnh soft-tint dịu trên Dark Mode qua CSS token). */
 export function ColorTag({ text, color, bg }: { text: ReactNode; color?: string | null; bg?: string | null }) {
   if (!color && !bg) return <Tag>{text}</Tag>;
+  const vars = {
+    ...(color ? { '--miho-tag-fg': color } : {}),
+    ...(bg ? { '--miho-tag-bg': bg } : {}),
+  } as CSSProperties;
   return (
-    <Tag style={{ color: color ?? undefined, background: bg ?? undefined, borderColor: bg ?? color ?? undefined }}>{text}</Tag>
+    <Tag className="miho-color-tag" style={vars}>{text}</Tag>
   );
 }
 

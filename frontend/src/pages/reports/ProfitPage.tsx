@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Button, Card, DatePicker, Space, Typography } from 'antd';
+import { useMemo, useState } from 'react';
+import { Button, Card, DatePicker, Space, Switch, Typography } from 'antd';
 import { Printer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -46,11 +46,18 @@ function printPnl(rows: PnlRow[], year: number) {
 export default function ProfitPage() {
   const navigate = useNavigate();
   const [year, setYear] = useState<Dayjs>(dayjs());
+  const [hideEmpty, setHideEmpty] = useState(true);
   const y = year.year();
   const { data, isFetching } = useQuery({
     queryKey: ['report-pnl', y],
     queryFn: async () => (await api.get<{ items: PnlRow[] }>('/reports/pnl', { params: { year: y } })).data,
   });
+
+  const activeMonths = useMemo(() => {
+    if (!hideEmpty || !data?.items?.length) return MONTHS;
+    const nonEmpty = MONTHS.filter((m) => data.items.some((r) => Number(r.amounts[m]) !== 0));
+    return nonEmpty.length ? nonEmpty : MONTHS;
+  }, [hideEmpty, data]);
 
   /** Mở Sổ cái TK trong tháng `m` (0–11) hoặc cả năm (`m` = 12). */
   const openLedger = (r: PnlRow, m: number) => {
@@ -68,7 +75,11 @@ export default function ProfitPage() {
   return (
     <Card title="Báo cáo lãi lỗ"
       extra={
-        <Space>
+        <Space wrap>
+          <Space size={6}>
+            <Switch size="small" checked={hideEmpty} onChange={setHideEmpty} />
+            <Typography.Text type="secondary">Ẩn tháng trống</Typography.Text>
+          </Space>
           <DatePicker picker="year" value={year} allowClear={false} onChange={(v) => v && setYear(v)} />
           <Button icon={<Printer />} disabled={!data} onClick={() => data && printPnl(data.items, y)}>In</Button>
         </Space>
@@ -76,16 +87,15 @@ export default function ProfitPage() {
       <DataTable<PnlRow>
         tableKey="report-profit"
         rowKey="key" size="small" loading={isFetching} dataSource={data?.items} pagination={false}
-        scroll={{ x: 1900 }}
         rowClassName={(r) => (r.kind === 'RESULT' ? 'ant-table-row-selected' : '')}
         columns={[
-          { title: 'Chỉ tiêu', key: 'label', fixed: 'left', width: 300, render: (_, r) => (
-            r.kind === 'ACCOUNT' ? <span style={{ paddingLeft: 16 }}>{label(r)}</span> : <b>{label(r)}</b>
+          { title: 'Chỉ tiêu', key: 'label', fixed: 'left', width: 340, render: (_, r) => (
+            r.kind === 'ACCOUNT' ? <span className="miho-pnl-indent">{label(r)}</span> : <b>{label(r)}</b>
           ) },
-          ...MONTHS.map((m) => ({
-            title: `T${m + 1}`, key: `m${m}`, width: 115, align: 'right' as const, render: (_: unknown, r: PnlRow) => cell(r, m),
+          ...activeMonths.map((m) => ({
+            title: `T${m + 1}`, key: `m${m}`, width: 120, align: 'right' as const, render: (_: unknown, r: PnlRow) => cell(r, m),
           })),
-          { title: 'Cả năm', key: 'total', fixed: 'right', width: 130, align: 'right', render: (_, r) => <b>{cell(r, 12)}</b> },
+          { title: 'Cả năm', key: 'total', fixed: 'right', width: 135, align: 'right', render: (_, r) => <b>{cell(r, 12)}</b> },
         ]}
       />
     </Card>
