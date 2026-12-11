@@ -69,16 +69,37 @@ impl From<sqlx::Error> for AppError {
             .as_database_error()
             .and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
             .map(|m| m.number());
-        match (&e, mysql_no) {
-            (sqlx::Error::RowNotFound, _) => Self::NotFound("Không tìm thấy dữ liệu".into()),
-            (_, Some(1062)) => Self::Conflict("Dữ liệu bị trùng (mã, số điện thoại, ...) với bản ghi đã có".into()),
-            (_, Some(1451)) => Self::Conflict(
+        if matches!(e, sqlx::Error::RowNotFound) {
+            return Self::NotFound("Không tìm thấy dữ liệu".into());
+        }
+        match mysql_no.and_then(Self::from_mysql_number) {
+            Some(mapped) => {
+                if matches!(mysql_no, Some(1213 | 1205)) {
+                    // Không còn là lỗi 500 nên ghi lại để theo dõi tần suất tranh chấp khoá.
+                    tracing::warn!(error = %e, "tranh chấp khoá CSDL, trả 409 để thử lại");
+                }
+                mapped
+            }
+            None => Self::Internal(e.into()),
+        }
+    }
+}
+
+impl AppError {
+    /// Lỗi MySQL có ý nghĩa với người dùng (theo mã lỗi); mã khác là lỗi hệ thống.
+    fn from_mysql_number(no: u16) -> Option<Self> {
+        Some(match no {
+            1062 => Self::Conflict("Dữ liệu bị trùng (mã, số điện thoại, ...) với bản ghi đã có".into()),
+            1451 => Self::Conflict(
                 "Dữ liệu đang được sử dụng ở nơi khác nên không xoá được — hãy chuyển sang \"Ngừng sử dụng\"".into(),
             ),
-            (_, Some(1452)) => Self::BadRequest("Dữ liệu liên kết (kho, đối tác, tài khoản…) không tồn tại".into()),
-            (_, Some(3819)) => Self::BadRequest("Dữ liệu vi phạm ràng buộc kiểm tra (số âm, giá trị không hợp lệ…)".into()),
-            _ => Self::Internal(e.into()),
-        }
+            1452 => Self::BadRequest("Dữ liệu liên kết (kho, đối tác, tài khoản…) không tồn tại".into()),
+            3819 => Self::BadRequest("Dữ liệu vi phạm ràng buộc kiểm tra (số âm, giá trị không hợp lệ…)".into()),
+            // Deadlock (MySQL huỷ cả giao dịch) / hết thời gian chờ khoá (MySQL chỉ huỷ câu lệnh, handler trả lỗi nên
+            // giao dịch bị rollback khi bỏ): không có gì được ghi, gửi lại là chạy được.
+            1213 | 1205 => Self::Conflict("Dữ liệu đang được thao tác đồng thời, vui lòng thử lại".into()),
+            _ => return None,
+        })
     }
 }
 
@@ -89,3 +110,19 @@ impl From<redis::RedisError> for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mysql_lock_errors_are_retryable_conflicts() {
+        for no in [1213, 1205] {
+            let e = AppError::from_mysql_number(no).expect("có ánh xạ");
+            assert_eq!((e.status(), e.code()), (409, "CONFLICT"));
+            assert!(e.to_string().contains("thử lại"));
+        }
+        assert_eq!(AppError::from_mysql_number(3819).map(|e| e.status()), Some(400));
+        assert!(AppError::from_mysql_number(1146).is_none());
+    }
+}
