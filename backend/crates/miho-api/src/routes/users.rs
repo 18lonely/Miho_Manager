@@ -2,7 +2,7 @@
 //! xem phiên đang hoạt động, buộc đăng xuất mọi phiên.
 //! Mọi thay đổi quyền/trạng thái đều tăng `users.version` để token cũ hết hiệu lực ngay.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{MySql, QueryBuilder, Transaction};
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, Authz, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::signed_url;
@@ -156,12 +156,69 @@ async fn target_is_admin(state: &AppState, user_id: u64) -> ApiResult<bool> {
     Ok(row.is_some())
 }
 
-/// Chỉ Quản trị hệ thống mới được thao tác với tài khoản quản trị (chống leo thang quyền).
-async fn guard_admin_target(state: &AppState, actor: &AuthUser, target: u64) -> ApiResult<()> {
-    if !is_admin(actor) && target_is_admin(state, target).await? {
-        return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được thao tác với tài khoản quản trị").into());
+/// Quyền và phạm vi dữ liệu gộp của một tập vai trò (phạm vi rộng nhất, như `Authz::load`).
+async fn roles_power(state: &AppState, role_ids: &[u64]) -> ApiResult<(HashSet<String>, DataScope)> {
+    if role_ids.is_empty() {
+        return Ok((HashSet::new(), DataScope::Own));
+    }
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT DISTINCT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id IN (",
+    );
+    let mut ids = qb.separated(", ");
+    for r in role_ids {
+        ids.push_bind(*r);
+    }
+    ids.push_unseparated(")");
+    let perms: Vec<(String,)> = qb.build_query_as().fetch_all(&state.db).await?;
+    let mut qb = QueryBuilder::<MySql>::new("SELECT data_scope FROM roles WHERE id IN (");
+    let mut ids = qb.separated(", ");
+    for r in role_ids {
+        ids.push_bind(*r);
+    }
+    ids.push_unseparated(")");
+    let scopes: Vec<(String,)> = qb.build_query_as().fetch_all(&state.db).await?;
+    let scope = scopes.iter().map(|(s,)| DataScope::parse(s)).max().unwrap_or(DataScope::Own);
+    Ok((perms.into_iter().map(|(p,)| p).collect(), scope))
+}
+
+/// Quyền / phạm vi / kho của người được thao tác có vượt người thao tác không.
+fn exceeds(a: &Authz, perms: &HashSet<String>, scope: DataScope, warehouse_ids: &[u64]) -> bool {
+    perms.iter().any(|p| !a.permissions.contains(p))
+        || scope > a.data_scope
+        || (a.data_scope != DataScope::All && warehouse_ids.iter().any(|w| !a.warehouse_ids.contains(w)))
+}
+
+/// Chống leo thang quyền: người không phải ADMIN chỉ được gán (hoặc thao tác với người dùng có)
+/// quyền, phạm vi dữ liệu và kho nằm trong của chính mình.
+async fn ensure_within(state: &AppState, actor: &AuthUser, role_ids: &[u64], warehouse_ids: &[u64]) -> ApiResult<()> {
+    if is_admin(actor) {
+        return Ok(());
+    }
+    let (perms, scope) = roles_power(state, role_ids).await?;
+    if exceeds(&actor.authz, &perms, scope, warehouse_ids) {
+        return Err(AppError::business(
+            "PRIVILEGE_EXCEEDED",
+            "Không thể gán hoặc thao tác với người dùng có quyền, phạm vi dữ liệu hay kho vượt quá của bạn",
+        )
+        .into());
     }
     Ok(())
+}
+
+/// Chỉ Quản trị hệ thống mới được thao tác với tài khoản quản trị; người khác chỉ thao tác được
+/// với người dùng có quyền, phạm vi và kho không vượt mình (chống leo thang quyền).
+async fn guard_admin_target(state: &AppState, actor: &AuthUser, target: u64) -> ApiResult<()> {
+    if is_admin(actor) {
+        return Ok(());
+    }
+    if target_is_admin(state, target).await? {
+        return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được thao tác với tài khoản quản trị").into());
+    }
+    let roles: Vec<(u64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(target).fetch_all(&state.db).await?;
+    let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?").bind(target).fetch_all(&state.db).await?;
+    let roles: Vec<u64> = roles.into_iter().map(|(r,)| r).collect();
+    let wh: Vec<u64> = wh.into_iter().map(|(w,)| w).collect();
+    ensure_within(state, actor, &roles, &wh).await
 }
 
 /// Không cho mất tài khoản quản trị cuối cùng đang hoạt động.
@@ -268,6 +325,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
     if req.role_ids.contains(&admin_role_id(&state).await?) && !is_admin(&user) {
         return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được gán vai trò quản trị").into());
     }
+    ensure_within(&state, &user, &req.role_ids, &req.warehouse_ids).await?;
     check_avatar(&state, req.avatar_file_id).await?;
     let hash = hash_password(password)?;
 
@@ -316,6 +374,7 @@ async fn update(
     if had_admin != has_admin && !is_admin(&user) {
         return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được gán/bỏ vai trò quản trị").into());
     }
+    ensure_within(&state, &user, &req.role_ids, &req.warehouse_ids).await?;
 
     let mut tx = state.db.begin().await?;
     if had_admin && !has_admin {
@@ -468,4 +527,49 @@ async fn logout_all(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         Some(json!({ "revoked_sessions": revoked }))).await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true, "revoked_sessions": revoked })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn actor(perms: &[&str], scope: DataScope, warehouses: &[u64]) -> Authz {
+        Authz {
+            roles: vec!["KHO".into()],
+            permissions: perms.iter().map(|p| p.to_string()).collect(),
+            data_scope: scope,
+            warehouse_ids: warehouses.to_vec(),
+        }
+    }
+
+    fn set(perms: &[&str]) -> HashSet<String> {
+        perms.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn within_own_power_is_allowed() {
+        let a = actor(&["admin.user.update", "stock.doc.view"], DataScope::Warehouse, &[1, 2]);
+        assert!(!exceeds(&a, &set(&["stock.doc.view"]), DataScope::Warehouse, &[2]));
+        assert!(!exceeds(&a, &set(&[]), DataScope::Own, &[]));
+    }
+
+    #[test]
+    fn extra_permission_is_rejected() {
+        let a = actor(&["admin.user.update"], DataScope::All, &[]);
+        assert!(exceeds(&a, &set(&["accounting.journal.post"]), DataScope::Own, &[]));
+    }
+
+    #[test]
+    fn wider_scope_is_rejected() {
+        let a = actor(&["admin.user.update"], DataScope::Warehouse, &[1]);
+        assert!(exceeds(&a, &set(&[]), DataScope::All, &[]));
+    }
+
+    #[test]
+    fn foreign_warehouse_is_rejected_unless_scope_all() {
+        let a = actor(&["admin.user.update"], DataScope::Warehouse, &[1]);
+        assert!(exceeds(&a, &set(&[]), DataScope::Warehouse, &[1, 3]));
+        let all = actor(&["admin.user.update"], DataScope::All, &[]);
+        assert!(!exceeds(&all, &set(&[]), DataScope::Warehouse, &[3]));
+    }
 }

@@ -196,8 +196,16 @@ async fn load(state: &AppState, id: u64) -> ApiResult<FileRow> {
     .await?)
 }
 
-/// Thông tin file + link tải mới (hạn 1 giờ).
-async fn info(State(state): State<AppState>, _user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<FileRes>> {
+/// Thông tin file + link tải mới (hạn 1 giờ). Chỉ người tải lên hoặc Quản trị hệ thống: file không gắn quyền
+/// của module sở hữu, nên không cho người khác dò id để lấy link (link cho module khác cấp qua `signed_url`).
+async fn info(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<FileRes>> {
+    if !user.authz.roles.iter().any(|r| r == "ADMIN") {
+        let owner: Option<(Option<u64>,)> =
+            sqlx::query_as("SELECT uploaded_by FROM files WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+        if owner.and_then(|(o,)| o) != Some(user.id) {
+            return Err(AppError::Forbidden.into());
+        }
+    }
     let file = load(&state, id).await?;
     Ok(Json(FileRes::new(&state, file)))
 }

@@ -25,7 +25,7 @@ pub enum DataScope {
 }
 
 impl DataScope {
-    fn parse(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s {
             "ALL" => Self::All,
             "WAREHOUSE" => Self::Warehouse,

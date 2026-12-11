@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{MySql, Transaction};
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, DataScope};
 use crate::common::{log_change, non_empty};
 use crate::error::ApiResult;
 use crate::state::AppState;
@@ -118,6 +118,9 @@ fn validate(req: &RoleReq, user: &AuthUser) -> Result<(String, Vec<String>), App
     }
     if !matches!(req.data_scope.as_str(), "ALL" | "WAREHOUSE" | "OWN") {
         errors.entry("data_scope".into()).or_default().push("Phạm vi dữ liệu không hợp lệ".into());
+    } else if !user.authz.roles.iter().any(|r| r == "ADMIN") && DataScope::parse(&req.data_scope) > user.authz.data_scope {
+        // Chống leo thang phạm vi: không đặt phạm vi rộng hơn phạm vi của chính mình.
+        errors.entry("data_scope".into()).or_default().push("Bạn không thể đặt phạm vi dữ liệu rộng hơn phạm vi của chính bạn".into());
     }
     let known: HashSet<String> = miho_core::permissions::all().into_iter().map(|p| p.code).collect();
     let mut perms: Vec<String> = req.permissions.iter().filter(|p| known.contains(*p)).cloned().collect();
