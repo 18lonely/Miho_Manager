@@ -71,7 +71,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   if (loading) {
     return (
-      <div style={{ padding: 24, maxWidth: 960, margin: '48px auto' }}>
+      <div className="miho-error-boundary">
         <PageSkeleton />
       </div>
     );

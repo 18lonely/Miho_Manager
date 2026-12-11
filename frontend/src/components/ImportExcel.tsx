@@ -156,7 +156,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
           </Space>
         )}
       >
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <Space direction="vertical" className="miho-w-full">
           <Typography.Text type="secondary">
             Tải file mẫu, nhập dữ liệu ở sheet đầu tiên (xem ghi chú từng cột ở sheet Hướng dẫn), rồi chọn file để xem trước.
             {stock
@@ -176,14 +176,14 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
           </Typography.Text>
           {stock && (
             <Space wrap>
-              <RefSelect catalog="warehouses" placeholder="Kho nhập" style={{ width: 200 }} value={head.warehouse_id}
+              <RefSelect catalog="warehouses" placeholder="Kho nhập" className="miho-w-200" value={head.warehouse_id}
                 onChange={(v) => setHead((h) => ({ ...h, warehouse_id: v as number | null }))} />
-              <LookupSelect type="STOCK_IN_REASON" placeholder="Lý do nhập" style={{ width: 200 }} value={head.reason_id}
+              <LookupSelect type="STOCK_IN_REASON" placeholder="Lý do nhập" className="miho-w-200" value={head.reason_id}
                 onChange={(v) => setHead((h) => ({ ...h, reason_id: v as number | null }))} />
               <DatePicker format="DD/MM/YYYY" placeholder="Ngày chứng từ" value={head.doc_date} allowClear={false}
                 disabledDate={(d) => d.isAfter(dayjs(), 'day')}
                 onChange={(d) => setHead((h) => ({ ...h, doc_date: d }))} />
-              <Input placeholder="Ghi chú phiếu" style={{ width: 300 }} value={head.note} maxLength={500}
+              <Input placeholder="Ghi chú phiếu" className="miho-w-300" value={head.note} maxLength={500}
                 onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))} />
             </Space>
           )}

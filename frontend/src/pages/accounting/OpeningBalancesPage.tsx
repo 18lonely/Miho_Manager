@@ -150,15 +150,15 @@ export default function OpeningBalancesPage() {
         </Space>
       )}>
       {!entry && (
-        <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chưa nhập số dư đầu kỳ tài khoản"
+        <Alert type="info" showIcon className="miho-mb-3" message="Chưa nhập số dư đầu kỳ tài khoản"
           description="Nhập số dư các TK loại 1–4 tại ngày bắt đầu dùng hệ thống; phần chênh Nợ / Có ghi vào TK vốn chủ sở hữu (vd 4111) hoặc lợi nhuận chưa phân phối (4211)." />
       )}
       {locked && (
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+        <Alert type="warning" showIcon className="miho-mb-3"
           message={`Kỳ ${entry!.period_code} chứa ngày số dư đầu đã khoá sổ, không sửa được số dư đầu kỳ. Mở lại kỳ để sửa.`} />
       )}
       {entry && (
-        <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+        <Descriptions size="small" column={3} bordered className="miho-mb-3">
           <Descriptions.Item label="Số bút toán">{entry.code}</Descriptions.Item>
           <Descriptions.Item label="Kỳ">{entry.period_code}</Descriptions.Item>
           <Descriptions.Item label="Người lập">{entry.created_by_name} · {fmtDateTime(entry.created_at)}</Descriptions.Item>
@@ -168,11 +168,11 @@ export default function OpeningBalancesPage() {
         <Row gutter={12}>
           <Col span={5}>
             <Form.Item name="entry_date" label="Ngày số dư đầu" rules={[{ required: true, message: 'Chọn ngày' }]}>
-              <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
+              <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
             </Form.Item>
           </Col>
         </Row>
-        <Row gutter={8} style={{ fontWeight: 500, marginBottom: 4 }}>
+        <Row gutter={8} className="miho-font-medium miho-mb-1">
           <Col span={7}>Tài khoản</Col>
           <Col span={4}>Dư Nợ</Col>
           <Col span={4}>Dư Có</Col>
@@ -192,13 +192,13 @@ export default function OpeningBalancesPage() {
                   </Col>
                   <Col span={4}>
                     <Form.Item name={[f.name, 'debit']}>
-                      <InputNumber min={0} style={{ width: '100%' }} {...money}
+                      <InputNumber min={0} className="miho-w-full" {...money}
                         onChange={(v) => { if (v) form.setFieldValue(['lines', f.name, 'credit'], null); }} />
                     </Form.Item>
                   </Col>
                   <Col span={4}>
                     <Form.Item name={[f.name, 'credit']}>
-                      <InputNumber min={0} style={{ width: '100%' }} {...money}
+                      <InputNumber min={0} className="miho-w-full" {...money}
                         onChange={(v) => { if (v) form.setFieldValue(['lines', f.name, 'debit'], null); }} />
                     </Form.Item>
                   </Col>
@@ -218,7 +218,7 @@ export default function OpeningBalancesPage() {
                   </Col>
                 </Row>
               ))}
-              <Row gutter={8} style={{ marginBottom: 12 }}>
+              <Row gutter={8} className="miho-mb-3">
                 <Col span={7}>
                   {canEdit && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
                 </Col>

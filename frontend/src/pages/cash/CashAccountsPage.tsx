@@ -134,10 +134,10 @@ export default function CashAccountsPage() {
               </>
             )}
             <Col span={6}>
-              <Form.Item name="opening_balance" label="Số dư đầu"><InputNumber<number> style={{ width: '100%' }} {...money} /></Form.Item>
+              <Form.Item name="opening_balance" label="Số dư đầu"><InputNumber<number> className="miho-w-full" {...money} /></Form.Item>
             </Col>
             <Col span={6}>
-              <Form.Item name="opening_date" label="Ngày số dư đầu"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item>
+              <Form.Item name="opening_date" label="Ngày số dư đầu"><DatePicker format="DD/MM/YYYY" className="miho-w-full" /></Form.Item>
             </Col>
             <Col span={6}><Form.Item name="is_default" label="Quỹ mặc định" valuePropName="checked"><Switch /></Form.Item></Col>
             <Col span={6}><Form.Item name="is_active" label="Đang sử dụng" valuePropName="checked"><Switch /></Form.Item></Col>

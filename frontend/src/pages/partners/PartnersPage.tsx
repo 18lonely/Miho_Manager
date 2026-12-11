@@ -126,23 +126,23 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
           </>
         )}
       >
-        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('status', v)}
           options={[{ value: 'ACTIVE', label: 'Hoạt động' }, { value: 'INACTIVE', label: 'Ngưng' }]} />
         {kind === 'customer' && (
           <>
-            <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" style={{ width: 180 }}
+            <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" className="miho-w-180"
               onChange={(v) => setFilter('customer_type_id', v)} />
             {!ownScope && (
-              <RefSelect catalog="users" placeholder="NV phụ trách" style={{ width: 200 }}
+              <RefSelect catalog="users" placeholder="NV phụ trách" className="miho-w-200"
                 onChange={(v) => setFilter('owner_user_id', v)} />
             )}
           </>
         )}
         {kind === 'supplier' && (
-          <LookupSelect type="SUPPLIER_GROUP" placeholder="Nhóm NCC" style={{ width: 180 }}
+          <LookupSelect type="SUPPLIER_GROUP" placeholder="Nhóm NCC" className="miho-w-180"
             onChange={(v) => setFilter('supplier_group_id', v)} />
         )}
-        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" style={{ width: 160 }} onChange={(v) => setFilter('tag_id', v)} />
+        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" className="miho-w-160" onChange={(v) => setFilter('tag_id', v)} />
       </FilterBar>
       <DataTable<PartnerRow> tableKey={`partners-${kind}`}
         rowKey="id"

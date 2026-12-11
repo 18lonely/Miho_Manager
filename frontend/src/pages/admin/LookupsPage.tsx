@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Popconfirm, Row, Space, Switch, Tag, Tooltip, Typography, theme } from 'antd';
+import { App, Badge, Button, Card, Col, Form, Input, InputNumber, List, Popconfirm, Row, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { Lock, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
@@ -22,7 +22,6 @@ interface LookupType {
 export default function LookupsPage() {
   const { can } = useAuth();
   const { message } = App.useApp();
-  const { token } = theme.useToken();
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [typeId, setTypeId] = useState<number | null>(null);
@@ -78,19 +77,19 @@ export default function LookupsPage() {
   return (
     <Row gutter={16}>
       <Col xs={24} md={8} lg={7}>
-        <Card title="Loại danh mục" loading={types.isLoading} style={{ height: '100%', display: 'flex', flexDirection: 'column' }} styles={{ body: { padding: 0, flex: 1, overflowY: 'auto', minHeight: 0 } }}>
+        <Card title="Loại danh mục" loading={types.isLoading} className="miho-card-flex-col">
           <List
             dataSource={types.data}
             renderItem={(t) => (
               <List.Item
                 onClick={() => setTypeId(t.id)}
-                style={{ cursor: 'pointer', padding: '10px 16px', background: t.id === current?.id ? token.controlItemBgActive : undefined }}
+                className={t.id === current?.id ? 'miho-lookup-item miho-lookup-item--active' : 'miho-lookup-item'}
               >
                 <Space>
-                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><Lock style={{ color: 'var(--text-muted)' }} /></Tooltip>}
+                  {t.is_system && <Tooltip title="Danh mục hệ thống: chỉ sửa tên và màu"><Lock className="miho-text-muted" /></Tooltip>}
                   <span>{t.name}</span>
                 </Space>
-                <Badge count={t.value_count} showZero color="var(--bg-subtle)" style={{ color: 'var(--text-secondary)' }} />
+                <Badge count={t.value_count} showZero color="var(--bg-subtle)" className="miho-text-secondary" />
               </List.Item>
             )}
           />

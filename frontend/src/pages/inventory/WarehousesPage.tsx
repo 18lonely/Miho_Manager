@@ -7,7 +7,7 @@ export default function WarehousesPage() {
       catalogKey="warehouses"
       title="Kho & vị trí kho"
       expandable={(row) => (
-        <div style={{ padding: '4px 0 4px 24px' }}>
+        <div className="miho-tree-indent">
           <CatalogPage catalogKey="warehouse-locations" fixed={{ warehouse_id: row.id }} compact />
         </div>
       )}

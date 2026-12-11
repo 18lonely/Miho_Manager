@@ -160,7 +160,7 @@ function OriginSelect({ kind, value, onChange }: { kind: Kind; value?: number; o
   });
   return (
     <Select showSearch filterOption={false} onSearch={setQ} value={value} onChange={onChange} loading={isFetching}
-      placeholder={kind !== 'supplier' ? 'Tìm đơn đã giao' : 'Tìm phiếu nhập theo PO'} options={data ?? []} style={{ width: '100%' }} />
+      placeholder={kind !== 'supplier' ? 'Tìm đơn đã giao' : 'Tìm phiếu nhập theo PO'} options={data ?? []} className="miho-w-full" />
   );
 }
 
@@ -303,9 +303,9 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
       )}>
       <FilterBar placeholder={`Tìm số phiếu, chứng từ gốc, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
@@ -356,7 +356,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
         )}>
         {detail && detail.status !== 'DRAFT' ? (
           <>
-            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={3} bordered className="miho-mb-3">
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
               <Descriptions.Item label={t.origin}>
@@ -382,11 +382,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <Descriptions.Item label="Ghi chú">{detail.note}</Descriptions.Item>
             </Descriptions>
             {detail.status === 'COMPLETED' && kind === 'supplier' && detail.settlement === 'REFUND' && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              <Alert type="info" showIcon className="miho-mb-3"
                 message={`Khi NCC hoàn tiền: lập phiếu thu loại "NCC hoàn tiền" (TK 331), cấn trừ vào chứng từ ${detail.code}.`} />
             )}
             {exchange && detail.status === 'CONFIRMED' && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              <Alert type="info" showIcon className="miho-mb-3"
                 message="Hàng giao mới đi theo đơn giao đổi (xuất kho, bàn giao ĐVVC, đã giao / giao thất bại như đơn thường). Khi hàng khách đổi về kho, bấm «Nhận hàng về & hoàn tất»; khách trả thêm chênh lệch bằng phiếu thu / COD trên đơn giao đổi." />
             )}
             {exchange && <Typography.Title level={5}>Hàng nhận về</Typography.Title>}
@@ -406,7 +406,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             />
             {exchange && (
               <>
-                <Typography.Title level={5} style={{ marginTop: 16 }}>Hàng giao mới</Typography.Title>
+                <Typography.Title level={5} className="miho-mt-4">Hàng giao mới</Typography.Title>
                 <Table<ReturnLine>
                   rowKey="id" size="small" pagination={false} dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
                   columns={[
@@ -470,21 +470,21 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
                   { title: 'Còn trả được', dataIndex: 'returnable', width: 90, align: 'right', render: fmtNumber },
                   { title: 'SL trả', key: 'qty_pick', width: 100, render: (_, l) => (
-                    <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} style={{ width: 85 }}
+                    <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} className="miho-w-80"
                       disabled={!editable || Number(l.returnable) <= 0} onChange={(v) => pick(l.id, { qty: v })} />
                   ) },
                   { title: t.condition, key: 'cond', width: 100, render: (_, l) => (
-                    <Select size="small" style={{ width: 85 }} value={picks[l.id]?.item_condition ?? 'GOOD'} disabled={!editable}
+                    <Select size="small" className="miho-w-80" value={picks[l.id]?.item_condition ?? 'GOOD'} disabled={!editable}
                       options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]}
                       onChange={(v) => pick(l.id, { item_condition: v })} />
                   ) },
                   { title: 'Lô', key: 'lot', width: 140, render: (_, l) => (l.tracking_type !== 'LOT' ? '' : kind === 'supplier' ? l.lot_no : (
-                    <Select size="small" style={{ width: 130 }} value={picks[l.id]?.lot_id} disabled={!editable} placeholder="Lô đã xuất"
+                    <Select size="small" className="miho-w-140" value={picks[l.id]?.lot_id} disabled={!editable} placeholder="Lô đã xuất"
                       options={l.lots.map(([id, no, q]) => ({ value: id, label: `${no} (${fmtNumber(q)})` }))}
                       onChange={(v) => pick(l.id, { lot_id: v })} />
                   )) },
                   { title: 'Serial', key: 'serial', width: 200, render: (_, l) => (l.tracking_type !== 'SERIAL' ? '' : (
-                    <Select size="small" mode="multiple" style={{ width: 190 }} value={picks[l.id]?.serial_nos ?? []} disabled={!editable}
+                    <Select size="small" mode="multiple" className="miho-w-200" value={picks[l.id]?.serial_nos ?? []} disabled={!editable}
                       options={l.serials.map((s) => ({ value: s, label: s }))} onChange={(v) => pick(l.id, { serial_nos: v })} />
                   )) },
                   { title: 'Giá trị trả', key: 'value', width: 110, align: 'right', render: (_, l) => fmtNumber(estimate(l) || null) },
@@ -495,14 +495,14 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             )}
             {exchange && (
               <>
-                <Typography.Title level={5} style={{ marginTop: 16 }}>Hàng giao mới (giá theo bảng giá hiện hành)</Typography.Title>
+                <Typography.Title level={5} className="miho-mt-4">Hàng giao mới (giá theo bảng giá hiện hành)</Typography.Title>
                 <Form.List name="new_lines">
                   {(fields, { add, remove }) => (
                     <>
                       {fields.map((f) => {
                         const v = variants[newLines?.[f.name]?.variant_id as number];
                         return (
-                          <Space key={f.key} align="start" style={{ display: 'flex' }}>
+                          <Space key={f.key} align="start" className="miho-flex">
                             <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}>
                               <VariantSelect width={360} onPicked={(p) => {
                                 remember([p]);
@@ -512,17 +512,17 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                               }} />
                             </Form.Item>
                             <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                              <Select placeholder="ĐVT" style={{ width: 90 }} onChange={() => setTimeout(() => loadPrice(f.name).catch(fail))}
+                              <Select placeholder="ĐVT" className="miho-w-100" onChange={() => setTimeout(() => loadPrice(f.name).catch(fail))}
                                 options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
                             </Form.Item>
                             <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
-                              <InputNumber<number> min={0} placeholder="SL" style={{ width: 90 }} />
+                              <InputNumber<number> min={0} placeholder="SL" className="miho-w-100" />
                             </Form.Item>
                             <Form.Item name={[f.name, 'unit_price']}
                               tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
-                              <InputNumber<number> min={0} placeholder="Đơn giá" style={{ width: 140 }} disabled={!canOverride || !editable} />
+                              <InputNumber<number> min={0} placeholder="Đơn giá" className="miho-w-140" disabled={!canOverride || !editable} />
                             </Form.Item>
-                            {editable && <MinusCircle style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
+                            {editable && <MinusCircle className="miho-form-row-action" onClick={() => remove(f.name)} />}
                           </Space>
                         );
                       })}
@@ -531,10 +531,10 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   )}
                 </Form.List>
                 {detail && (
-                  <Alert type="info" showIcon style={{ marginTop: 12 }}
+                  <Alert type="info" showIcon className="miho-mt-3"
                     message={`Lần lưu gần nhất: hàng giao mới ${fmtNumber(detail.new_goods_amount)} (gồm VAT), giá trị hàng trả ${fmtNumber(detail.return_amount)} → ${diffText(detail.difference_amount)}.`} />
                 )}
-                <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                <Typography.Paragraph type="secondary" className="miho-mt-2">
                   Xác nhận phiếu sẽ tạo đơn giao đổi đã giữ hàng, theo người nhận / ĐVVC của đơn gốc (đơn gốc COD thì COD chỉ thu phần chênh lệch).
                   Đơn giao đổi đi qua xuất kho và giao vận như đơn thường.
                 </Typography.Paragraph>

@@ -201,9 +201,9 @@ export default function CountsPage() {
     <Card title="Kiểm kê"
       extra={can('inventory.count.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
@@ -299,7 +299,7 @@ export default function CountsPage() {
         ) : (
           <>
             {detail.status === 'COUNTING' && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              <Alert type="info" showIcon className="miho-mb-3"
                 message="Nhập SL thực đếm theo ĐVT cơ sở rồi bấm Lưu số đếm (nhiều người có thể đếm song song các dòng khác nhau). Hàng có mà sổ không có: Thêm dòng." />
             )}
             <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} bordered className="miho-mb-3">
@@ -317,7 +317,7 @@ export default function CountsPage() {
               <Descriptions.Item label="Phiếu nhập thừa">{docLink('/inventory/receipts', detail.surplus_document_id, detail.surplus_document_code)}</Descriptions.Item>
               <Descriptions.Item label="Ghi chú" span={2}>{detail.note}</Descriptions.Item>
             </Descriptions>
-            <Space style={{ marginBottom: 8 }}>
+            <Space className="miho-mb-2">
               <Switch size="small" checked={onlyIssues} onChange={setOnlyIssues} />
               <Typography.Text>Chỉ hiện dòng chưa đếm / lệch</Typography.Text>
               <Typography.Text type="secondary">
@@ -336,7 +336,7 @@ export default function CountsPage() {
                 { title: 'Sổ lúc chụp', dataIndex: 'system_qty', width: 90, align: 'right', render: fmtNumber },
                 { title: 'Nhập/xuất sau chụp', dataIndex: 'moves_after_snapshot', width: 100, align: 'right', render: fmtNumber },
                 { title: 'Thực đếm', key: 'counted', width: 120, align: 'right', render: (_, l) => (counting
-                  ? <InputNumber<number> min={0} value={counted(l)} style={{ width: 105 }}
+                  ? <InputNumber<number> min={0} value={counted(l)} className="miho-w-100"
                       onChange={(v) => setEdit(l, { counted_qty: v ?? null })} />
                   : fmtNumber(l.counted_qty)) },
                 { title: 'Chênh lệch', key: 'diff', width: 90, align: 'right', render: (_, l) => {
@@ -365,10 +365,10 @@ export default function CountsPage() {
           )}
           <Space>
             <Form.Item name="stock_status" label="Tình trạng">
-              <Select style={{ width: 120 }} options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
+              <Select className="miho-w-120" options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
             </Form.Item>
             <Form.Item name="counted_qty" label="SL đếm (ĐVT cơ sở)" rules={[{ required: true, message: 'Nhập SL' }]}>
-              <InputNumber<number> min={0} style={{ width: 140 }} />
+              <InputNumber<number> min={0} className="miho-w-140" />
             </Form.Item>
           </Space>
           <Form.Item name="reason" label="Nguyên nhân"><Input /></Form.Item>

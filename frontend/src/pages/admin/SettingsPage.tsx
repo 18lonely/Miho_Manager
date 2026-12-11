@@ -79,7 +79,7 @@ function SettingCard<T extends object>({ title, settingKey, initial, toBody, ren
     },
   });
   return (
-    <Card title={title} style={{ height: '100%' }}>
+    <Card title={title} className="miho-h-full">
       <Form form={form} layout="vertical" disabled={!canEdit} onFinish={(v) => save.mutate(v)}>
         {children}
         {canEdit && <Button type="primary" htmlType="submit" loading={save.isPending}>Lưu</Button>}
@@ -132,8 +132,8 @@ export default function SettingsPage() {
   if (isLoading || !data) return <Spin />;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Typography.Title level={4} style={{ margin: 0 }}>Cấu hình hệ thống</Typography.Title>
+    <Space direction="vertical" size="middle" className="miho-w-full">
+      <Typography.Title level={4} className="miho-m-0">Cấu hình hệ thống</Typography.Title>
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
           <SettingCard title="Thông tin công ty" settingKey="company" initial={data.company} canEdit={canEdit}
@@ -142,7 +142,7 @@ export default function SettingsPage() {
           </SettingCard>
         </Col>
         <Col xs={24} lg={12}>
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <Space direction="vertical" size="middle" className="miho-w-full">
             <SettingCard title="Phương pháp giá vốn" settingKey="costing" initial={data.costing} canEdit={canEdit}>
               <Form.Item name="method">
                 <Radio.Group options={[{ value: 'FIFO', label: 'Nhập trước xuất trước (FIFO)' }, { value: 'AVG_MOVING', label: 'Bình quân di động' }]} />
@@ -154,7 +154,7 @@ export default function SettingsPage() {
             </SettingCard>
             <SettingCard title="Nhập kho theo đơn mua" settingKey="purchase" initial={data.purchase} canEdit={canEdit}>
               <Form.Item name="over_receipt_percent" label="% cho phép nhận vượt số lượng đặt" extra="Bỏ trống = không giới hạn">
-                <InputNumber min={0} max={1000} addonAfter="%" style={{ width: 200 }} />
+                <InputNumber min={0} max={1000} addonAfter="%" className="miho-w-200" />
               </Form.Item>
             </SettingCard>
           </Space>
@@ -163,10 +163,10 @@ export default function SettingsPage() {
           <SettingCard title="Ngưỡng duyệt đơn bán" settingKey="sales_approval" initial={data.sales_approval} canEdit={canEdit}>
             <Typography.Paragraph type="secondary">Đơn vi phạm một quy tắc phải được người có quyền duyệt đơn bán duyệt. Bỏ trống ô số = không áp quy tắc đó.</Typography.Paragraph>
             <Form.Item name="max_discount_percent" label="Chiết khấu vượt">
-              <InputNumber min={0} max={100} addonAfter="%" style={{ width: 200 }} />
+              <InputNumber min={0} max={100} addonAfter="%" className="miho-w-200" />
             </Form.Item>
             <Form.Item name="order_amount_threshold" label="Tổng đơn trên">
-              <InputNumber min={0} {...money} addonAfter="đ" style={{ width: 260 }} />
+              <InputNumber min={0} {...money} addonAfter="đ" className="miho-w-260" />
             </Form.Item>
             <Form.Item name="check_credit_limit" label="Dư nợ + đơn vượt hạn mức công nợ của khách" valuePropName="checked"><Switch /></Form.Item>
             <Form.Item name="check_below_cost" label="Giá bán dưới giá vốn" valuePropName="checked"><Switch /></Form.Item>
@@ -178,14 +178,14 @@ export default function SettingsPage() {
             toBody={(v: { buckets: string }) => v.buckets.split(/[,\s]+/).filter(Boolean).map(Number)}>
             <Form.Item name="buckets" label="Mốc số ngày quá hạn" extra="Cách nhau bằng dấu phẩy, bắt đầu từ 0, tăng dần. Ví dụ 0, 30, 60, 90 → Chưa đến hạn, 1–30, 31–60, 61–90, trên 90 ngày"
               rules={[{ required: true, message: 'Nhập các mốc' }]}>
-              <Input style={{ width: 260 }} />
+              <Input className="miho-w-260" />
             </Form.Item>
           </SettingCard>
         </Col>
         <Col xs={24} lg={12}>
           <SettingCard title="Chính sách mật khẩu" settingKey="password_policy" initial={data.password_policy} canEdit={canEdit}>
             <Form.Item name="min_length" label="Độ dài tối thiểu" rules={[{ required: true, message: 'Nhập số ký tự' }]}>
-              <InputNumber min={8} max={64} precision={0} addonAfter="ký tự" style={{ width: 200 }} />
+              <InputNumber min={8} max={64} precision={0} addonAfter="ký tự" className="miho-w-200" />
             </Form.Item>
             <Row gutter={12}>
               {([
@@ -218,7 +218,7 @@ export default function SettingsPage() {
               ] as const).map(([name, label, min]) => (
                 <Col key={name} xs={24} sm={12} lg={6}>
                   <Form.Item name={name} label={label} rules={[{ required: true, message: 'Nhập số' }]}>
-                    <InputNumber min={min} precision={0} style={{ width: '100%' }} />
+                    <InputNumber min={min} precision={0} className="miho-w-full" />
                   </Form.Item>
                 </Col>
               ))}

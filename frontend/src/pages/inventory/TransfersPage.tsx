@@ -157,11 +157,11 @@ export default function TransfersPage() {
     <Card title="Chuyển kho"
       extra={can('inventory.transfer.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <RefSelect catalog="warehouses" placeholder="Kho nguồn" style={{ width: 170 }}
+        <RefSelect catalog="warehouses" placeholder="Kho nguồn" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, from_warehouse_id: v }); setPage(1); }} />
-        <RefSelect catalog="warehouses" placeholder="Kho đích" style={{ width: 170 }}
+        <RefSelect catalog="warehouses" placeholder="Kho đích" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, to_warehouse_id: v }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(status) => { setFilters({ ...filters, status }); setPage(1); }} />
       </FilterBar>
@@ -217,10 +217,10 @@ export default function TransfersPage() {
         {detail && detail.status !== 'DRAFT' ? (
           <>
             {detail.status === 'IN_TRANSIT' && can('inventory.transfer.receive') && (
-              <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              <Alert type="info" showIcon className="miho-mb-3"
                 message="Nhập SL thực nhận từng dòng rồi bấm Nhận hàng. Hàng theo dõi serial phải nhận đủ." />
             )}
-            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={3} bordered className="miho-mb-3">
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
               <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>
@@ -247,7 +247,7 @@ export default function TransfersPage() {
                 { title: 'SL thực nhận', key: 'recv', width: 140, align: 'right', render: (_, l) => (
                   detail.status === 'IN_TRANSIT' && can('inventory.transfer.receive')
                     ? <InputNumber<number> min={0} max={Number(l.qty_sent)} value={received[l.id]} disabled={l.tracking_type === 'SERIAL'}
-                        onChange={(v) => setReceived({ ...received, [l.id]: v ?? 0 })} style={{ width: 110 }} />
+                        onChange={(v) => setReceived({ ...received, [l.id]: v ?? 0 })} className="miho-w-120" />
                     : fmtNumber(l.qty_received)
                 ) },
                 { title: 'Thiếu', key: 'short', width: 90, align: 'right', render: (_, l) => {
@@ -282,7 +282,7 @@ export default function TransfersPage() {
                     const v = variants[line.variant_id as number];
                     const tracking = v?.tracking_type ?? 'NONE';
                     return (
-                      <Card key={f.key} size="small" style={{ marginBottom: 8 }}>
+                      <Card key={f.key} size="small" className="miho-mb-2">
                         <Space wrap align="start">
                           <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
                             <VariantSelect width={340} onPicked={(p) => {
@@ -293,10 +293,10 @@ export default function TransfersPage() {
                             }} />
                           </Form.Item>
                           <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                            <Select style={{ width: 110 }} options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                            <Select className="miho-w-120" options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
                           </Form.Item>
                           <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
-                            <InputNumber<number> min={0} style={{ width: 110 }} />
+                            <InputNumber<number> min={0} className="miho-w-120" />
                           </Form.Item>
                           {tracking === 'LOT' && (
                             <Form.Item name={[f.name, 'lot_id']} label="Lô (gợi ý hạn gần nhất)" rules={[{ required: true, message: 'Chọn lô' }]}>
@@ -309,7 +309,7 @@ export default function TransfersPage() {
                               <SerialPick variantId={line.variant_id as number} warehouseId={fromWh} lotId={line.lot_id as number | undefined} />
                             </Form.Item>
                           )}
-                          {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 38 }} onClick={() => del(f.name)} />}
+                          {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(f.name)} />}
                         </Space>
                       </Card>
                     );

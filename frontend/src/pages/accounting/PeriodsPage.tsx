@@ -58,9 +58,9 @@ function formatDetailNumbers(text: string): string {
 }
 
 function CheckIcon({ c }: { c: Check }) {
-  if (c.ok) return <CheckCircle style={{ color: 'var(--color-comp-emerald)' }} />;
-  if (c.blocking) return <XCircle style={{ color: 'var(--color-danger)' }} />;
-  return <WarningCircle style={{ color: 'var(--color-triadic-amber)' }} />;
+  if (c.ok) return <CheckCircle className="miho-text-success" />;
+  if (c.blocking) return <XCircle className="miho-text-danger" />;
+  return <WarningCircle className="miho-text-warning" />;
 }
 
 /** Hộp thoại đóng kỳ: chạy checklist, hiện lãi / lỗ dự kiến, xác nhận để kết chuyển 911 và đóng kỳ. */
@@ -103,7 +103,7 @@ function CloseModal({ period, onClose }: { period: Period; onClose: () => void }
               </Space>
             </List.Item>
           )} />
-          <Alert style={{ marginTop: 12 }} type={profit >= 0 ? 'success' : 'warning'} showIcon
+          <Alert className="miho-mt-3" type={profit >= 0 ? 'success' : 'warning'} showIcon
             message={`Kết quả kỳ dự kiến: ${profit >= 0 ? 'lãi' : 'lỗ'} ${fmtNumber(Math.abs(profit))}`}
             description="Khi đóng: kết chuyển số dư TK doanh thu, chi phí (loại 5–8) sang TK 911 và kết chuyển lãi / lỗ sang TK 421, ngày cuối kỳ. Sau đó mọi chứng từ có ngày trong kỳ bị chặn." />
         </>

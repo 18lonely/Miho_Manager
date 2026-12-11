@@ -197,14 +197,14 @@ export default function ProductsPage() {
           </>
         )}
       >
-        <RefSelect catalog="product-categories" placeholder="Danh mục" style={{ width: 180 }}
+        <RefSelect catalog="product-categories" placeholder="Danh mục" className="miho-w-180"
           onChange={(v) => setFilter('category_id', v)} />
-        <LookupSelect type="BRAND" placeholder="Thương hiệu" style={{ width: 160 }} onChange={(v) => setFilter('brand_id', v)} />
-        <Select allowClear placeholder="Kiểu theo dõi" style={{ width: 150 }} options={TRACKING}
+        <LookupSelect type="BRAND" placeholder="Thương hiệu" className="miho-w-160" onChange={(v) => setFilter('brand_id', v)} />
+        <Select allowClear placeholder="Kiểu theo dõi" className="miho-w-160" options={TRACKING}
           onChange={(v) => setFilter('tracking_type', v)} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 130 }} onChange={(v) => setFilter('is_active', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('is_active', v)}
           options={[{ value: true, label: 'Đang bán' }, { value: false, label: 'Ngưng bán' }]} />
-        <Select allowClear placeholder="Ảnh" style={{ width: 130 }} onChange={(v) => setFilter('has_image', v)}
+        <Select allowClear placeholder="Ảnh" className="miho-w-140" onChange={(v) => setFilter('has_image', v)}
           options={[{ value: true, label: 'Có ảnh' }, { value: false, label: 'Chưa có ảnh' }]} />
       </FilterBar>
       <DataTable<ProductListItem> tableKey="products"
@@ -353,14 +353,14 @@ export default function ProductsPage() {
                   {fields.map((f) => (
                     <div key={f.key} className="miho-form-list-row">
                       <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                        <RefSelect catalog="units" placeholder="ĐVT" style={{ width: 140 }} />
+                        <RefSelect catalog="units" placeholder="ĐVT" className="miho-w-140" />
                       </Form.Item>
                       <Form.Item name={[f.name, 'factor']} rules={[{ required: true, message: 'Nhập hệ số' }]}>
-                        <InputNumber min={0} placeholder="= ? ĐVT cơ sở" className="tabular-nums" style={{ width: 140 }} />
+                        <InputNumber min={0} placeholder="= ? ĐVT cơ sở" className="tabular-nums miho-w-140" />
                       </Form.Item>
-                      <Form.Item name={[f.name, 'barcode']}><Input placeholder="Barcode" style={{ width: 150 }} /></Form.Item>
+                      <Form.Item name={[f.name, 'barcode']}><Input placeholder="Barcode" className="miho-w-160" /></Form.Item>
                       <Form.Item name={[f.name, 'list_price']}>
-                        <InputNumber min={0} placeholder="Giá bán riêng" className="tabular-nums" style={{ width: 140 }} {...money} />
+                        <InputNumber min={0} placeholder="Giá bán riêng" className="tabular-nums miho-w-140" {...money} />
                       </Form.Item>
                       <Form.Item name={[f.name, 'is_default_sale']} valuePropName="checked"><Checkbox>Mặc định bán</Checkbox></Form.Item>
                       <Form.Item name={[f.name, 'is_default_purchase']} valuePropName="checked"><Checkbox>Mặc định mua</Checkbox></Form.Item>
@@ -384,9 +384,9 @@ export default function ProductsPage() {
                   {fields.map((f) => (
                     <div key={f.key} className="miho-form-list-row">
                       <Form.Item name={[f.name, 'name']} rules={[{ required: true, message: 'Nhập tên thuộc tính' }]}>
-                        <Input placeholder="Vd: Màu" style={{ width: 160 }} />
+                        <Input placeholder="Vd: Màu" className="miho-w-160" />
                       </Form.Item>
-                      <Form.Item name={[f.name, 'values']} rules={[{ required: true, message: 'Nhập giá trị' }]} style={{ flex: 1, minWidth: 240 }}>
+                      <Form.Item name={[f.name, 'values']} rules={[{ required: true, message: 'Nhập giá trị' }]} className="miho-flex-1-min">
                         <Select mode="tags" placeholder="Gõ giá trị rồi Enter, vd: Đỏ, Xanh" className="miho-full-width" open={false}
                           tokenSeparators={[',']} />
                       </Form.Item>
@@ -422,7 +422,7 @@ export default function ProductsPage() {
                         <Select allowClear placeholder="Chung" className="miho-full-width" disabled={!editable || images.length === 0}
                           options={images.map((img) => ({
                             value: img.file_id,
-                            label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} style={{ objectFit: 'cover', verticalAlign: 'middle', borderRadius: 4 }} />,
+                            label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} className="miho-thumb-sm" />,
                           }))} />
                       </Form.Item>
                     ) },
@@ -480,8 +480,8 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
       >
         <Space wrap align="start">
           {value.map((img, i) => (
-            <div key={img.file_id} style={{ textAlign: 'center' }}>
-              <Image src={img.thumb_url} preview={{ src: img.url }} loading="lazy" width={96} height={96} style={{ objectFit: 'cover', borderRadius: 8 }} />
+            <div key={img.file_id} className="miho-text-center">
+              <Image src={img.thumb_url} preview={{ src: img.url }} loading="lazy" width={96} height={96} className="miho-thumb-md" />
               <div>
                 <Radio value={i}>Ảnh chính</Radio>
                 {!disabled && (
@@ -494,7 +494,7 @@ function ImagesField({ value = [], onChange, disabled }: { value?: ImageItem[]; 
         </Space>
       </Radio.Group>
       {!disabled && (
-        <div style={{ marginTop: 8 }}>
+        <div className="miho-mt-2">
           <FileUpload accept=".jpg,.jpeg,.png,.webp" label="Thêm ảnh" purpose="product"
             onUploaded={(f) => onChange?.([...value, { file_id: f.id, url: f.url, thumb_url: f.thumb_url ?? f.url, is_primary: value.length === 0 }])} />
         </div>
@@ -550,17 +550,17 @@ function StockSettingsModal({ variant, readOnly, onClose }: { variant: { id: num
         columns={[
           { title: 'Kho', key: 'w', render: (_, w) => `${w.code} - ${w.name}` },
           { title: 'Vị trí', key: 'l', width: 200, render: (_, w) => (
-            <RefSelect catalog="warehouse-locations" params={{ warehouse_id: w.id }} disabled={readOnly} style={{ width: '100%' }}
+            <RefSelect catalog="warehouse-locations" params={{ warehouse_id: w.id }} disabled={readOnly} className="miho-w-full"
               value={rows[w.id]?.location_id} onChange={(v) => patch(w.id, { location_id: v as number | null })} />
           ) },
           { title: 'Tồn tối thiểu', key: 'm', width: 140, render: (_, w) => (
-            <InputNumber min={0} disabled={readOnly} style={{ width: '100%' }}
+            <InputNumber min={0} disabled={readOnly} className="miho-w-full"
               value={rows[w.id]?.min_qty == null ? null : Number(rows[w.id]?.min_qty)}
               onChange={(v) => patch(w.id, { min_qty: v })} />
           ) },
         ]}
       />
-      <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+      <Typography.Paragraph type="secondary" className="miho-mt-2">
         Tồn tối thiểu tính theo ĐVT cơ sở.
       </Typography.Paragraph>
     </CrudPopup>

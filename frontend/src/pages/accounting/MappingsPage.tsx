@@ -106,11 +106,11 @@ export default function MappingsPage() {
   return (
     <Card title="Định khoản tự động (ánh xạ tài khoản)"
       extra={editable && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
-      <Alert type="info" showIcon style={{ marginBottom: 12 }}
+      <Alert type="info" showIcon className="miho-mb-3"
         message={'Mỗi nghiệp vụ dùng quy tắc khớp mọi điều kiện, ưu tiên cao nhất rồi nhiều điều kiện nhất; không khớp quy tắc nào thì dùng quy tắc mặc định. '
           + 'Phiếu thu / chi lấy TK Nợ / Có trên phiếu (theo quỹ và loại thu chi). Sửa ánh xạ chỉ áp dụng cho chứng từ ghi sổ sau đó, '
           + 'trừ khi "Dựng lại sổ" ở Sổ nhật ký chung.'} />
-      <Space style={{ marginBottom: 12 }}>
+      <Space className="miho-mb-3">
         <Switch checked={onlyUsed} onChange={setOnlyUsed} /> Chỉ nghiệp vụ đang hạch toán tự động
       </Space>
       <DataTable<MappingRow>
@@ -121,7 +121,7 @@ export default function MappingsPage() {
             <span>
               {eventLabel(c) ?? r.description ?? c}{' '}
               {!eventLabel(c) && <Tag>Chưa áp dụng</Tag>}
-              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+              <span className="miho-text-muted miho-text-xs">
                 {' '}· {c}{eventLabel(c) && r.description ? ` · ${r.description}` : ''}
               </span>
             </span>
@@ -169,7 +169,7 @@ export default function MappingsPage() {
               </Form.Item>
             </Col>
             <Col span={12}><Form.Item name="description" label="Diễn giải"><Input /></Form.Item></Col>
-            <Col span={6}><Form.Item name="priority" label="Ưu tiên"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="priority" label="Ưu tiên"><InputNumber className="miho-w-full" /></Form.Item></Col>
             <Col span={6}><Form.Item name="is_active" label="Đang sử dụng" valuePropName="checked"><Switch /></Form.Item></Col>
           </Row>
         </Form>

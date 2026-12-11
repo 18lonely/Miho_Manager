@@ -109,7 +109,7 @@ export default function PriceListsPage() {
           <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm bảng giá</Button>
         )}
       >
-        <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" style={{ width: 180 }}
+        <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" className="miho-w-180"
           onChange={(v) => { setFilters((f) => ({ ...f, customer_type_id: v })); setPage(1); }} />
       </FilterBar>
       <Typography.Paragraph type="secondary">
@@ -171,8 +171,8 @@ export default function PriceListsPage() {
                 <LookupSelect type="CUSTOMER_TYPE" />
               </Form.Item>
             </Col>
-            <Col span={8}><Form.Item name="valid_from" label="Hiệu lực từ"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="valid_to" label="Đến"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="valid_from" label="Hiệu lực từ"><DatePicker format="DD/MM/YYYY" className="miho-w-full" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="valid_to" label="Đến"><DatePicker format="DD/MM/YYYY" className="miho-w-full" /></Form.Item></Col>
           </Row>
           <Typography.Title level={5}>Dòng giá</Typography.Title>
           <Form.List name="items">
@@ -193,7 +193,7 @@ export default function PriceListsPage() {
                       <Form.Item noStyle shouldUpdate>
                         {() => (
                           <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                            <Select placeholder="ĐVT" style={{ width: 130 }}
+                            <Select placeholder="ĐVT" className="miho-w-140"
                               options={units[form.getFieldValue(['items', f.name, 'variant_id'])] ?? []} />
                           </Form.Item>
                         )}
@@ -201,11 +201,11 @@ export default function PriceListsPage() {
                     </Col>
                     <Col>
                       <Form.Item name={[f.name, 'price']} rules={[{ required: true, message: 'Nhập giá' }]}>
-                        <InputNumber<number> min={0} placeholder="Giá chưa VAT" style={{ width: 170 }}
+                        <InputNumber<number> min={0} placeholder="Giá chưa VAT" className="miho-w-180"
                           formatter={(v) => fmtNumber(v as number)} parser={(v) => Number((v ?? '').replace(/\D/g, ''))} />
                       </Form.Item>
                     </Col>
-                    <Col><MinusCircle style={{ marginTop: 9 }} onClick={() => del(f.name)} /></Col>
+                    <Col><MinusCircle className="miho-form-row-action" onClick={() => del(f.name)} /></Col>
                   </Row>
                 ))}
                 <Button type="dashed" icon={<Plus />} onClick={() => add()}>Thêm dòng giá</Button>

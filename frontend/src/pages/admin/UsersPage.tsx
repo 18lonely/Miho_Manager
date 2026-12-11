@@ -127,10 +127,10 @@ export default function UsersPage() {
         onReload={() => list.refetch()}
         extra={can('admin.user.create') && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
       >
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           onChange={(status) => { setFilters((f) => ({ ...f, status })); setPage(1); }}
           options={[{ value: 'ACTIVE', label: 'Hoạt động' }, { value: 'LOCKED', label: 'Đã khoá' }]} />
-        <Select allowClear placeholder="Vai trò" style={{ width: 200 }}
+        <Select allowClear placeholder="Vai trò" className="miho-w-200"
           onChange={(role_id) => { setFilters((f) => ({ ...f, role_id })); setPage(1); }}
           options={roles.data?.map((r) => ({ value: r.id, label: r.name }))} />
       </FilterBar>
@@ -270,7 +270,7 @@ export default function UsersPage() {
         title={`Phiên đăng nhập: ${sessionsFor?.username}`}
         onClose={() => setSessionsFor(null)}
         footer={
-          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Space className="miho-flex-end-full">
             {can('admin.user.logout') && (
               <Button key="out" danger loading={action.isPending} disabled={!sessions.data?.length}
                 onClick={() => modal.confirm({

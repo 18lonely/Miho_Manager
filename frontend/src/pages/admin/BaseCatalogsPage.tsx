@@ -28,7 +28,7 @@ export default function BaseCatalogsPage() {
     <Card
       title="Danh mục nền"
       extra={
-        <div className="miho-scroll-x" style={{ maxWidth: '100%' }}>
+        <div className="miho-scroll-x miho-w-full">
           <Segmented
             value={current.path}
             onChange={(p) => navigate(String(p))}

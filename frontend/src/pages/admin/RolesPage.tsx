@@ -188,10 +188,10 @@ export default function RolesPage() {
       >
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)} disabled={readOnly}>
           <Space align="start" wrap>
-            <Form.Item name="code" label="Mã" rules={[{ required: true, message: 'Nhập mã' }]} style={{ width: 180 }}>
+            <Form.Item name="code" label="Mã" rules={[{ required: true, message: 'Nhập mã' }]} className="miho-w-180">
               <Input disabled={editing !== 'new'} />
             </Form.Item>
-            <Form.Item name="name" label="Tên vai trò" rules={[{ required: true, message: 'Nhập tên' }]} style={{ width: 300 }}>
+            <Form.Item name="name" label="Tên vai trò" rules={[{ required: true, message: 'Nhập tên' }]} className="miho-w-300">
               <Input />
             </Form.Item>
           </Space>

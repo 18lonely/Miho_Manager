@@ -174,7 +174,7 @@ export default function LandedCostsPage() {
     <Card title="Chi phí mua hàng"
       extra={can('purchase.landed_cost.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
       <FilterBar placeholder="Số phiếu, phiếu nhập, NCC, số hoá đơn" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
@@ -218,18 +218,18 @@ export default function LandedCostsPage() {
           </Space>
         )}>
         {status === 'CANCELLED' && (
-          <Alert type="error" showIcon style={{ marginBottom: 12 }}
+          <Alert type="error" showIcon className="miho-mb-3"
             message={`Đã huỷ ${fmtDateTime(detail!.cancelled_at)}: ${detail!.cancel_reason ?? ''}`} />
         )}
         {status === 'DRAFT' && (
-          <Alert type="info" showIcon style={{ marginBottom: 12 }}
+          <Alert type="info" showIcon className="miho-mb-3"
             message="Phân bổ bên dưới là xem trước theo tồn hiện tại của các phiếu nhập; số chốt khi ghi sổ. Phần của hàng đã xuất ghi vào giá vốn kỳ hiện tại." />
         )}
         <Form form={form} layout="vertical" disabled={!editable}>
           <Row gutter={12}>
             <Col span={5}>
               <Form.Item name="cost_date" label="Ngày chứng từ" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
+                <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
               </Form.Item>
             </Col>
             <Col span={7}>
@@ -251,7 +251,7 @@ export default function LandedCostsPage() {
             {(fields, { add, remove }) => (
               <>
                 {fields.map((f) => (
-                  <Row gutter={8} key={f.key} align="top" style={{ marginTop: 8 }}>
+                  <Row gutter={8} key={f.key} align="top" className="miho-mt-2">
                     <Col span={5}>
                       <Form.Item name={[f.name, 'cost_type_id']} rules={[{ required: true, message: 'Chọn loại' }]}>
                         <LookupSelect type="LANDED_COST_TYPE" placeholder="Loại chi phí" />
@@ -264,19 +264,19 @@ export default function LandedCostsPage() {
                     </Col>
                     <Col span={4}>
                       <Form.Item name={[f.name, 'amount']} rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                        <InputNumber min={0} style={{ width: '100%' }} placeholder="Số tiền chưa VAT" {...money} />
+                        <InputNumber min={0} className="miho-w-full" placeholder="Số tiền chưa VAT" {...money} />
                       </Form.Item>
                     </Col>
                     <Col span={3}>
                       <Form.Item name={[f.name, 'vat_amount']}>
-                        <InputNumber min={0} style={{ width: '100%' }} placeholder="VAT" {...money} />
+                        <InputNumber min={0} className="miho-w-full" placeholder="VAT" {...money} />
                       </Form.Item>
                     </Col>
                     <Col span={4}>
                       <Form.Item name={[f.name, 'invoice_no']}><Input placeholder="Số hoá đơn" maxLength={64} /></Form.Item>
                     </Col>
                     <Col span={1}>
-                      {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 9 }} onClick={() => remove(f.name)} />}
+                      {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action" onClick={() => remove(f.name)} />}
                     </Col>
                   </Row>
                 ))}
@@ -284,7 +284,7 @@ export default function LandedCostsPage() {
               </>
             )}
           </Form.List>
-          <Typography.Paragraph style={{ textAlign: 'right' }}>
+          <Typography.Paragraph className="miho-text-right">
             Tổng chi phí (phân bổ) <b>{fmtNumber(total)}</b> · VAT {fmtNumber(vat)} · Phải trả {fmtNumber(total + vat)}
           </Typography.Paragraph>
         </Form>
@@ -293,7 +293,7 @@ export default function LandedCostsPage() {
           <>
             <Typography.Text strong>Phân bổ vào dòng nhập</Typography.Text>
             <Table<Alloc>
-              rowKey="receipt_line_id" size="small" pagination={false} dataSource={detail.allocations} style={{ marginTop: 8 }}
+              rowKey="receipt_line_id" size="small" pagination={false} dataSource={detail.allocations} className="miho-mt-2"
               columns={[
                 { title: 'Phiếu nhập', dataIndex: 'receipt_code', width: 130 },
                 { title: 'SKU', dataIndex: 'sku', width: 130 },
@@ -315,7 +315,7 @@ export default function LandedCostsPage() {
               )}
             />
             {detail.status !== 'DRAFT' && (
-              <Descriptions size="small" column={3} style={{ marginTop: 12 }}>
+              <Descriptions size="small" column={3} className="miho-mt-3">
                 <Descriptions.Item label="Ghi sổ lúc">{fmtDateTime(detail.posted_at)}</Descriptions.Item>
                 <Descriptions.Item label="Bút toán">{detail.journal_codes.join(', ')}</Descriptions.Item>
                 <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>

@@ -90,7 +90,7 @@ function PhotoField({ value, onChange, names, onName }: {
       <FileUpload label="Ảnh" accept=".jpg,.jpeg,.png,.webp,.pdf" onUploaded={(f) => { onName(f.id, f.original_name); onChange?.(f.id); }} />
       {value ? (
         <>
-          <Typography.Text ellipsis style={{ maxWidth: 160 }}>{names[value] ?? `#${value}`}</Typography.Text>
+          <Typography.Text ellipsis className="miho-max-w-160">{names[value] ?? `#${value}`}</Typography.Text>
           <MinusCircle onClick={() => onChange?.(null)} />
         </>
       ) : null}
@@ -195,12 +195,12 @@ export default function DamagesPage() {
     <Card title="Hàng lỗi / hỏng"
       extra={can('inventory.damage.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 170 }}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
-        <Select allowClear placeholder="Cách xử lý" style={{ width: 150 }}
+        <Select allowClear placeholder="Cách xử lý" className="miho-w-160"
           options={Object.entries(DISPOSITION).map(([value, d]) => ({ value, label: d.label }))}
           onChange={(v) => { setFilters({ ...filters, disposition: v }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
@@ -264,9 +264,9 @@ export default function DamagesPage() {
         {detail && detail.status !== 'DRAFT' ? (
           <>
             {detail.status === 'PENDING_APPROVAL' && (
-              <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Phiếu huỷ hàng lỗi đang chờ duyệt." />
+              <Alert type="warning" showIcon className="miho-mb-3" message="Phiếu huỷ hàng lỗi đang chờ duyệt." />
             )}
-            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={3} bordered className="miho-mb-3">
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
               <Descriptions.Item label="Cách xử lý">{DISPOSITION[detail.disposition]?.label}</Descriptions.Item>
@@ -318,7 +318,7 @@ export default function DamagesPage() {
               </Col>
               <Col span={12}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
             </Row>
-            {disposition && <Alert type="info" showIcon style={{ marginBottom: 12 }} message={DISPOSITION[disposition].hint} />}
+            {disposition && <Alert type="info" showIcon className="miho-mb-3" message={DISPOSITION[disposition].hint} />}
             <Typography.Title level={5}>Dòng hàng (số lượng theo ĐVT cơ sở)</Typography.Title>
             <Form.List name="lines">
               {(fields, { add, remove: del }) => (
@@ -328,7 +328,7 @@ export default function DamagesPage() {
                     const v = variants[line.variant_id as number];
                     const tracking = v?.tracking_type ?? 'NONE';
                     return (
-                      <Card key={f.key} size="small" style={{ marginBottom: 8 }}>
+                      <Card key={f.key} size="small" className="miho-mb-2">
                         <Space wrap align="start">
                           <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
                             <VariantSelect width={320} onPicked={(p) => {
@@ -339,7 +339,7 @@ export default function DamagesPage() {
                           </Form.Item>
                           <Form.Item name={[f.name, 'qty']} label={`SL (${v?.units?.find((u) => u.is_base)?.name ?? 'ĐVT cơ sở'})`}
                             rules={[{ required: true, message: 'Nhập SL' }]}>
-                            <InputNumber<number> min={0} style={{ width: 100 }} />
+                            <InputNumber<number> min={0} className="miho-w-100" />
                           </Form.Item>
                           {tracking === 'LOT' && (
                             <Form.Item name={[f.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
@@ -355,12 +355,12 @@ export default function DamagesPage() {
                           )}
                           <Form.Item name={[f.name, 'reason_id']} label="Lý do"
                             rules={[{ required: disposition === 'MARK_DEFECTIVE', message: 'Chọn lý do' }]}>
-                            <LookupSelect type="DAMAGE_REASON" style={{ width: 170 }} />
+                            <LookupSelect type="DAMAGE_REASON" className="miho-w-180" />
                           </Form.Item>
                           <Form.Item name={[f.name, 'file_id']} label="Ảnh / minh chứng">
                             <PhotoField names={fileNames} onName={(id, n) => setFileNames((m) => ({ ...m, [id]: n }))} />
                           </Form.Item>
-                          {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 38 }} onClick={() => del(f.name)} />}
+                          {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(f.name)} />}
                         </Space>
                       </Card>
                     );

@@ -73,7 +73,7 @@ export default function ReconciliationPage() {
   const debt = (keyPrefix: string, title: string, d: DebtRecon | undefined) => (
     <Card size="small" title={title}>
       {table(`${keyPrefix}-total`, d ? [d.total] : undefined, 'Sổ công nợ')}
-      <Typography.Paragraph type="secondary" style={{ margin: '12px 0 6px' }}>
+      <Typography.Paragraph type="secondary" className="miho-my-section">
         Đối tượng có chênh lệch giữa sổ công nợ và sổ cái:
       </Typography.Paragraph>
       {table(`${keyPrefix}-partners`, d?.partners, 'Sổ công nợ', 'Đối tượng', 'Mọi đối tượng đều khớp')}
@@ -87,7 +87,7 @@ export default function ReconciliationPage() {
   return (
     <Card title="Đối chiếu sổ chi tiết với sổ cái"
       extra={<Button icon={<ArrowClockwise />} loading={isFetching} onClick={() => refetch()}>Tải lại</Button>}>
-      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Space direction="vertical" size="middle" className="miho-w-full">
         {data && (
           <Alert showIcon type={allMatched ? 'success' : 'warning'}
             message={allMatched

@@ -81,7 +81,7 @@ export default function LazyImage({
           />
         </>
       ) : (
-        <Image size={20} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+        <Image size={20} className="miho-text-muted" aria-hidden="true" />
       )}
     </div>
   );

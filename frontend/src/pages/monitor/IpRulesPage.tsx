@@ -62,7 +62,7 @@ export default function IpRulesPage() {
   return (
     <Card title="Quy tắc IP"
       extra={can('monitor.ip.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm quy tắc</Button>}>
-      <Alert type="info" showIcon style={{ marginBottom: 12 }}
+      <Alert type="info" showIcon className="miho-mb-3"
         message={<>IP của bạn: <b>{data?.your_ip ?? '—'}</b>. Dải cụ thể nhất chứa IP được áp; cùng dải thì Chặn &gt; Bỏ giới hạn &gt; Tin cậy. IP không có quy tắc dùng hạn mức theo IP trên màn Cấu hình hệ thống.</>} />
       <DataTable<IpRule>
         tableKey="ip-rules"
@@ -97,7 +97,7 @@ export default function IpRulesPage() {
           </Form.Item>
           {type === 'TRUSTED' && (
             <Form.Item name="rate_limit_per_min" label="Hạn mức (request / phút)" rules={[{ required: true, message: 'Nhập hạn mức' }]}>
-              <InputNumber<number> min={60} max={100000} style={{ width: '100%' }} />
+              <InputNumber<number> min={60} max={100000} className="miho-w-full" />
             </Form.Item>
           )}
           <Form.Item name="note" label="Ghi chú"><Input maxLength={255} /></Form.Item>

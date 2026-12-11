@@ -17,8 +17,8 @@ export default function EmptyState({
   return (
     <Empty
       image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={<span style={{ color: 'var(--text-secondary)' }}>{description}</span>}
-      style={{ padding: '24px 12px' }}
+      description={<span className="miho-text-secondary">{description}</span>}
+      className="miho-empty-state"
     >
       {actionLabel && onAction && (
         <Button type="primary" icon={<Plus />} onClick={onAction}>

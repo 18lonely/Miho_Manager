@@ -185,7 +185,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
           <Select
             allowClear
             placeholder="Trạng thái"
-            style={{ width: 150 }}
+            className="miho-w-160"
             value={active}
             onChange={(v) => { setActive(v); setPage(1); }}
             options={[{ value: 'true', label: 'Đang dùng' }, { value: 'false', label: 'Ngừng dùng' }]}
@@ -250,12 +250,12 @@ function fieldInput(f: FieldMeta, disabled: boolean) {
     case 'bool':
       return <Switch disabled={disabled} />;
     case 'int':
-      return <InputNumber style={{ width: '100%' }} precision={0} disabled={disabled} />;
+      return <InputNumber className="miho-w-full" precision={0} disabled={disabled} />;
     case 'decimal':
       return isPercent(f) ? (
-        <InputNumber style={{ width: '100%' }} min={0} max={100} addonAfter="%" disabled={disabled} />
+        <InputNumber className="miho-w-full" min={0} max={100} addonAfter="%" disabled={disabled} />
       ) : (
-        <InputNumber style={{ width: '100%' }} min={0} stringMode disabled={disabled} />
+        <InputNumber className="miho-w-full" min={0} stringMode disabled={disabled} />
       );
     case 'color':
       return <ColorField />;

@@ -122,7 +122,7 @@ export default function BackupsPage() {
   const minFree = data?.min_free_pct ?? 20;
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <Space direction="vertical" size="middle" className="miho-w-full">
       <Card title="Sao lưu" extra={can('monitor.backup.run') && (
         <Popconfirm title="Sao lưu CSDL ngay bây giờ?" okText="Sao lưu" cancelText="Huỷ" onConfirm={() => run.mutate()}>
           <Button type="primary" icon={<CloudArrowUp />} loading={run.isPending} disabled={busy}>Sao lưu ngay</Button>
@@ -135,11 +135,11 @@ export default function BackupsPage() {
           script <Typography.Text code>restore.sh</Typography.Text> (xác nhận 2 bước).
         </Typography.Paragraph>
         {lastOk ? (
-          <Alert type="success" showIcon style={{ marginBottom: 16 }}
+          <Alert type="success" showIcon className="miho-mb-4"
             message={`Bản sao lưu thành công gần nhất: ${fmtDateTime(lastOk.finished_at)} (${fmtSize(lastOk.size_bytes)})`}
             description={lastOk.remote_location ? `Đã đẩy lên ${lastOk.remote_location}` : 'Chỉ có bản local (chưa cấu hình Google Drive)'} />
         ) : data && (
-          <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Chưa có bản sao lưu thành công nào" />
+          <Alert type="warning" showIcon className="miho-mb-4" message="Chưa có bản sao lưu thành công nào" />
         )}
         <Row gutter={16}>
           {data?.disks.map((d) => (
