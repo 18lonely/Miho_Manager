@@ -297,12 +297,232 @@
   width: 100%;
 }
 
+.miho-m-0 {
+  margin: 0;
+}
+
+.miho-mb-1 {
+  margin-bottom: var(--space-1);
+}
+
+.miho-mb-2 {
+  margin-bottom: var(--space-2);
+}
+
+.miho-mb-3 {
+  margin-bottom: var(--space-3);
+}
+
 .miho-mb-4 {
   margin-bottom: var(--space-4);
 }
 
 .miho-mt-1 {
   margin-top: var(--space-1);
+}
+
+.miho-mt-2 {
+  margin-top: var(--space-2);
+}
+
+.miho-mt-3 {
+  margin-top: var(--space-3);
+}
+
+.miho-mt-4 {
+  margin-top: var(--space-4);
+}
+
+.miho-ml-auto {
+  margin-left: auto;
+}
+
+.miho-flex {
+  display: flex;
+}
+
+.miho-flex-1-min {
+  flex: 1;
+  min-width: 240px;
+}
+
+.miho-flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.miho-flex-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.miho-text-right {
+  text-align: right;
+}
+
+.miho-text-center {
+  text-align: center;
+}
+
+.miho-font-medium {
+  font-weight: 500;
+}
+
+.miho-form-row-action {
+  margin-top: var(--space-2);
+}
+
+.miho-form-row-action-labeled {
+  margin-top: var(--space-8);
+}
+
+.miho-w-56 { width: 56px; }
+.miho-w-80 { width: 80px; }
+.miho-w-100 { width: 100px; }
+.miho-w-120 { width: 120px; }
+.miho-w-140 { width: 140px; }
+.miho-w-160 { width: 160px; }
+.miho-w-180 { width: 180px; }
+.miho-w-200 { width: 200px; }
+.miho-w-220 { width: 220px; }
+.miho-w-260 { width: 260px; }
+.miho-w-280 { width: 280px; }
+.miho-w-300 { width: 300px; }
+.miho-w-420 { width: min(100%, 420px); }
+.miho-min-w-200 { min-width: 200px; }
+.miho-max-w-160 { max-width: 160px; }
+.miho-h-full { height: 100%; }
+
+.miho-text-xs { font-size: 12px; }
+.miho-text-success { color: var(--color-comp-emerald); }
+.miho-text-danger { color: var(--color-danger); }
+.miho-text-warning { color: var(--color-triadic-amber); }
+
+.miho-line-amount {
+  display: inline-block;
+  width: 128px;
+  text-align: right;
+  margin-top: var(--space-1);
+}
+
+.miho-empty-state {
+  padding: var(--space-6) var(--space-3);
+}
+
+.miho-error-boundary {
+  padding: var(--space-6);
+  max-width: 960px;
+  margin: var(--space-12) auto;
+}
+
+.miho-card-flex-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-card-flex-col > .ant-card-body {
+  padding: 0;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.miho-lookup-item {
+  cursor: pointer;
+  padding: var(--space-3) var(--space-4) !important;
+  transition: background-color 140ms ease;
+}
+
+.miho-lookup-item:hover {
+  background: var(--bg-subtle);
+}
+
+.miho-lookup-item--active {
+  background: var(--color-primary-soft);
+}
+
+.miho-tree-indent {
+  padding: var(--space-1) 0 var(--space-1) var(--space-6);
+}
+
+.miho-my-section {
+  margin: var(--space-3) 0 var(--space-2) !important;
+}
+
+.miho-thumb-sm {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+}
+
+.miho-thumb-md {
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.miho-skeleton-card {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.miho-skeleton-card > .ant-card-body {
+  padding: var(--space-4);
+}
+
+.miho-skeleton-bar {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+  align-items: center;
+}
+
+.miho-skeleton-pill {
+  height: 36px;
+  border-radius: var(--radius-sm);
+}
+
+.miho-skeleton-pill--lg { width: 240px; }
+.miho-skeleton-pill--md { width: 140px; }
+.miho-skeleton-pill--sm { width: 112px; margin-left: auto; }
+
+.miho-skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-skeleton-row {
+  height: 48px;
+  border-radius: var(--radius-sm);
+  opacity: 0.65;
+}
+
+.miho-skeleton-row--head {
+  height: 40px;
+  opacity: 0.9;
+}
+
+@media (max-width: 767px) {
+  .miho-filterbar-sheet-body .miho-w-120,
+  .miho-filterbar-sheet-body .miho-w-140,
+  .miho-filterbar-sheet-body .miho-w-160,
+  .miho-filterbar-sheet-body .miho-w-180,
+  .miho-filterbar-sheet-body .miho-w-200,
+  .miho-filterbar-sheet-body .miho-w-220,
+  .miho-filterbar-sheet-body .miho-w-260,
+  .miho-filterbar-sheet-body .miho-w-280,
+  .miho-filterbar-sheet-body .miho-w-300,
+  .miho-filterbar-sheet-body .miho-min-w-200 {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .miho-text-muted {

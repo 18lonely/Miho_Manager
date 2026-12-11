@@ -9,6 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -239,7 +240,7 @@ export default function CodSettlementsPage() {
   const left = detail ? Number(detail.total_net) - Number(detail.received_amount) : 0;
   const feeInput = (name: number, key: string) => (
     <Form.Item name={[name, key]} noStyle>
-      <InputNumber min={0} size="small" style={{ width: '100%' }} {...money} />
+      <InputNumber min={0} size="small" className="miho-w-full" {...money} />
     </Form.Item>
   );
 
@@ -248,23 +249,24 @@ export default function CodSettlementsPage() {
       extra={can('sales.cod.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
       <FilterBar placeholder="Số phiếu, mã bảng kê, đối tác, mã đơn, mã vận đơn"
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
-        <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" style={{ width: 220 }}
+        <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" className="miho-w-220"
           onChange={(v) => { setFilters({ ...filters, partner_id: v ?? undefined }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 150 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={Object.keys(STATUS).map((k) => ({ value: k, label: STATUS[k as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
       </FilterBar>
       <DataTable<Row> tableKey="cod-settlements"
+        defaultHidden={['partner_statement_no', 'note']}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'code', width: 120, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
-          { title: 'Ngày', dataIndex: 'doc_date', width: 100, render: fmtDate },
+          { title: 'Ngày', dataIndex: 'doc_date', width: 110, render: fmtDate },
           { title: 'Đối tác', dataIndex: 'partner_name', width: 180 },
           { title: 'Kỳ đối soát', key: 'period', width: 180, render: (_, r) => (r.from_date ? `${fmtDate(r.from_date)} – ${fmtDate(r.to_date)}` : '') },
           { title: 'Mã bảng kê', dataIndex: 'partner_statement_no', width: 120 },
-          { title: 'Số đơn', dataIndex: 'order_count', width: 70, align: 'right' },
+          { title: 'Số đơn', dataIndex: 'order_count', width: 80, align: 'right' },
           { title: 'Đã thu hộ', dataIndex: 'total_collected', width: 120, align: 'right', render: fmtNumber },
           { title: 'Phí', dataIndex: 'total_fees', width: 100, align: 'right', render: fmtNumber },
           { title: 'Thực nhận', dataIndex: 'total_net', width: 120, align: 'right', render: fmtNumber },
@@ -304,41 +306,41 @@ export default function CodSettlementsPage() {
           </Space>
         )}>
         {status === 'CANCELLED' && (
-          <Alert type="error" showIcon style={{ marginBottom: 12 }}
+          <Alert type="error" showIcon className="miho-mb-3"
             message={`Đã huỷ ${fmtDateTime(detail!.cancelled_at)}: ${detail!.cancel_reason ?? ''}`} />
         )}
         {editable && (
-          <Alert type="info" showIcon style={{ marginBottom: 12 }}
+          <Alert type="info" showIcon className="miho-mb-3"
             message="Nhập số đã thu hộ và các khoản phí theo bảng kê của đối tác (phí đã gồm VAT). Dòng thu hộ khác số phải thu phải ghi lý do. Phần thu thiếu vẫn là công nợ của đối tác trên đơn." />
         )}
         <Form form={form} layout="vertical" disabled={!editable}>
-          <Row gutter={12}>
-            <Col span={6}>
+          <Row gutter={[12, 0]}>
+            <Col xs={24} md={6}>
               <Form.Item name="partner_id" label="ĐVVC / sàn" rules={[{ required: true, message: 'Chọn đối tác' }]}>
                 <RefSelect catalog="partners" params={{ kind: 'receivable' }} disabled={!editable || lines.length > 0} />
               </Form.Item>
             </Col>
-            <Col span={4}>
+            <Col xs={24} md={4}>
               <Form.Item name="doc_date" label="Ngày đối soát" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
+                <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} md={6}>
               <Form.Item name="period" label="Kỳ đối soát (ngày giao)">
-                <DatePicker.RangePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <ResponsiveRangePicker allowClear className="miho-w-full" />
               </Form.Item>
             </Col>
-            <Col span={3}>
+            <Col xs={24} md={3}>
               <Form.Item name="partner_statement_no" label="Mã bảng kê"><Input maxLength={64} /></Form.Item>
             </Col>
-            <Col span={5}>
+            <Col xs={24} md={5}>
               <Form.Item name="note" label="Ghi chú"><Input maxLength={1000} /></Form.Item>
             </Col>
           </Row>
           {editable && (
-            <Space style={{ marginBottom: 8 }} wrap>
+            <Space className="miho-mb-2" wrap>
               <Select<number> showSearch filterOption={false} onSearch={setOrderQ} loading={orders.isFetching} value={null as unknown as number}
-                disabled={!partnerId} placeholder="Thêm đơn: tìm mã đơn / mã vận đơn" style={{ width: 420 }}
+                disabled={!partnerId} placeholder="Thêm đơn: tìm mã đơn / mã vận đơn" className="miho-w-420"
                 options={(orders.data ?? []).map((o) => ({
                   value: o.order_id,
                   label: `${o.order_code} · ${o.tracking_no ?? ''} · ${o.customer_name} · ${fmtNumber(o.expected_amount)}`,
@@ -350,7 +352,7 @@ export default function CodSettlementsPage() {
           <Form.List name="lines">
             {(fields, { remove }) => (
               <Table
-                rowKey="key" size="small" pagination={false} dataSource={fields} scroll={{ x: 1300 }}
+                rowKey="key" size="small" pagination={false} dataSource={fields} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: 'Chưa có đơn' }}
                 columns={[
                   { title: 'Đơn', key: 'order', width: 130, fixed: 'left', render: (_, f) => (
@@ -384,14 +386,14 @@ export default function CodSettlementsPage() {
               />
             )}
           </Form.List>
-          <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>
+          <Typography.Paragraph className="miho-text-right miho-mt-2">
             Đã thu hộ <b>{fmtNumber(totalCollected)}</b> · Phí {fmtNumber(totalFees)} · Thực nhận <b>{fmtNumber(totalCollected - totalFees)}</b>
           </Typography.Paragraph>
         </Form>
 
         {detail && detail.status !== 'DRAFT' && (
           <>
-            <Descriptions size="small" column={4} style={{ marginTop: 4 }}>
+            <Descriptions size="small" column={4} className="miho-mt-1">
               <Descriptions.Item label="Xác nhận lúc">{fmtDateTime(detail.confirmed_at)}</Descriptions.Item>
               <Descriptions.Item label="Đã nhận">{fmtNumber(detail.received_amount)} / {fmtNumber(detail.total_net)}</Descriptions.Item>
               <Descriptions.Item label="Bút toán">{detail.journal_codes.join(', ')}</Descriptions.Item>
@@ -401,7 +403,7 @@ export default function CodSettlementsPage() {
               <>
                 <Typography.Text strong>Phiếu thu</Typography.Text>
                 <Table
-                  rowKey="id" size="small" pagination={false} dataSource={detail.receipts} style={{ marginTop: 8 }}
+                  rowKey="id" size="small" pagination={false} dataSource={detail.receipts} className="miho-mt-2"
                   columns={[
                     { title: 'Số phiếu', dataIndex: 'code', width: 140, render: (c, r) => <a href={`/cash/vouchers?open=${r.id}`} target="_blank" rel="noreferrer">{c}</a> },
                     { title: 'Ngày', dataIndex: 'posting_date', width: 110, render: fmtDate },
@@ -436,12 +438,12 @@ export default function CodSettlementsPage() {
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="amount" label="Số tiền" rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                <InputNumber min={0} style={{ width: '100%' }} {...money} />
+                <InputNumber min={0} className="miho-w-full" {...money} />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="doc_date" label="Ngày" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
+                <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
               </Form.Item>
             </Col>
           </Row>

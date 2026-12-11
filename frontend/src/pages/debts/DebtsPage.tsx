@@ -13,6 +13,7 @@ import { FilterBar, RefSelect, applyFormErrors, fmtNumber } from '@/components/c
 import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -173,7 +174,7 @@ export default function DebtsPage({ side }: { side: Side }) {
         onSearch={(v) => { setQ(v); setPage(1); }}
         onReload={() => summary.refetch()}
         extra={can('debt.opening.create') && (
-          <Space>
+          <Space wrap>
             <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
             <Button icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
               Nhập số dư đầu kỳ
@@ -213,14 +214,14 @@ export default function DebtsPage({ side }: { side: Side }) {
 
       <CrudPopup open={partner !== null} variant="wide" width={1100} onClose={() => setPartner(null)}
         title={l ? `Sổ chi tiết công nợ — ${l.partner.code} ${l.partner.name}` : 'Sổ chi tiết công nợ'}>
-        <Space style={{ marginBottom: 12 }}>
-          <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
+        <Space className="miho-mb-3" wrap>
+          <ResponsiveRangePicker allowClear value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
           {can('debt.offset.create') && (
             <Button onClick={() => { offsetForm.resetFields(); setOffsetting(true); }}>Cấn trừ trả trước</Button>
           )}
         </Space>
         {l && (
-          <Descriptions size="small" bordered column={4} style={{ marginBottom: 12 }}>
+          <Descriptions size="small" bordered column={4} className="miho-mb-3">
             <Descriptions.Item label="Đầu kỳ">{fmtNumber(l.opening)}</Descriptions.Item>
             <Descriptions.Item label={t.inc}>{fmtNumber(l.increase)}</Descriptions.Item>
             <Descriptions.Item label={t.dec}>{fmtNumber(l.decrease)}</Descriptions.Item>
@@ -230,7 +231,7 @@ export default function DebtsPage({ side }: { side: Side }) {
         <Table<LedgerRow>
           rowKey="id" size="small" loading={ledger.isFetching} dataSource={l?.items} pagination={false}
           footer={() => (
-            <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Space className="miho-flex-end-full">
               <Typography.Text type="secondary">Trang {ledger.pageNo} (100 dòng / trang)</Typography.Text>
               <Button icon={<CaretLeft />} disabled={!ledger.prev || ledger.isFetching} onClick={ledger.prev}>Trước</Button>
               <Button disabled={!ledger.next || ledger.isFetching} onClick={ledger.next}>Sau <CaretRight /></Button>
@@ -257,7 +258,7 @@ export default function DebtsPage({ side }: { side: Side }) {
         />
         {!!offsets.data?.length && (
           <>
-            <Typography.Title level={5} style={{ marginTop: 16 }}>Phiếu cấn trừ trả trước</Typography.Title>
+            <Typography.Title level={5} className="miho-mt-4">Phiếu cấn trừ trả trước</Typography.Title>
             <Table<OffsetRow>
               rowKey="id" size="small" pagination={false} dataSource={offsets.data}
               columns={[
@@ -304,12 +305,12 @@ export default function DebtsPage({ side }: { side: Side }) {
             </Col>
           ))}
         </Row>
-        <Form form={offsetForm} layout="vertical" style={{ marginTop: 12 }}>
+        <Form form={offsetForm} layout="vertical" className="miho-mt-3">
           <Row gutter={12}>
             <Col span={10}>
               <Form.Item name="amount" label={`Số tiền (tối đa ${fmtNumber(available.data?.max ?? 0)})`}
                 tooltip="Bỏ trống = cấn trừ tối đa">
-                <InputNumber<number> style={{ width: '100%' }} min={1} max={Number(available.data?.max ?? 0)} {...money} />
+                <InputNumber<number> className="miho-w-full" min={1} max={Number(available.data?.max ?? 0)} {...money} />
               </Form.Item>
             </Col>
             <Col span={14}>
@@ -338,16 +339,16 @@ export default function DebtsPage({ side }: { side: Side }) {
             <Col span={12}>
               <Form.Item name="amount" label="Số dư" rules={[{ required: true, message: 'Nhập số dư' }]}
                 tooltip={side === 'AR' ? 'Dương = khách còn nợ; âm = khách trả trước' : 'Dương = còn nợ NCC; âm = đã trả trước cho NCC'}>
-                <InputNumber<number> style={{ width: '100%' }} {...money} />
+                <InputNumber<number> className="miho-w-full" {...money} />
               </Form.Item>
             </Col>
             <Col span={6}>
               <Form.Item name="doc_date" label="Ngày số dư" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                <DatePicker format="DD/MM/YYYY" className="miho-w-full" />
               </Form.Item>
             </Col>
             <Col span={6}>
-              <Form.Item name="due_date" label="Hạn thanh toán"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item>
+              <Form.Item name="due_date" label="Hạn thanh toán"><DatePicker format="DD/MM/YYYY" className="miho-w-full" /></Form.Item>
             </Col>
           </Row>
           <Form.Item name="description" label="Diễn giải"><Input placeholder="Số dư công nợ đầu kỳ" /></Form.Item>

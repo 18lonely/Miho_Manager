@@ -11,6 +11,7 @@ import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
@@ -206,7 +207,7 @@ export function LotSelect({ variantId, warehouseId, stockStatus, value, onChange
   if (value && !options.some((o) => o.value === value)) options.push({ value, disabled: false, label: fallback ?? `#${value}` });
   return (
     <Select value={value} onChange={onChange} loading={isFetching} placeholder={warehouseId ? 'Chọn lô' : 'Chọn kho trước'}
-      style={{ width: 300 }} options={options} />
+      className="miho-w-300" options={options} />
   );
 }
 
@@ -228,7 +229,7 @@ export function SerialPick({ variantId, warehouseId, lotId, stockStatus, value, 
   });
   return (
     <Select mode="multiple" value={value} onChange={onChange} loading={isFetching} placeholder="Chọn serial"
-      style={{ width: 420 }} options={(data ?? []).map((s) => ({ value: s.serial_no, label: s.serial_no }))} />
+      className="miho-w-420" options={(data ?? []).map((s) => ({ value: s.serial_no, label: s.serial_no }))} />
   );
 }
 
@@ -320,7 +321,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
       onOk: () => resolve(true),
       onCancel: () => resolve(false),
       content: (
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <Space direction="vertical" className="miho-w-full">
           <Typography.Text>
             {p.variants} SKU của phiếu đã có phát sinh sau ngày chứng từ. Ghi sổ sẽ tính lại giá vốn các phát sinh đó và dựng lại
             sổ các kỳ đang mở.
@@ -392,7 +393,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
         extra={can(`${t.perm}.create`) && (
-          <Space>
+          <Space wrap>
             {kind === 'receipt' && can('inventory.receipt.post') && (
               <ImportExcel kind="stock_receipt" label="Import tồn kho"
                 onDone={(r) => { reload(); if (r.document) open(r.document.id); }} />
@@ -403,13 +404,13 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
           </Space>
         )}
       >
-        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 180 }}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140"
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
-          onChange={(v) => { setRange(v?.[0] && v[1] ? [v[0], v[1]] : null); setPage(1); }} />
+        <ResponsiveRangePicker allowClear value={range}
+          onChange={(v) => { setRange(v); setPage(1); }} />
       </FilterBar>
       <DataTable<DocRow> tableKey={`stock-documents-${kind}`}
         rowKey="id"
@@ -425,7 +426,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
           { title: 'Số phiếu', dataIndex: 'code', width: 120, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
           { title: 'Ngày', dataIndex: 'doc_date', width: 130, render: fmtDateTime },
           { title: 'Loại', key: 'type', width: 170, render: (_, r) => <DocTypeLabel {...r} /> },
-          { title: 'Lý do', dataIndex: 'reason_id', width: 130, render: (id) => <LookupTag type={t.reasonType} id={id} /> },
+          { title: 'Lý do', dataIndex: 'reason_id', width: 130, render: (id) => (id ? <LookupTag type={t.reasonType} id={id} /> : <Typography.Text type="secondary">—</Typography.Text>) },
           { title: 'Kho', dataIndex: 'warehouse_name', width: 140 },
           { title: 'Đối tác', dataIndex: 'partner_name' },
           { title: 'Số dòng', dataIndex: 'line_count', width: 80, align: 'right' },
@@ -475,11 +476,11 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
       >
         {detail && detail.status !== 'DRAFT' ? (
           <>
-            {detail.reversal_of_code && <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+            {detail.reversal_of_code && <Alert type="warning" showIcon className="miho-mb-3"
               message={`Phiếu đảo, dùng để huỷ phiếu ${detail.reversal_of_code}`} />}
-            {detail.reversed_by_code && <Alert type="error" showIcon style={{ marginBottom: 12 }}
+            {detail.reversed_by_code && <Alert type="error" showIcon className="miho-mb-3"
               message={`Phiếu đã bị huỷ bằng phiếu đảo ${detail.reversed_by_code}`} />}
-            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={3} bordered className="miho-mb-3">
               <Descriptions.Item label="Số phiếu">{detail.code}</Descriptions.Item>
               <Descriptions.Item label="Ngày">{fmtDateTime(detail.doc_date)}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">{STATUS[detail.status]}</Descriptions.Item>
@@ -531,7 +532,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
               </Col>
               <Col span={6}>
                 <Form.Item name="doc_date" label="Ngày chứng từ" extra="Ngày trước hôm nay: SKU đã có phát sinh sau ngày đó thì ghi sổ sẽ tính lại giá vốn các phát sinh đó (xem trước trước khi ghi)">
-                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false}
+                  <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false}
                     disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
                 </Form.Item>
               </Col>
@@ -543,7 +544,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                   <Col span={6}><Form.Item name="supplier_invoice_no" label="Số hoá đơn NCC"><Input /></Form.Item></Col>
                   <Col span={6}>
                     <Form.Item name="supplier_invoice_date" label="Ngày hoá đơn">
-                      <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                      <DatePicker format="DD/MM/YYYY" className="miho-w-full" />
                     </Form.Item>
                   </Col>
                 </>
@@ -559,7 +560,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                     const v = variants[line.variant_id as number];
                     const tracking = v?.tracking_type ?? 'NONE';
                     return (
-                      <Card key={f.key} size="small" style={{ marginBottom: 8 }}>
+                      <Card key={f.key} size="small" className="miho-mb-2">
                         <Space wrap align="start">
                           <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
                             <VariantSelect width={340} onPicked={(p) => {
@@ -571,30 +572,30 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                             }} />
                           </Form.Item>
                           <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                            <Select style={{ width: 110 }} options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                            <Select className="miho-w-120" options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
                           </Form.Item>
                           <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
-                            <InputNumber<number> min={0} style={{ width: 110 }} />
+                            <InputNumber<number> min={0} className="miho-w-120" />
                           </Form.Item>
                           {kind === 'receipt' && (
                             <Form.Item name={[f.name, 'unit_price']} label="Đơn giá nhập (chưa VAT)">
-                              <InputNumber<number> min={0} style={{ width: 160 }}
+                              <InputNumber<number> min={0} className="miho-w-160"
                                 formatter={(x) => fmtNumber(x as number)} parser={(x) => Number((x ?? '').replace(/\D/g, ''))} />
                             </Form.Item>
                           )}
                           <Form.Item name={[f.name, 'stock_status']} label="Tình trạng">
-                            <Select style={{ width: 100 }} options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
+                            <Select className="miho-w-100" options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
                           </Form.Item>
                           {tracking === 'LOT' && kind === 'receipt' && (
                             <>
                               <Form.Item name={[f.name, 'lot_no']} label="Số lô" rules={[{ required: true, message: 'Nhập số lô' }]}>
-                                <Input style={{ width: 130 }} />
+                                <Input className="miho-w-140" />
                               </Form.Item>
                               <Form.Item name={[f.name, 'mfg_date']} label="NSX">
-                                <DatePicker format="DD/MM/YYYY" style={{ width: 130 }} />
+                                <DatePicker format="DD/MM/YYYY" className="miho-w-140" />
                               </Form.Item>
                               <Form.Item name={[f.name, 'exp_date']} label="Hạn dùng">
-                                <DatePicker format="DD/MM/YYYY" style={{ width: 130 }} />
+                                <DatePicker format="DD/MM/YYYY" className="miho-w-140" />
                               </Form.Item>
                             </>
                           )}
@@ -608,15 +609,15 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                             <Form.Item name={[f.name, 'serial_nos']} label="Serial (mỗi cái một số)"
                               rules={[{ required: true, message: 'Nhập serial' }]}>
                               {kind === 'receipt'
-                                ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} style={{ width: 420 }}
+                                ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} className="miho-w-420"
                                     placeholder="Gõ hoặc quét serial, Enter để thêm" />
                                 : <SerialPick variantId={line.variant_id as number} warehouseId={warehouseId}
                                     lotId={line.lot_id as number | undefined} />}
                             </Form.Item>
                           )}
-                          <Form.Item name={[f.name, 'note']} label="Ghi chú dòng"><Input style={{ width: 200 }} /></Form.Item>
+                          <Form.Item name={[f.name, 'note']} label="Ghi chú dòng"><Input className="miho-w-200" /></Form.Item>
                           {editable && fields.length > 1 && (
-                            <MinusCircle style={{ marginTop: 38 }} onClick={() => del(f.name)} />
+                            <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(f.name)} />
                           )}
                         </Space>
                       </Card>
@@ -628,7 +629,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                     </Button>
                   )}
                   {kind === 'receipt' && (
-                    <Typography.Paragraph style={{ marginTop: 12 }}>
+                    <Typography.Paragraph className="miho-mt-3">
                       Tổng giá trị nhập: <b>{fmtNumber(Math.round(receiptTotal))}</b>
                     </Typography.Paragraph>
                   )}

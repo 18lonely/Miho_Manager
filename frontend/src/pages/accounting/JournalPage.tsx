@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, DatePicker, Input, Popconfirm, Select, Space, Tag } from 'antd';
+import { App, Button, Card, Input, Popconfirm, Select, Space, Tag } from 'antd';
 import { ArrowsClockwise, Printer } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { useOptions } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface JLine {
   account_code: string;
@@ -133,13 +134,13 @@ export default function JournalPage() {
           <Button icon={<Printer />} onClick={print} disabled={!d?.total}>In sổ</Button>
         </Space>
       }>
-      <Space wrap style={{ marginBottom: 12 }}>
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
-          onChange={(r) => { if (r?.[0] && r[1]) { setRange([r[0], r[1]]); setPage(1); } }} />
-        <Select style={{ width: 300 }} allowClear showSearch optionFilterProp="label" placeholder="Lọc theo TK (gồm TK con)"
+      <Space wrap className="miho-mb-3">
+        <ResponsiveRangePicker value={range}
+          onChange={(r) => { setRange(r); setPage(1); }} />
+        <Select className="miho-w-300" allowClear showSearch optionFilterProp="label" placeholder="Lọc theo TK (gồm TK con)"
           value={account} onChange={(v) => { setAccount(v); setPage(1); }}
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
-        <Input.Search allowClear placeholder="Số bút toán, số chứng từ, diễn giải" style={{ width: 300 }}
+        <Input.Search allowClear placeholder="Số bút toán, số chứng từ, diễn giải" className="miho-w-300"
           onSearch={(v) => { setQ(v); setPage(1); }} />
       </Space>
       <DataTable<Row> tableKey="journal"
@@ -172,7 +173,7 @@ export default function JournalPage() {
         }]}
       />
       {d && d.total > d.page_size && (
-        <Space style={{ marginTop: 12, justifyContent: 'flex-end', width: '100%' }}>
+        <Space className="miho-mt-3 miho-flex-end-full">
           <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
           <span>Trang {page} / {Math.ceil(d.total / d.page_size)}</span>
           <Button disabled={page * d.page_size >= d.total} onClick={() => setPage(page + 1)}>Trang sau</Button>

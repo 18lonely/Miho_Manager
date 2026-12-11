@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Col, DatePicker, Descriptions, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
+import { Button, Col, Descriptions, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight, PencilSimple } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { useCursorPaged, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { LookupTag, fmtDateTime, fmtNumber } from '@/components/common';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { DOC_LABEL, agingLabels } from '@/pages/debts/DebtsPage';
 import type { PartnerKind } from './PartnersPage';
 
@@ -190,7 +191,7 @@ function DebtTab({ p, side }: { p: Partner; side: Side }) {
   const l = ledger.data;
   return (
     <>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
+      <Row gutter={16} className="miho-mb-4">
         <Col span={6}><Statistic title={side === 'AR' ? 'Dư nợ hiện tại' : 'Còn nợ NCC'} value={fmtNumber(balance)} loading={summary.isLoading} /></Col>
         <Col span={6}>
           <Statistic title="Quá hạn" value={fmtNumber(s?.overdue ?? 0)} loading={summary.isLoading}
@@ -205,11 +206,11 @@ function DebtTab({ p, side }: { p: Partner; side: Side }) {
           </Col>
         )}
       </Row>
-      <Space style={{ marginBottom: 12 }}>
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
+      <Space className="miho-mb-3" wrap>
+        <ResponsiveRangePicker allowClear value={range} onChange={(r) => setRange(r ? [r[0], r[1]] : [null, null])} />
       </Space>
       {l && (
-        <Descriptions size="small" bordered column={4} style={{ marginBottom: 12 }}>
+        <Descriptions size="small" bordered column={4} className="miho-mb-3">
           <Descriptions.Item label="Đầu kỳ">{fmtNumber(l.opening)}</Descriptions.Item>
           <Descriptions.Item label="Phát sinh tăng">{fmtNumber(l.increase)}</Descriptions.Item>
           <Descriptions.Item label="Phát sinh giảm">{fmtNumber(l.decrease)}</Descriptions.Item>
@@ -255,7 +256,7 @@ function AgingTab({ p, side }: { p: Partner; side: Side }) {
   };
   return (
     <>
-      <Descriptions size="small" bordered column={labels.length} layout="vertical" style={{ marginBottom: 12 }}>
+      <Descriptions size="small" bordered column={labels.length} layout="vertical" className="miho-mb-3">
         {labels.map((label, i) => (
           <Descriptions.Item key={label} label={label}>{fmtNumber(summary.data?.row?.aging[i] ?? 0)}</Descriptions.Item>
         ))}
@@ -301,7 +302,7 @@ function SalesTab({ p, kind }: { p: Partner; kind: PartnerKind }) {
   }>('/sales-orders', { customer_id: p.id, page, page_size: 20 });
   return (
     <>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
+      <Row gutter={16} className="miho-mb-4">
         <Col span={6}><Statistic title="Số đơn (trừ nháp, huỷ)" value={s?.order_count ?? 0} loading={stats.isLoading} /></Col>
         <Col span={6}><Statistic title="Tổng mua (đơn đã giao)" value={fmtNumber(s?.total ?? 0)} loading={stats.isLoading} /></Col>
         <Col span={6}>
@@ -340,7 +341,7 @@ function PurchaseTab({ p, kind }: { p: Partner; kind: PartnerKind }) {
   }>('/purchase-orders', { supplier_id: p.id, page, page_size: 20 });
   return (
     <>
-      <Row gutter={16} style={{ marginBottom: 16 }}>
+      <Row gutter={16} className="miho-mb-4">
         <Col span={8}><Statistic title="Số PO (trừ nháp, huỷ)" value={s?.order_count ?? 0} loading={stats.isLoading} /></Col>
         <Col span={8}><Statistic title="Tổng giá trị PO" value={fmtNumber(s?.total ?? 0)} loading={stats.isLoading} /></Col>
         <Col span={8}><Statistic title="Lần đặt gần nhất" value={s?.last_order ? fmtDate(s.last_order) : '—'} loading={stats.isLoading} /></Col>
@@ -376,7 +377,7 @@ function ReturnsTab({ p, supplier }: { p: Partner; supplier: boolean }) {
   return (
     <>
       {!supplier && (
-        <Segmented style={{ marginBottom: 12 }} value={type} onChange={(v) => { setType(v as string); setPage(1); }}
+        <Segmented className="miho-mb-3" value={type} onChange={(v) => { setType(v as string); setPage(1); }}
           options={[{ value: 'CUSTOMER_RETURN', label: 'Khách trả hàng' }, { value: 'EXCHANGE', label: 'Khách đổi hàng' }]} />
       )}
       <Table
@@ -452,7 +453,7 @@ function LogTab({ p }: { p: Partner }) {
 
 function Pager({ q, size }: { q: { pageNo: number; prev?: () => void; next?: () => void; isFetching: boolean }; size: number }) {
   return (
-    <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+    <Space className="miho-flex-end-full">
       <Typography.Text type="secondary">Trang {q.pageNo} ({size} dòng / trang)</Typography.Text>
       <Button icon={<CaretLeft />} disabled={!q.prev || q.isFetching} onClick={q.prev}>Trước</Button>
       <Button disabled={!q.next || q.isFetching} onClick={q.next}>Sau <CaretRight /></Button>

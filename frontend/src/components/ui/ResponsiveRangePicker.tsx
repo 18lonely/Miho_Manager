@@ -4,52 +4,84 @@ import { useIsMobile } from '@/theme';
 
 type RangePickerProps = GetProps<typeof DatePicker.RangePicker>;
 
-interface ResponsiveRangePickerProps {
-  value: [Dayjs, Dayjs];
-  onChange: (range: [Dayjs, Dayjs]) => void;
-  presets?: RangePickerProps['presets'];
-  format?: string;
-}
+type ResponsiveRangePickerProps =
+  | {
+      allowClear?: false;
+      value: [Dayjs, Dayjs];
+      onChange: (range: [Dayjs, Dayjs]) => void;
+      presets?: RangePickerProps['presets'];
+      format?: string;
+      placeholder?: [string, string];
+      className?: string;
+    }
+  | {
+      allowClear: true;
+      value?: [Dayjs | null, Dayjs | null] | null;
+      onChange?: (range: [Dayjs, Dayjs] | null) => void;
+      presets?: RangePickerProps['presets'];
+      format?: string;
+      placeholder?: [string, string];
+      className?: string;
+    };
 
 /**
  * Bộ chọn khoảng ngày thích ứng màn hình:
  * - Desktop: dùng AntD `DatePicker.RangePicker` chuẩn kèm presets.
  * - Mobile (< 768px): tách thành 2 ô `DatePicker` đơn (Từ ngày / Đến ngày) để lịch 1 tháng vừa khít 390px.
  */
-export default function ResponsiveRangePicker({
-  value,
-  onChange,
-  presets,
-  format = 'DD/MM/YYYY',
-}: ResponsiveRangePickerProps) {
+export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps) {
+  const {
+    value,
+    presets,
+    format = 'DD/MM/YYYY',
+    allowClear = false,
+    placeholder = ['Từ ngày', 'Đến ngày'],
+    className,
+  } = props;
   const isMobile = useIsMobile();
+  const startVal = value?.[0] ?? null;
+  const endVal = value?.[1] ?? null;
+
+  const emit = (next: [Dayjs, Dayjs] | null) => {
+    if (props.allowClear) {
+      props.onChange?.(next);
+    } else if (next) {
+      props.onChange(next);
+    }
+  };
 
   if (isMobile) {
     return (
-      <div className="miho-mobile-date-range">
+      <div className={className ? `miho-mobile-date-range ${className}` : 'miho-mobile-date-range'}>
         <DatePicker
           format={format}
-          value={value[0]}
-          allowClear={false}
-          placeholder="Từ ngày"
+          value={startVal}
+          allowClear={allowClear}
+          placeholder={placeholder[0]}
           className="miho-mobile-date-input"
           onChange={(d) => {
-            if (!d) return;
-            const end = d.isAfter(value[1], 'day') ? d : value[1];
-            onChange([d, end]);
+            if (!d) {
+              if (allowClear) emit(null);
+              return;
+            }
+            const end = !endVal || d.isAfter(endVal, 'day') ? d : endVal;
+            emit([d, end]);
           }}
         />
         <span className="miho-mobile-date-sep" aria-hidden="true">–</span>
         <DatePicker
           format={format}
-          value={value[1]}
-          allowClear={false}
-          placeholder="Đến ngày"
+          value={endVal}
+          allowClear={allowClear}
+          placeholder={placeholder[1]}
           className="miho-mobile-date-input"
           onChange={(d) => {
-            if (!d) return;
-            const start = d.isBefore(value[0], 'day') ? d : value[0];
-            onChange([start, d]);
+            if (!d) {
+              if (allowClear) emit(null);
+              return;
+            }
+            const start = !startVal || d.isBefore(startVal, 'day') ? d : startVal;
+            emit([start, d]);
           }}
         />
       </div>
@@ -59,11 +91,14 @@ export default function ResponsiveRangePicker({
   return (
     <DatePicker.RangePicker
       format={format}
-      value={value}
-      allowClear={false}
+      value={value ?? null}
+      allowClear={allowClear}
+      placeholder={placeholder}
       presets={presets}
+      className={className}
       onChange={(r) => {
-        if (r?.[0] && r[1]) onChange([r[0], r[1]]);
+        if (r?.[0] && r[1]) emit([r[0], r[1]]);
+        else if (allowClear) emit(null);
       }}
     />
   );

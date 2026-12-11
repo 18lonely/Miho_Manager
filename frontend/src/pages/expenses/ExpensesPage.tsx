@@ -10,6 +10,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
@@ -170,13 +171,13 @@ export default function ExpensesPage() {
     <Card title="Chi phí hoạt động"
       extra={can('expense.expense.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}>
       <FilterBar placeholder="Số phiếu, diễn giải, số hoá đơn, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
-        <DatePicker.RangePicker format="DD/MM/YYYY"
+        <ResponsiveRangePicker allowClear
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
-        <RefSelect catalog="expense-categories" placeholder="Danh mục" style={{ width: 200 }} onChange={(v) => setFilter('category_id', v)} />
-        <RefSelect catalog="departments" placeholder="Bộ phận" style={{ width: 160 }} onChange={(v) => setFilter('department_id', v)} />
-        <Select allowClear placeholder="Hình thức" style={{ width: 150 }} onChange={(v) => setFilter('settle_mode', v)}
+        <RefSelect catalog="expense-categories" placeholder="Danh mục" className="miho-w-200" onChange={(v) => setFilter('category_id', v)} />
+        <RefSelect catalog="departments" placeholder="Bộ phận" className="miho-w-160" onChange={(v) => setFilter('department_id', v)} />
+        <Select allowClear placeholder="Hình thức" className="miho-w-160" onChange={(v) => setFilter('settle_mode', v)}
           options={Object.entries(MODE).map(([value, label]) => ({ value, label }))} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 130 }} onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('status', v)}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
       </FilterBar>
       <DataTable<ExpRow> tableKey="expenses"

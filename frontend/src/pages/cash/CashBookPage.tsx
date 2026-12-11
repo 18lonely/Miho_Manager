@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { App, Button, Card, DatePicker, Descriptions, Select, Space, Typography } from 'antd';
+import { App, Button, Card, Descriptions, Select, Space, Typography } from 'antd';
 import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
 import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
 
 interface BookRow {
@@ -88,14 +89,13 @@ export default function CashBookPage() {
   };
   return (
     <Card title="Sổ quỹ" extra={b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
-      <Space wrap style={{ marginBottom: 12 }}>
-        <Select style={{ width: 280 }} value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
+      <Space wrap className="miho-mb-3">
+        <Select className="miho-w-280" value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
-          onChange={(r) => r?.[0] && r[1] && setRange([r[0], r[1]])} />
+        <ResponsiveRangePicker value={range} onChange={setRange} />
       </Space>
       {b && (
-        <Descriptions size="small" bordered column={4} style={{ marginBottom: 12 }}>
+        <Descriptions size="small" bordered column={4} className="miho-mb-3">
           <Descriptions.Item label="Số dư đầu kỳ">{fmtNumber(b.opening)}</Descriptions.Item>
           <Descriptions.Item label="Tổng thu">{fmtNumber(b.total_in)}</Descriptions.Item>
           <Descriptions.Item label="Tổng chi">{fmtNumber(b.total_out)}</Descriptions.Item>
@@ -106,7 +106,7 @@ export default function CashBookPage() {
         tableKey="cash-book"
         rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={false}
         footer={() => (
-          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Space className="miho-flex-end-full">
             <Typography.Text type="secondary">Trang {book.pageNo} (100 dòng / trang)</Typography.Text>
             <Button icon={<CaretLeft />} disabled={!book.prev || book.isFetching} onClick={book.prev}>Trước</Button>
             <Button disabled={!book.next || book.isFetching} onClick={book.next}>Sau <CaretRight /></Button>

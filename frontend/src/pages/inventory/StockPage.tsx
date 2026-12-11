@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Button, Card, Select, Space, Switch, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCursorPaged, usePaged } from '@/api/hooks';
@@ -8,6 +8,7 @@ import { FilterBar, RefSelect, fmtDateTime, fmtNumber } from '@/components/commo
 import { DocTypeLabel } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface BalanceRow {
   id: number;
@@ -97,10 +98,9 @@ function StockCardDrawer({ target, onClose }: {
       onClose={() => { setWarehouseId(undefined); onClose(); }}
       title={d ? `Thẻ kho: ${d.variant.sku} - ${d.variant.name} (${d.variant.unit_name})` : 'Thẻ kho'}
     >
-      <Space style={{ marginBottom: 12 }} wrap>
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false}
-          onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])} />
-        <RefSelect catalog="warehouses" placeholder="Tất cả kho" style={{ width: 220 }} value={wh}
+      <Space className="miho-mb-3" wrap>
+        <ResponsiveRangePicker value={range} onChange={setRange} />
+        <RefSelect catalog="warehouses" placeholder="Tất cả kho" className="miho-w-220" value={wh}
           onChange={(v) => setWarehouseId((v as number | null) ?? 0)} />
       </Space>
       {d && (
@@ -109,6 +109,14 @@ function StockCardDrawer({ target, onClose }: {
           {showValue && <> — giá trị {fmtNumber(d.opening_value)}</>}
           {' · '}Tồn cuối kỳ: <b>{fmtNumber(d.closing_qty)}</b>
           {showValue && <> — giá trị {fmtNumber(d.closing_value)}</>}
+          {showValue && wh != null && (
+            <>
+              <br />
+              <Typography.Text type="secondary" className="miho-text-xs">
+                Giá vốn tính chung toàn công ty (chuyển kho không dời giá trị); chọn &ldquo;Tất cả kho&rdquo; để xem đúng giá trị tồn luỹ kế.
+              </Typography.Text>
+            </>
+          )}
         </Typography.Paragraph>
       )}
       <DataTable<CardLine> tableKey="stock-card"
@@ -119,7 +127,7 @@ function StockCardDrawer({ target, onClose }: {
         pagination={false}
         scroll={{ y: 'calc(100vh - 310px)' }}
         footer={() => (
-          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Space className="miho-flex-end-full">
             <Typography.Text type="secondary">Trang {card.pageNo} (100 dòng / trang)</Typography.Text>
             <Button icon={<CaretLeft />} disabled={!card.prev || card.isFetching} onClick={card.prev}>Trước</Button>
             <Button disabled={!card.next || card.isFetching} onClick={card.next}>Sau <CaretRight /></Button>
@@ -163,10 +171,10 @@ export default function StockPage() {
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
       >
-        <RefSelect catalog="warehouses" placeholder="Kho" style={{ width: 200 }} onChange={(v) => setFilter('warehouse_id', v)} />
-        <Select allowClear placeholder="Tình trạng" style={{ width: 130 }} onChange={(v) => setFilter('stock_status', v)}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-200" onChange={(v) => setFilter('warehouse_id', v)} />
+        <Select allowClear placeholder="Tình trạng" className="miho-w-140" onChange={(v) => setFilter('stock_status', v)}
           options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
-        <Select allowClear placeholder="Cảnh báo" style={{ width: 180 }} onChange={(v) => setFilter('alert', v)}
+        <Select allowClear placeholder="Cảnh báo" className="miho-w-180" onChange={(v) => setFilter('alert', v)}
           options={[
             { value: 'low', label: 'Dưới tồn tối thiểu' },
             { value: 'expiring', label: 'Cận date' },
@@ -178,6 +186,7 @@ export default function StockPage() {
         </Space>
       </FilterBar>
       <DataTable<BalanceRow> tableKey="stock-balances"
+        defaultHidden={['location_code', 'lot_no', 'exp_date', 'min_qty', 'qty_reserved']}
         rowKey="id"
         size="middle"
         loading={list.isFetching}
@@ -193,7 +202,7 @@ export default function StockPage() {
           { title: 'Vị trí', dataIndex: 'location_code', width: 90 },
           { title: 'Lô', dataIndex: 'lot_no', width: 100 },
           { title: 'HSD', dataIndex: 'exp_date', width: 100, render: fmtDate },
-          { title: 'Tình trạng', dataIndex: 'stock_status', width: 90,
+          { title: 'Tình trạng', dataIndex: 'stock_status', width: 108,
             render: (s) => <Tag color={s === 'GOOD' ? 'green' : 'red'}>{STOCK_STATUS[s] ?? s}</Tag> },
           { title: 'Tồn thực', dataIndex: 'qty_on_hand', width: 90, align: 'right', render: fmtNumber },
           { title: 'Đang giữ', dataIndex: 'qty_reserved', width: 90, align: 'right', render: fmtNumber },

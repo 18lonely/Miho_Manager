@@ -16,6 +16,7 @@ import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -198,7 +199,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
   return (
     <>
       {can('sales.order_cost.create') && (
-        <Button icon={<Plus />} style={{ marginBottom: 8 }} onClick={() => open('new')}>Thêm chi phí</Button>
+        <Button icon={<Plus />} className="miho-mb-2" onClick={() => open('new')}>Thêm chi phí</Button>
       )}
       <Table<OrderCost>
         rowKey="id" size="small" pagination={false} dataSource={detail.costs} locale={{ emptyText: 'Chưa có chi phí' }}
@@ -230,7 +231,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           )) },
         ]}
       />
-      <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>
+      <Typography.Paragraph className="miho-text-right miho-mt-2">
         Tổng chi phí đơn (chưa VAT) <b>{fmtNumber(detail.direct_cost_amount)}</b>
       </Typography.Paragraph>
       {can('sales.order.view_cost') && (p ? (
@@ -264,12 +265,12 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="amount" label="Số tiền (chưa VAT)" rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                <InputNumber min={0} style={{ width: '100%' }} {...money} />
+                <InputNumber min={0} className="miho-w-full" {...money} />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="vat_amount" label="VAT" initialValue={0}>
-                <InputNumber min={0} style={{ width: '100%' }} {...money} />
+                <InputNumber min={0} className="miho-w-full" {...money} />
               </Form.Item>
             </Col>
           </Row>
@@ -412,7 +413,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
               const l = lines[f.name];
               const unit = l.base_unit_name ?? '';
               return (
-                <Card key={f.key} size="small" style={{ marginBottom: 8 }}
+                <Card key={f.key} size="small" className="miho-mb-2"
                   title={`${l.sku} - ${l.variant_name} · cần xuất ${fmtNumber(l.base_qty)} ${unit}`}>
                   {l.tracking_type === 'NONE' ? (
                     <Typography.Text type="secondary">Xuất đủ {fmtNumber(l.base_qty)} {unit}.</Typography.Text>
@@ -429,9 +430,9 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                                       fallback={form.getFieldValue(['lines', f.name, 'picks', p.name, 'lot_no'])} />
                                   </Form.Item>
                                   <Form.Item name={[p.name, 'qty']} label={`SL (${unit})`} rules={[{ required: true, message: 'Nhập SL' }]}>
-                                    <InputNumber<number> min={0} style={{ width: 110 }} />
+                                    <InputNumber<number> min={0} className="miho-w-120" />
                                   </Form.Item>
-                                  {picks.length > 1 && <MinusCircle style={{ marginTop: 38 }} onClick={() => del(p.name)} />}
+                                  {picks.length > 1 && <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(p.name)} />}
                                 </>
                               )}
                               {l.tracking_type === 'SERIAL' && (
@@ -680,18 +681,19 @@ export default function SalesOrdersPage() {
         onReload={() => list.refetch()}
         extra={can('sales.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn</Button>}
       >
-        <RefSelect catalog="partners" params={{ kind: 'customer' }} placeholder="Khách hàng" style={{ width: 200 }}
+        <RefSelect catalog="partners" params={{ kind: 'customer' }} placeholder="Khách hàng" className="miho-w-200"
           onChange={(v) => { setFilters((f) => ({ ...f, customer_id: v })); setPage(1); }} />
-        <RefSelect catalog="sales-channels" placeholder="Kênh bán" style={{ width: 150 }}
+        <RefSelect catalog="sales-channels" placeholder="Kênh bán" className="miho-w-160"
           onChange={(v) => { setFilters((f) => ({ ...f, channel_id: v })); setPage(1); }} />
-        <RefSelect catalog="warehouses" placeholder="Kho xuất" style={{ width: 150 }}
+        <RefSelect catalog="warehouses" placeholder="Kho xuất" className="miho-w-160"
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
-        <Select mode="multiple" allowClear placeholder="Trạng thái" style={{ minWidth: 200 }} options={statusOptions}
+        <Select mode="multiple" allowClear placeholder="Trạng thái" className="miho-min-w-200" options={statusOptions}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
-          onChange={(v) => { setRange(v?.[0] && v[1] ? [v[0], v[1]] : null); setPage(1); }} />
+        <ResponsiveRangePicker allowClear value={range}
+          onChange={(v) => { setRange(v); setPage(1); }} />
       </FilterBar>
       <DataTable<SoRow> tableKey="sales-orders"
+        defaultHidden={['tracking_no', 'salesperson_name']}
         rowKey="id"
         size="middle"
         loading={list.isFetching}
@@ -703,7 +705,7 @@ export default function SalesOrdersPage() {
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}
         columns={[
           { title: 'Mã đơn', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => open(r.id)}>{c}</a> },
-          { title: 'Ngày đặt', dataIndex: 'order_date', width: 140, render: fmtDateTime },
+          { title: 'Ngày đặt', dataIndex: 'order_date', width: 156, render: fmtDateTime },
           { title: 'Khách hàng', dataIndex: 'customer_name', render: (v, r) => <>{v}<br /><Typography.Text type="secondary">{r.shipping_phone}</Typography.Text></> },
           { title: 'Kênh', dataIndex: 'channel_name', width: 120 },
           { title: 'Kho', dataIndex: 'warehouse_name', width: 120 },
@@ -802,13 +804,13 @@ export default function SalesOrdersPage() {
         )}
       >
         {detail?.approval_reasons && ['PENDING_APPROVAL', 'DRAFT'].includes(detail.status) && detail.approval_status !== 'NONE' && (
-          <Alert type={detail.approval_status === 'REJECTED' ? 'error' : 'warning'} showIcon style={{ marginBottom: 12 }}
+          <Alert type={detail.approval_status === 'REJECTED' ? 'error' : 'warning'} showIcon className="miho-mb-3"
             message={detail.approval_status === 'REJECTED' ? 'Đơn bị từ chối duyệt' : 'Đơn cần duyệt vì:'}
-            description={<ul style={{ margin: 0 }}>{detail.approval_reasons.map((r) => <li key={r.rule}>{r.message}</li>)}</ul>} />
+            description={<ul className="miho-m-0">{detail.approval_reasons.map((r) => <li key={r.rule}>{r.message}</li>)}</ul>} />
         )}
         {detail && !editable ? (
           <>
-            <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
+            <Descriptions size="small" column={3} bordered className="miho-mb-3">
               <Descriptions.Item label="Khách hàng">
                 <a onClick={() => setViewPartner(detail.customer_id)}>{detail.customer_name}</a>
               </Descriptions.Item>
@@ -866,14 +868,14 @@ export default function SalesOrdersPage() {
                       ]}
                     />
                     {detail.reservations.length > 0 && (
-                      <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+                      <Typography.Paragraph type="secondary" className="miho-mt-2">
                         Đang giữ hàng: {detail.reservations.map((r) => {
                           const l = detail.lines.find((x) => x.id === r.line_id);
                           return `${l?.sku ?? ''} ${fmtNumber(r.qty)}${r.lot_no ? ` (lô ${r.lot_no}${r.exp_date ? `, HSD ${fmtDate(r.exp_date)}` : ''})` : ''}`;
                         }).join('; ')}
                       </Typography.Paragraph>
                     )}
-                    <Typography.Paragraph style={{ textAlign: 'right', marginTop: 8 }}>
+                    <Typography.Paragraph className="miho-text-right miho-mt-2">
                       Tạm tính {fmtNumber(detail.subtotal)} · CK đơn {fmtNumber(detail.order_discount_amount)} · VAT {fmtNumber(detail.vat_amount)}
                       {' · '}Phí ship {fmtNumber(detail.shipping_fee)} · <b>Tổng {fmtNumber(detail.total_amount)}</b>
                       {can('sales.order.view_cost') && detail.cogs_amount != null && Number(detail.cogs_amount) > 0 && (
@@ -1039,7 +1041,7 @@ export default function SalesOrdersPage() {
                     const row = calc.rows[i];
                     const avail = detail?.lines[i]?.variant_id === lines?.[f.name]?.variant_id ? detail?.lines[i]?.available_qty : null;
                     return (
-                      <Space key={f.key} wrap align="start" style={{ display: 'flex' }}>
+                      <Space key={f.key} wrap align="start" className="miho-flex">
                         <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}
                           extra={avail != null && `Khả dụng tại kho: ${fmtNumber(avail)}`}>
                           <VariantSelect width={310} onPicked={(p) => {
@@ -1051,32 +1053,32 @@ export default function SalesOrdersPage() {
                           }} />
                         </Form.Item>
                         <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                          <Select placeholder="ĐVT" style={{ width: 90 }} onChange={() => setTimeout(() => loadPrice(f.name))}
+                          <Select placeholder="ĐVT" className="miho-w-100" onChange={() => setTimeout(() => loadPrice(f.name))}
                             options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
                         </Form.Item>
                         <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
-                          <InputNumber<number> min={0} placeholder="SL" style={{ width: 80 }} />
+                          <InputNumber<number> min={0} placeholder="SL" className="miho-w-80" />
                         </Form.Item>
                         <Form.Item name={[f.name, 'unit_price']}
                           tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
-                          <InputNumber<number> min={0} placeholder="Đơn giá" style={{ width: 130 }} disabled={!canOverride || !editable} {...money} />
+                          <InputNumber<number> min={0} placeholder="Đơn giá" className="miho-w-140" disabled={!canOverride || !editable} {...money} />
                         </Form.Item>
                         <Space.Compact>
                           <Form.Item name={[f.name, 'discount_type']} noStyle>
-                            <Select style={{ width: 55 }} options={DISCOUNT_TYPES} />
+                            <Select className="miho-w-56" options={DISCOUNT_TYPES} />
                           </Form.Item>
                           <Form.Item name={[f.name, 'discount_value']} noStyle>
-                            <InputNumber<number> min={0} placeholder="CK dòng" style={{ width: 110 }} {...money} />
+                            <InputNumber<number> min={0} placeholder="CK dòng" className="miho-w-120" {...money} />
                           </Form.Item>
                         </Space.Compact>
                         <Form.Item name={[f.name, 'tax_rate_id']}>
-                          <Select allowClear placeholder="Thuế suất" style={{ width: 110 }}
+                          <Select allowClear placeholder="Thuế suất" className="miho-w-120"
                             options={(taxRates ?? []).map((t) => ({ value: t.id, label: t.name ?? t.code }))} />
                         </Form.Item>
-                        <Typography.Text style={{ display: 'inline-block', width: 120, textAlign: 'right', marginTop: 5 }}>
+                        <Typography.Text className="miho-line-amount tabular-nums">
                           {fmtNumber(row ? row.net - row.alloc + row.tax : 0)}
                         </Typography.Text>
-                        {editable && fields.length > 1 && <MinusCircle style={{ marginTop: 9 }} onClick={() => del(f.name)} />}
+                        {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action" onClick={() => del(f.name)} />}
                       </Space>
                     );
                   })}
@@ -1084,20 +1086,20 @@ export default function SalesOrdersPage() {
                 </>
               )}
             </Form.List>
-            <Row justify="end" style={{ marginTop: 12 }}>
+            <Row justify="end" className="miho-mt-3">
               <Col xs={24} md={12} lg={10}>
                 <Descriptions size="small" column={1} bordered>
                   <Descriptions.Item label="Tạm tính">{fmtNumber(calc.subtotal)}</Descriptions.Item>
                   <Descriptions.Item label="Chiết khấu toàn đơn">
                     <Space.Compact>
-                      <Form.Item name="order_discount_type" noStyle><Select style={{ width: 55 }} options={DISCOUNT_TYPES} /></Form.Item>
-                      <Form.Item name="order_discount_value" noStyle><InputNumber<number> min={0} style={{ width: 140 }} {...money} /></Form.Item>
+                      <Form.Item name="order_discount_type" noStyle><Select className="miho-w-56" options={DISCOUNT_TYPES} /></Form.Item>
+                      <Form.Item name="order_discount_value" noStyle><InputNumber<number> min={0} className="miho-w-140" {...money} /></Form.Item>
                     </Space.Compact>
                     {odType === 'PERCENT' && <Typography.Text type="secondary"> = {fmtNumber(calc.od)}</Typography.Text>}
                   </Descriptions.Item>
                   <Descriptions.Item label="Thuế GTGT">{fmtNumber(calc.tax)}</Descriptions.Item>
                   <Descriptions.Item label="Phí vận chuyển (thu khách)">
-                    <Form.Item name="shipping_fee" noStyle><InputNumber<number> min={0} style={{ width: 195 }} {...money} /></Form.Item>
+                    <Form.Item name="shipping_fee" noStyle><InputNumber<number> min={0} className="miho-w-200" {...money} /></Form.Item>
                   </Descriptions.Item>
                   <Descriptions.Item label="Tổng thanh toán"><b className="tabular-nums">{fmtNumber(calc.total)}</b></Descriptions.Item>
                 </Descriptions>
@@ -1135,7 +1137,7 @@ export default function SalesOrdersPage() {
                 Phiếu xuất của đơn sẽ được đảo, hàng về lại kho theo đúng giá vốn đã xuất. Sau đó có thể xuất kho lại hoặc huỷ đơn.
               </Typography.Paragraph>
               <Form.Item name="return_fee" label="Phí ship chiều về (công ty chịu)">
-                <InputNumber<number> min={0} style={{ width: '100%' }} {...money} />
+                <InputNumber<number> min={0} className="miho-w-full" {...money} />
               </Form.Item>
               <Form.Item name="note" label="Ghi chú"><Input /></Form.Item>
             </>
@@ -1178,11 +1180,11 @@ export default function SalesOrdersPage() {
                 </Col>
                 <Col span={12}>
                   <Form.Item name="amount" label={`Số tiền (còn phải thu ${fmtNumber(remaining)})`} rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                    <InputNumber<number> min={1} max={remaining} style={{ width: '100%' }} {...money} />
+                    <InputNumber<number> min={1} max={remaining} className="miho-w-full" {...money} />
                   </Form.Item>
                 </Col>
                 <Col span={8}>
-                  <Form.Item name="doc_date" label="Ngày"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} /></Form.Item>
+                  <Form.Item name="doc_date" label="Ngày"><DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} /></Form.Item>
                 </Col>
                 <Col span={8}>
                   <Form.Item name="payment_method" label="Hình thức">

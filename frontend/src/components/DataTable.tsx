@@ -62,6 +62,8 @@ export interface TotalRow {
 export interface DataTableProps<T extends object> extends TableProps<T> {
   tableKey: string;
   totals?: TotalRow[];
+  /** Danh sách mã cột (`dataIndex`/`key`) ẩn mặc định khi người dùng chưa tuỳ chỉnh cột. */
+  defaultHidden?: string[];
   /**
    * Khóa chiều cao bảng vừa khít 1 màn hình (100dvh) trên Desktop, không cuộn cả trang,
    * footer luôn ghim dưới đáy khung bảng. Đặt `false` cho bảng con trong popup hoặc trang nhiều khối.
@@ -226,6 +228,7 @@ export default function DataTable<T extends object>({
   tableKey,
   columns = [],
   totals,
+  defaultHidden,
   fillViewport = true,
   pagination,
   footer,
@@ -385,7 +388,7 @@ export default function DataTable<T extends object>({
   const ordered = base
     .map((b, i) => ({ ...b, i }))
     .sort((a, b) => pos(a.id) - pos(b.id) || a.i - b.i);
-  const hidden = new Set(saved.hidden ?? []);
+  const hidden = new Set(saved.hidden ?? defaultHidden ?? []);
   const pinOf = (id: string, c: AnyCol<T>): Pin => {
     const p = saved.fixed?.[id];
     if (p) return p;

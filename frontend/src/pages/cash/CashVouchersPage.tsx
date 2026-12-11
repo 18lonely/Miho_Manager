@@ -9,6 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import FormSection from '@/components/ui/FormSection';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
@@ -270,23 +271,23 @@ export default function CashVouchersPage() {
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
         extra={can('cash.voucher.create') && (
-          <Space>
+          <Space wrap>
             <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
             <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
             <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
           </Space>
         )}
       >
-        <Select allowClear placeholder="Loại phiếu" style={{ width: 140 }}
+        <Select allowClear placeholder="Loại phiếu" className="miho-w-140"
           options={(Object.keys(TYPE_LABEL) as VType[]).map((k) => ({ value: k, label: TYPE_LABEL[k] }))}
           onChange={(v) => { setFilters((f) => ({ ...f, voucher_type: v })); setPage(1); }} />
-        <RefSelect catalog="cash-accounts" placeholder="Quỹ" style={{ width: 180 }}
+        <RefSelect catalog="cash-accounts" placeholder="Quỹ" className="miho-w-180"
           onChange={(v) => { setFilters((f) => ({ ...f, cash_account_id: v })); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140"
           options={Object.entries(STATUS).map(([k, [, l]]) => ({ value: k, label: l }))}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} placeholder={['Từ ngày', 'Đến ngày']}
-          onChange={(r) => { setRange(r?.[0] && r[1] ? [r[0], r[1]] : null); setPage(1); }} />
+        <ResponsiveRangePicker allowClear value={range}
+          onChange={(r) => { setRange(r); setPage(1); }} />
       </FilterBar>
       <DataTable<VoucherRow> tableKey="cash-vouchers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
@@ -344,7 +345,7 @@ export default function CashVouchersPage() {
         )}
       >
         {detail?.status === 'CANCELLED' && (
-          <Alert type="error" showIcon style={{ marginBottom: 12 }} message={`Phiếu đã huỷ: ${detail.cancel_reason ?? ''}`} />
+          <Alert type="error" showIcon className="miho-mb-3" message={`Phiếu đã huỷ: ${detail.cancel_reason ?? ''}`} />
         )}
         {detail && !editable ? (
           <>
@@ -370,7 +371,7 @@ export default function CashVouchersPage() {
               <Descriptions.Item label="Người lập">{detail.created_by_name}</Descriptions.Item>
               <Descriptions.Item label="Ghi sổ lúc">{fmtDateTime(detail.posted_at)}</Descriptions.Item>
             </Descriptions>
-            <Typography.Title level={5} style={{ marginTop: 16 }}>Cấn trừ chứng từ</Typography.Title>
+            <Typography.Title level={5} className="miho-mt-4">Cấn trừ chứng từ</Typography.Title>
             <Table
               rowKey={(r) => `${r.doc_type}:${r.doc_id}`} size="small" pagination={false} dataSource={detail.allocations}
               locale={{ emptyText: 'Không cấn trừ chứng từ nào' }}
@@ -381,7 +382,7 @@ export default function CashVouchersPage() {
               ]}
             />
             {detail.unallocated != null && Number(detail.unallocated) > 0 && (
-              <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
+              <Typography.Paragraph type="secondary" className="miho-mt-2">
                 Còn chưa cấn trừ (trả trước / trả thừa): {fmtNumber(detail.unallocated)}
               </Typography.Paragraph>
             )}

@@ -9,6 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useOptions, usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -183,9 +184,9 @@ export default function ManualEntriesPage() {
     <Card title="Bút toán thủ công"
       extra={can('accounting.journal.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm bút toán</Button>}>
       <FilterBar placeholder="Số bút toán, diễn giải" onSearch={(q) => setFilter('q', q)} onReload={reload}>
-        <DatePicker.RangePicker format="DD/MM/YYYY"
+        <ResponsiveRangePicker allowClear
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} onChange={(v) => setFilter('state', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('state', v)}
           options={[
             { value: 'DRAFT', label: 'Nháp' }, { value: 'PENDING', label: 'Chờ duyệt' }, { value: 'REJECTED', label: 'Bị từ chối' },
             { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'REVERSED', label: 'Đã huỷ' },
@@ -237,21 +238,21 @@ export default function ManualEntriesPage() {
           </Space>
         )}>
         {state === 'REJECTED' && (
-          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Bị từ chối: ${detail!.reject_reason ?? ''}`}
+          <Alert type="warning" showIcon className="miho-mb-3" message={`Bị từ chối: ${detail!.reject_reason ?? ''}`}
             description="Sửa lại rồi gửi duyệt lần nữa." />
         )}
         {state === 'REVERSED' && (
-          <Alert type="error" showIcon style={{ marginBottom: 12 }}
+          <Alert type="error" showIcon className="miho-mb-3"
             message={`Đã huỷ ${fmtDateTime(detail!.cancelled_at)} bằng bút toán đảo ${detail!.reversed_by_code ?? ''}: ${detail!.cancel_reason ?? ''}`} />
         )}
         {detail?.reversal_of_code && (
-          <Alert type="info" showIcon style={{ marginBottom: 12 }} message={`Bút toán đảo của ${detail.reversal_of_code}`} />
+          <Alert type="info" showIcon className="miho-mb-3" message={`Bút toán đảo của ${detail.reversal_of_code}`} />
         )}
         <Form form={form} layout="vertical" disabled={!canEdit}>
           <Row gutter={12}>
             <Col span={5}>
               <Form.Item name="entry_date" label="Ngày hạch toán" rules={[{ required: true, message: 'Chọn ngày' }]}>
-                <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} allowClear={false} />
+                <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
               </Form.Item>
             </Col>
             <Col span={19}>
@@ -260,7 +261,7 @@ export default function ManualEntriesPage() {
               </Form.Item>
             </Col>
           </Row>
-          <Row gutter={8} style={{ fontWeight: 500, marginBottom: 4 }}>
+          <Row gutter={8} className="miho-font-medium miho-mb-1">
             <Col span={7}>Tài khoản</Col>
             <Col span={4}>Nợ</Col>
             <Col span={4}>Có</Col>
@@ -280,13 +281,13 @@ export default function ManualEntriesPage() {
                     </Col>
                     <Col span={4}>
                       <Form.Item name={[f.name, 'debit']}>
-                        <InputNumber min={0} style={{ width: '100%' }} {...money}
+                        <InputNumber min={0} className="miho-w-full" {...money}
                           onChange={(v) => { if (v) form.setFieldValue(['lines', f.name, 'credit'], null); }} />
                       </Form.Item>
                     </Col>
                     <Col span={4}>
                       <Form.Item name={[f.name, 'credit']}>
-                        <InputNumber min={0} style={{ width: '100%' }} {...money}
+                        <InputNumber min={0} className="miho-w-full" {...money}
                           onChange={(v) => { if (v) form.setFieldValue(['lines', f.name, 'debit'], null); }} />
                       </Form.Item>
                     </Col>
@@ -306,7 +307,7 @@ export default function ManualEntriesPage() {
                     </Col>
                   </Row>
                 ))}
-                <Row gutter={8} style={{ marginBottom: 12 }}>
+                <Row gutter={8} className="miho-mb-3">
                   <Col span={7}>
                     {canEdit && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
                   </Col>

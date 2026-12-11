@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Button, Card, DatePicker, Descriptions, Select, Space, Table, Tag, Typography } from 'antd';
+import { Button, Card, Descriptions, Select, Space, Table, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
-import type { Dayjs } from 'dayjs';
 import { useCursorPaged } from '@/api/hooks';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface Row {
   id: number;
@@ -137,12 +137,12 @@ export default function ActivityPage() {
   return (
     <Card title="Nhật ký hoạt động">
       <FilterBar placeholder="Tìm theo mã đối tượng" onSearch={(q) => set('q', q)} onReload={() => list.refetch()}>
-        <DatePicker.RangePicker format="DD/MM/YYYY" onChange={(r: [Dayjs | null, Dayjs | null] | null) => {
+        <ResponsiveRangePicker allowClear onChange={(r) => {
           setF((x) => ({ ...x, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }));
         }} />
-        <RefSelect catalog="users" placeholder="Người thao tác" style={{ width: 200 }} onChange={(v) => set('user_id', v)} />
-        <Select allowClear placeholder="Phân hệ" style={{ width: 140 }} options={MODULES} onChange={(v) => set('module', v)} />
-        <Select allowClear placeholder="Hành động" style={{ width: 170 }}
+        <RefSelect catalog="users" placeholder="Người thao tác" className="miho-w-200" onChange={(v) => set('user_id', v)} />
+        <Select allowClear placeholder="Phân hệ" className="miho-w-140" options={MODULES} onChange={(v) => set('module', v)} />
+        <Select allowClear placeholder="Hành động" className="miho-w-180"
           options={Object.entries(ACTIONS).map(([value, a]) => ({ value, label: a.label }))} onChange={(v) => set('action', v)} />
       </FilterBar>
       <DataTable<Row> tableKey="activity-logs"
@@ -152,11 +152,11 @@ export default function ActivityPage() {
         dataSource={list.data?.items}
         pagination={false}
         footer={() => (
-          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          <Space className="miho-flex-end-full">
             <Typography.Text type="secondary">Trang {list.pageNo}</Typography.Text>
             <Button icon={<CaretLeft />} disabled={!list.prev || list.isFetching} onClick={list.prev}>Trước</Button>
             <Button disabled={!list.next || list.isFetching} onClick={list.next}>Sau <CaretRight /></Button>
-            <Select value={pageSize} onChange={setPageSize} style={{ width: 120 }}
+            <Select value={pageSize} onChange={setPageSize} className="miho-w-120"
               options={[20, 50, 100, 200].map((n) => ({ value: n, label: `${n} / trang` }))} />
           </Space>
         )}

@@ -57,7 +57,7 @@ export function ColorField({ value, onChange }: { value?: string | null; onChang
 
 /** Ô chọn tham chiếu (kho, người dùng, đối tác, tài khoản…) lấy từ API options. */
 export function RefSelect({
-  catalog, value, onChange, params, placeholder, mode, disabled, allowClear = true, style,
+  catalog, value, onChange, params, placeholder, mode, disabled, allowClear = true, style, className,
 }: {
   catalog: string;
   value?: number | number[] | null;
@@ -68,6 +68,7 @@ export function RefSelect({
   disabled?: boolean;
   allowClear?: boolean;
   style?: React.CSSProperties;
+  className?: string;
 }) {
   const { data, isLoading } = useOptions(catalog, params);
   return (
@@ -82,6 +83,7 @@ export function RefSelect({
       placeholder={placeholder ?? 'Chọn…'}
       optionFilterProp="label"
       style={style}
+      className={className}
       options={(data ?? []).map((o) => ({ value: o.id, label: o.name ? `${o.code} - ${o.name}` : o.code }))}
     />
   );
@@ -89,7 +91,7 @@ export function RefSelect({
 
 /** Ô chọn giá trị danh mục dùng chung theo mã loại (nhóm KH, thương hiệu, nhãn…). */
 export function LookupSelect({
-  type, value, onChange, mode, placeholder, style, allowClear = true,
+  type, value, onChange, mode, placeholder, style, className, allowClear = true,
 }: {
   type: string;
   value?: number | number[] | null;
@@ -97,6 +99,7 @@ export function LookupSelect({
   mode?: 'multiple';
   placeholder?: string;
   style?: React.CSSProperties;
+  className?: string;
   allowClear?: boolean;
 }) {
   const { data, isLoading } = useLookups();
@@ -111,6 +114,7 @@ export function LookupSelect({
       optionFilterProp="label"
       placeholder={placeholder ?? 'Chọn…'}
       style={style}
+      className={className}
       options={(data?.[type] ?? [])
         .filter((v) => v.is_active || (Array.isArray(value) ? value.includes(v.id) : v.id === value))
         .map((v) => ({ value: v.id, label: v.name }))}
