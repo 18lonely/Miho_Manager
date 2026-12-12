@@ -66,7 +66,7 @@
 }
 
 .miho-form-section-desc {
-  margin: 2px 0 0;
+  margin: var(--space-1) 0 0;
   font-size: 12.5px;
   color: var(--text-muted);
   line-height: 1.35;
@@ -79,9 +79,12 @@
   flex-shrink: 0;
 }
 
-.miho-form-section-body > .ant-form-item:last-child,
-.miho-form-section-body > .ant-row:last-child > .ant-col > .ant-form-item:last-child {
+.miho-form-section-body > .ant-form-item:last-child {
   margin-bottom: 0;
+}
+
+.miho-form-section-body > .ant-row:last-child {
+  margin-bottom: calc(var(--space-3) * -1);
 }
 
 /* Tự động bọc khung thẻ sạch cho các form ngắn trong CrudPopup chưa chia nhiều FormSection */
@@ -112,7 +115,9 @@
 }
 
 /* Tinh chỉnh Form dọc trong CrudPopup để mọi form đều sắc nét và gọn gàng */
+.miho-crud-modal .miho-form-section .ant-form-item,
 .miho-crud-modal .ant-form-vertical .ant-form-item,
+.ant-drawer-body .miho-form-section .ant-form-item,
 .ant-drawer-body .ant-form-vertical .ant-form-item {
   margin-bottom: var(--space-3);
 }
@@ -195,7 +200,7 @@
 .miho-switch-row-desc {
   font-size: 12px;
   color: var(--text-muted);
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 .miho-switch-row .ant-form-item {
@@ -1295,6 +1300,103 @@
   padding-top: var(--space-3) !important;
   padding-bottom: var(--space-3) !important;
   vertical-align: middle;
+}
+
+/* Descriptions trong popup chi tiết: giữ nhãn 1 dòng sắc nét, không bị ép gãy dòng */
+.miho-descriptions-compact .ant-descriptions-view {
+  border-radius: var(--radius-md);
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.miho-descriptions-compact .ant-descriptions-item-label {
+  white-space: nowrap;
+  width: 1%;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--table-header-bg);
+}
+
+.miho-descriptions-compact .ant-descriptions-item-content {
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+/* Ô trống hiển thị dấu gạch ngang mờ */
+.miho-empty-cell {
+  color: var(--text-muted);
+}
+
+/* Thống kê cảnh báo (thay inline valueStyle) */
+.miho-stat-danger .ant-statistic-content {
+  color: var(--color-danger);
+}
+
+/* Dải tổng kết tài chính gọn gàng ở chế độ xem chi tiết đơn hàng */
+.miho-detail-summary-bar {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3) var(--space-5);
+}
+
+.miho-detail-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: 13.5px;
+}
+
+.miho-detail-summary-label {
+  color: var(--text-muted);
+}
+
+.miho-detail-summary-value {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-detail-summary-item--total {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border-strong);
+}
+
+.miho-detail-summary-item--total .miho-detail-summary-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+/* Bảng phụ trong popup chi tiết: giữ khoảng thở rõ giữa cột số căn phải và cột chữ liền kề */
+.miho-detail-table .ant-table-thead > tr > th,
+.miho-detail-table .ant-table-tbody > tr > td {
+  padding-inline: var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .miho-descriptions-compact .ant-descriptions-item-label {
+    white-space: normal;
+    width: auto;
+  }
+  .miho-detail-summary-bar {
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+  .miho-detail-summary-item--total {
+    padding-left: 0;
+    border-left: none;
+    width: 100%;
+    justify-content: space-between;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-subtle);
+  }
 }
 
 @media (max-width: 767px) {

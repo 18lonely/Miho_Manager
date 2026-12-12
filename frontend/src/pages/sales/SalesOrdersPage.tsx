@@ -1,9 +1,12 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Tooltip, Typography,
 } from 'antd';
-import { MinusCircle, Package, Plus, Printer, ShoppingBag, Trash, Truck, WarningCircle } from '@phosphor-icons/react';
+import {
+  ArrowCounterClockwise, ArrowsLeftRight, ArrowUUpLeft, CheckCircle, FloppyDisk, MinusCircle, Package, Plus, Printer,
+  ShoppingBag, Trash, Truck, Wallet, WarningCircle, XCircle,
+} from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -161,6 +164,7 @@ const DATE = 'YYYY-MM-DD';
 /** Trần đếm của máy chủ (`common::COUNT_CAP`): tổng lớn hơn số này nghĩa là "hơn 10.000". */
 const COUNT_CAP = 10_000;
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
+const emptyCell = (v: ReactNode) => (v !== null && v !== undefined && v !== '' ? v : <span className="miho-empty-cell">—</span>);
 const round = (v: number) => Math.round(v);
 const money = {
   formatter: (x?: number) => fmtNumber(x as number),
@@ -168,9 +172,21 @@ const money = {
 };
 const DISCOUNT_TYPES = [{ value: 'AMOUNT', label: 'đ' }, { value: 'PERCENT', label: '%' }];
 const EVENT_LABEL: Record<string, string> = {
-  CREATE: 'Tạo đơn', UPDATE: 'Sửa đơn', SUBMIT: 'Gửi duyệt', APPROVE: 'Duyệt', REJECT: 'Từ chối duyệt', CONFIRM: 'Xác nhận',
-  REOPEN: 'Mở lại để sửa', SHIP: 'Xuất kho', HANDOVER: 'Bàn giao ĐVVC', DELIVER: 'Đã giao', COMPLETE: 'Hoàn tất',
-  FAIL: 'Giao thất bại', RETURN_TO_STOCK: 'Nhập hoàn kho', CANCEL: 'Huỷ đơn', UNCOMPLETE: 'Bỏ hoàn tất',
+  CREATE: 'Tạo đơn', CREATED: 'Tạo đơn',
+  UPDATE: 'Sửa đơn', UPDATED: 'Sửa đơn',
+  SUBMIT: 'Gửi duyệt', SUBMITTED: 'Gửi duyệt',
+  APPROVE: 'Duyệt', APPROVED: 'Duyệt',
+  REJECT: 'Từ chối duyệt', REJECTED: 'Từ chối duyệt',
+  CONFIRM: 'Xác nhận', CONFIRMED: 'Xác nhận',
+  REOPEN: 'Mở lại để sửa', REOPENED: 'Mở lại để sửa',
+  SHIP: 'Xuất kho', SHIPPED: 'Xuất kho',
+  HANDOVER: 'Bàn giao ĐVVC', HANDED_OVER: 'Bàn giao ĐVVC',
+  DELIVER: 'Đã giao', DELIVERED: 'Đã giao',
+  COMPLETE: 'Hoàn tất', COMPLETED: 'Hoàn tất',
+  FAIL: 'Giao thất bại', FAILED: 'Giao thất bại',
+  RETURN_TO_STOCK: 'Nhập hoàn kho', RETURNED_TO_STOCK: 'Nhập hoàn kho',
+  CANCEL: 'Huỷ đơn', CANCELLED: 'Huỷ đơn',
+  UNCOMPLETE: 'Bỏ hoàn tất', UNCOMPLETED: 'Bỏ hoàn tất',
   COST_ADD: 'Thêm chi phí đơn', COST_UPDATE: 'Sửa chi phí đơn', COST_DELETE: 'Xoá chi phí đơn',
   COD_SETTLE: 'Đối soát COD / sàn', COD_UNSETTLE: 'Huỷ đối soát COD / sàn',
 };
@@ -207,13 +223,13 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
         <Button icon={<Plus />} className="miho-mb-2" onClick={() => open('new')}>Thêm chi phí</Button>
       )}
       <Table<OrderCost>
-        rowKey="id" size="small" pagination={false} dataSource={detail.costs} locale={{ emptyText: 'Chưa có chi phí' }}
+        rowKey="id" size="small" className="miho-detail-table" pagination={false} dataSource={detail.costs} locale={{ emptyText: 'Chưa có chi phí' }}
         columns={[
           { title: 'Loại chi phí', dataIndex: 'cost_type_name', width: 200 },
           { title: 'Đối tượng nhận', dataIndex: 'partner_name', width: 180 },
-          { title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right', render: fmtNumber },
-          { title: 'VAT', dataIndex: 'vat_amount', width: 100, align: 'right', render: fmtNumber },
-          { title: 'Thanh toán', key: 'pay', width: 170, render: (_, c) => {
+          { title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right', className: 'tabular-nums', render: fmtNumber },
+          { title: 'VAT', dataIndex: 'vat_amount', width: 100, align: 'right', className: 'tabular-nums', render: fmtNumber },
+          { title: 'Thanh toán', key: 'pay', width: 180, render: (_, c) => {
             if (c.cod_settlement_code) return <>Trừ khi đối soát {c.cod_settlement_code}</>;
             if (c.voucher_code) return <>Đã chi: phiếu {c.voucher_code}</>;
             const total = Number(c.amount) + Number(c.vat_amount);
@@ -229,7 +245,9 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
               {can('sales.order_cost.delete') && (
                 <Popconfirm title="Xoá chi phí này?" description="Sinh bút toán đảo; công nợ (chưa trả) được đảo hoặc phiếu chi tự lập bị huỷ."
                   okText="Xoá" cancelText="Không" onConfirm={() => save.mutateAsync({ cost: c })}>
-                  <Button size="small" type="link" danger icon={<Trash />} />
+                  <Tooltip title="Xoá chi phí">
+                    <Button size="small" type="link" danger icon={<Trash size={15} />} aria-label="Xoá chi phí" />
+                  </Tooltip>
                 </Popconfirm>
               )}
             </Space>
@@ -707,6 +725,15 @@ export default function SalesOrdersPage() {
     })),
     odType, odValue, shippingFee,
   );
+  const lineCount = (lines ?? []).length;
+  const totalQty = (lines ?? []).reduce((sum, l) => sum + Number(l?.qty ?? 0), 0);
+  const overStockCount = (lines ?? []).reduce((count, l, idx) => {
+    const vid = Number(l?.variant_id);
+    const avail = variantMeta[vid]?.available_qty
+      ?? (detail?.lines[idx]?.variant_id === vid ? detail?.lines[idx]?.available_qty : null);
+    if (avail != null && Number(l?.qty ?? 0) > Number(avail)) return count + 1;
+    return count;
+  }, 0);
   const statusOptions = (lookups?.ORDER_STATUS ?? []).map((v) => ({ value: v.code, label: v.name }));
   const id = detail?.id;
   const shipped = detail?.lines.some((l) => Number(l.shipped_qty) > 0) ?? false;
@@ -816,17 +843,17 @@ export default function SalesOrdersPage() {
             {detail?.status === 'DRAFT' && can('sales.order.delete') && (
               <Popconfirm title={`Xoá đơn nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}`, method: 'delete' })}>
-                <Button danger icon={<Trash />}>Xoá nháp</Button>
+                <Button danger icon={<Trash size={16} />}>Xoá nháp</Button>
               </Popconfirm>
             )}
             {editable && (
-              <Button loading={save.isPending}
+              <Button icon={<FloppyDisk size={16} />} loading={save.isPending}
                 onClick={() => form.validateFields().then((values) => save.mutate({ values })).catch(() => undefined)}>
                 Lưu nháp
               </Button>
             )}
             {editable && can('sales.order.confirm') && (
-              <Button type="primary" loading={save.isPending}
+              <Button type="primary" icon={<CheckCircle size={16} />} loading={save.isPending}
                 onClick={() => form.validateFields().then((values) => save.mutate({ values, then: 'confirm' })).catch(() => undefined)}>
                 Lưu & xác nhận
               </Button>
@@ -835,54 +862,58 @@ export default function SalesOrdersPage() {
               <>
                 <Popconfirm title="Duyệt đơn (theo dữ liệu đã lưu) và giữ hàng?" okText="Duyệt" cancelText="Không"
                   onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/approve` })}>
-                  <Button type="primary">Duyệt</Button>
+                  <Button type="primary" icon={<CheckCircle size={16} />}>Duyệt</Button>
                 </Popconfirm>
-                <Button onClick={() => act.mutate({ path: `/sales-orders/${id}/reject` })}>Từ chối</Button>
+                <Button icon={<XCircle size={16} />} onClick={() => act.mutate({ path: `/sales-orders/${id}/reject` })}>Từ chối</Button>
               </>
             )}
             {id && status === 'CONFIRMED' && can('sales.order.update') && (
               <Popconfirm title="Mở lại đơn về Nháp để sửa? Hàng đang giữ sẽ được nhả." okText="Mở lại" cancelText="Không"
                 onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/reopen` })}>
-                <Button>Mở lại để sửa</Button>
+                <Button icon={<ArrowCounterClockwise size={16} />}>Mở lại để sửa</Button>
               </Popconfirm>
             )}
             {detail && (status === 'CONFIRMED' || failedReturned) && canShip && (
-              <Button type="primary" onClick={() => setShipping(detail)}>{failedReturned ? 'Xuất kho lại' : 'Xuất kho'}</Button>
+              <Button type="primary" icon={<Package size={16} />} onClick={() => setShipping(detail)}>{failedReturned ? 'Xuất kho lại' : 'Xuất kho'}</Button>
             )}
             {id && (status === 'SHIPPED' || (status === 'DELIVERY_FAILED' && shipped)) && can('sales.order.ship') && (
-              <Button onClick={() => openModal('handover')}>{status === 'SHIPPED' ? 'Bàn giao ĐVVC' : 'Giao lại'}</Button>
+              <Button icon={<Truck size={16} />} onClick={() => openModal('handover')}>{status === 'SHIPPED' ? 'Bàn giao ĐVVC' : 'Giao lại'}</Button>
             )}
             {id && (status === 'SHIPPED' || status === 'IN_TRANSIT') && can('sales.order.deliver') && (
               <Popconfirm title="Xác nhận khách đã nhận hàng? Công nợ phải thu sẽ được ghi." okText="Đã giao" cancelText="Không"
                 onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/deliver` })}>
-                <Button type="primary">Đã giao</Button>
+                <Button type="primary" icon={<CheckCircle size={16} />}>Đã giao</Button>
               </Popconfirm>
             )}
             {id && status === 'IN_TRANSIT' && can('sales.order.ship') && (
               <Popconfirm title="Ghi nhận giao thất bại?" okText="Giao thất bại" cancelText="Không" okButtonProps={{ danger: true }}
                 onConfirm={() => act.mutateAsync({ path: `/sales-orders/${id}/fail` })}>
-                <Button danger>Giao thất bại</Button>
+                <Button danger icon={<XCircle size={16} />}>Giao thất bại</Button>
               </Popconfirm>
             )}
             {id && status === 'DELIVERY_FAILED' && shipped && can('inventory.receipt.create') && (
-              <Button onClick={() => openModal('return')}>Nhập hoàn kho</Button>
+              <Button icon={<ArrowCounterClockwise size={16} />} onClick={() => openModal('return')}>Nhập hoàn kho</Button>
             )}
-            {canCollect && <Button onClick={() => openModal('collect')}>Thu tiền</Button>}
-            {id && delivered && can('sales.return.create') && (
-              <Button onClick={() => navigate(`/sales/returns?origin=${id}`)}>Trả hàng</Button>
+            {canCollect && (
+              <Button type={delivered && remaining > 0 ? 'primary' : 'default'} icon={<Wallet size={16} />} onClick={() => openModal('collect')}>
+                Thu tiền
+              </Button>
             )}
             {id && delivered && can('sales.return.create') && (
-              <Button onClick={() => navigate(`/sales/exchanges?origin=${id}`)}>Đổi hàng</Button>
+              <Button icon={<ArrowUUpLeft size={16} />} onClick={() => navigate(`/sales/returns?origin=${id}`)}>Trả hàng</Button>
+            )}
+            {id && delivered && can('sales.return.create') && (
+              <Button icon={<ArrowsLeftRight size={16} />} onClick={() => navigate(`/sales/exchanges?origin=${id}`)}>Đổi hàng</Button>
             )}
             {id && (['DRAFT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(status ?? '') || failedReturned) && can('sales.order.cancel') && (
-              <Button danger onClick={() => openModal('cancel')}>Huỷ đơn</Button>
+              <Button danger icon={<XCircle size={16} />} onClick={() => openModal('cancel')}>Huỷ đơn</Button>
             )}
             {detail && can('sales.order.print') && (
               <Dropdown menu={{
                 items: [{ key: 'A4', label: 'Đơn hàng (A4)' }, { key: 'A5', label: 'Phiếu giao (A5)' }, { key: 'K80', label: 'Bill K80' }],
                 onClick: ({ key }) => printOrder(detail, key as 'A4' | 'A5' | 'K80'),
               }}>
-                <Button icon={<Printer />}>In</Button>
+                <Button icon={<Printer size={16} />}>In</Button>
               </Dropdown>
             )}
           </Space>
@@ -895,31 +926,38 @@ export default function SalesOrdersPage() {
         )}
         {detail && !editable ? (
           <>
-            <Descriptions size="small" column={3} bordered className="miho-mb-3">
+            <Descriptions size="small" column={{ xs: 1, sm: 2, md: 3 }} bordered className="miho-descriptions-compact miho-mb-3">
               <Descriptions.Item label="Khách hàng">
                 <a onClick={() => setViewPartner(detail.customer_id)}>{detail.customer_name}</a>
               </Descriptions.Item>
               <Descriptions.Item label="Kênh bán">{detail.channel_name}</Descriptions.Item>
               <Descriptions.Item label="Kho xuất">{detail.warehouse_name}</Descriptions.Item>
               <Descriptions.Item label="Ngày đặt">{fmtDateTime(detail.order_date)}</Descriptions.Item>
-              <Descriptions.Item label="Giao dự kiến">{fmtDate(detail.expected_delivery_date)}</Descriptions.Item>
-              <Descriptions.Item label="NV phụ trách">{detail.salesperson_name}</Descriptions.Item>
-              <Descriptions.Item label="Người nhận">{detail.receiver_name} — {detail.shipping_phone}</Descriptions.Item>
-              <Descriptions.Item label="Địa chỉ giao" span={2}>{detail.shipping_address}</Descriptions.Item>
+              <Descriptions.Item label="Giao dự kiến">{emptyCell(fmtDate(detail.expected_delivery_date))}</Descriptions.Item>
+              <Descriptions.Item label="NV phụ trách">{emptyCell(detail.salesperson_name)}</Descriptions.Item>
+              <Descriptions.Item label="Người nhận">
+                {emptyCell([detail.receiver_name, detail.shipping_phone].filter(Boolean).join(' — '))}
+              </Descriptions.Item>
+              <Descriptions.Item label="Địa chỉ giao" span={2}>{emptyCell(detail.shipping_address)}</Descriptions.Item>
               <Descriptions.Item label="Bên thu tiền">
                 <LookupTag type="COLLECTION_METHOD" code={detail.collection_method} /> {detail.receivable_partner_name}
-                {detail.collection_method === 'COD' && ` · COD ${fmtNumber(detail.cod_amount)}`}
+                {detail.collection_method === 'COD' && <span className="tabular-nums"> · COD {fmtNumber(detail.cod_amount)}</span>}
               </Descriptions.Item>
-              <Descriptions.Item label="Vận chuyển">{detail.carrier_name} {detail.tracking_no}</Descriptions.Item>
+              <Descriptions.Item label="Vận chuyển">
+                {emptyCell([detail.carrier_name, detail.tracking_no].filter(Boolean).join(' '))}
+              </Descriptions.Item>
               <Descriptions.Item label="Thanh toán">
-                <LookupTag type="PAYMENT_STATUS" code={detail.payment_status} /> Đã thu {fmtNumber(detail.paid_amount)}
-                {returned > 0 && ` · hàng trả lại ${fmtNumber(returned)}`}
-                {exchangeCredit > 0 && ` · hàng đổi cấn trừ ${fmtNumber(exchangeCredit)}`}
-                {remaining > 0 && detail.status !== 'CANCELLED' && ` · còn ${fmtNumber(remaining)}`}
-                {detail.due_date && ` · hạn ${fmtDate(detail.due_date)}`}
+                <LookupTag type="PAYMENT_STATUS" code={detail.payment_status} />{' '}
+                <span className="tabular-nums">
+                  Đã thu {fmtNumber(detail.paid_amount)}
+                  {returned > 0 && ` · hàng trả lại ${fmtNumber(returned)}`}
+                  {exchangeCredit > 0 && ` · hàng đổi cấn trừ ${fmtNumber(exchangeCredit)}`}
+                  {remaining > 0 && detail.status !== 'CANCELLED' && ` · còn ${fmtNumber(remaining)}`}
+                  {detail.due_date && ` · hạn ${fmtDate(detail.due_date)}`}
+                </span>
               </Descriptions.Item>
-              <Descriptions.Item label="Ghi chú" span={2}>{detail.note}</Descriptions.Item>
-              <Descriptions.Item label="Ghi chú nội bộ">{detail.internal_note}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú" span={2}>{emptyCell(detail.note)}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú nội bộ">{emptyCell(detail.internal_note)}</Descriptions.Item>
               {detail.source_return_id && (
                 <Descriptions.Item label="Đơn giao đổi của phiếu" span={3}>
                   <a onClick={() => navigate(`/sales/exchanges?open=${detail.source_return_id}`)}>{detail.source_return_code}</a>
@@ -936,20 +974,20 @@ export default function SalesOrdersPage() {
                 key: 'lines', label: 'Sản phẩm', children: (
                   <>
                     <Table<SoLine>
-                      rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+                      rowKey="id" size="small" className="miho-detail-table" pagination={false} dataSource={detail.lines} scroll={{ x: 960 }}
                       columns={[
-                        { title: 'SKU', dataIndex: 'sku', width: 140 },
-                        { title: 'Tên', dataIndex: 'variant_name' },
-                        { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
-                        { title: 'SL', dataIndex: 'qty', width: 70, align: 'right', render: fmtNumber },
-                        { title: 'Đã xuất', dataIndex: 'shipped_qty', width: 80, align: 'right', render: fmtNumber },
-                        { title: 'Đơn giá', dataIndex: 'unit_price', width: 110, align: 'right', render: fmtNumber },
-                        { title: 'Chiết khấu', key: 'disc', width: 110, align: 'right',
+                        { title: 'SKU', dataIndex: 'sku', width: 112 },
+                        { title: 'Tên sản phẩm', dataIndex: 'variant_name', ellipsis: true },
+                        { title: 'ĐVT', dataIndex: 'unit_name', width: 64 },
+                        { title: 'SL', dataIndex: 'qty', width: 64, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                        { title: 'Đã xuất', dataIndex: 'shipped_qty', width: 76, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                        { title: 'Đơn giá', dataIndex: 'unit_price', width: 104, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                        { title: 'Chiết khấu', key: 'disc', width: 100, align: 'right', className: 'tabular-nums',
                           render: (_, r) => fmtNumber(Number(r.discount_amount) + Number(r.order_discount_alloc)) },
-                        { title: 'VAT', dataIndex: 'tax_amount', width: 90, align: 'right', render: fmtNumber },
-                        { title: 'Thành tiền', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+                        { title: 'VAT', dataIndex: 'tax_amount', width: 88, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                        { title: 'Thành tiền', dataIndex: 'line_total', width: 112, align: 'right', className: 'tabular-nums', render: fmtNumber },
                         ...(can('sales.order.view_cost')
-                          ? [{ title: 'Giá vốn', dataIndex: 'cogs_amount', width: 110, align: 'right' as const, render: fmtNumber }] : []),
+                          ? [{ title: 'Giá vốn', dataIndex: 'cogs_amount', width: 104, align: 'right' as const, className: 'tabular-nums', render: fmtNumber }] : []),
                       ]}
                     />
                     {detail.reservations.length > 0 && (
@@ -960,29 +998,55 @@ export default function SalesOrdersPage() {
                         }).join('; ')}
                       </Typography.Paragraph>
                     )}
-                    <Typography.Paragraph className="miho-text-right miho-mt-2">
-                      Tạm tính {fmtNumber(detail.subtotal)} · CK đơn {fmtNumber(detail.order_discount_amount)} · VAT {fmtNumber(detail.vat_amount)}
-                      {' · '}Phí ship {fmtNumber(detail.shipping_fee)} · <b>Tổng {fmtNumber(detail.total_amount)}</b>
+                    <div className="miho-detail-summary-bar">
+                      <span className="miho-detail-summary-item">
+                        <span className="miho-detail-summary-label">Tạm tính</span>
+                        <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.subtotal)}</span>
+                      </span>
+                      <span className="miho-detail-summary-item">
+                        <span className="miho-detail-summary-label">CK đơn</span>
+                        <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.order_discount_amount)}</span>
+                      </span>
+                      <span className="miho-detail-summary-item">
+                        <span className="miho-detail-summary-label">VAT</span>
+                        <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.vat_amount)}</span>
+                      </span>
+                      <span className="miho-detail-summary-item">
+                        <span className="miho-detail-summary-label">Phí ship</span>
+                        <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.shipping_fee)}</span>
+                      </span>
                       {can('sales.order.view_cost') && detail.cogs_amount != null && Number(detail.cogs_amount) > 0 && (
-                        <> · Giá vốn {fmtNumber(detail.cogs_amount)}</>
+                        <span className="miho-detail-summary-item">
+                          <span className="miho-detail-summary-label">Giá vốn</span>
+                          <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.cogs_amount)}</span>
+                        </span>
                       )}
-                      {Number(detail.direct_cost_amount) > 0 && <> · Chi phí đơn {fmtNumber(detail.direct_cost_amount)}</>}
-                    </Typography.Paragraph>
+                      {Number(detail.direct_cost_amount) > 0 && (
+                        <span className="miho-detail-summary-item">
+                          <span className="miho-detail-summary-label">Chi phí đơn</span>
+                          <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.direct_cost_amount)}</span>
+                        </span>
+                      )}
+                      <span className="miho-detail-summary-item miho-detail-summary-item--total">
+                        <span className="miho-detail-summary-label">Tổng thanh toán</span>
+                        <span className="miho-detail-summary-value tabular-nums">{fmtNumber(detail.total_amount)}</span>
+                      </span>
+                    </div>
                   </>
                 ),
               },
               {
                 key: 'payments', label: `Thanh toán (${detail.payments.length})`, children: (
                   <Table
-                    rowKey={(r) => `${r.voucher_type}-${r.voucher_id}`} size="small" pagination={false} dataSource={detail.payments}
+                    rowKey={(r) => `${r.voucher_type}-${r.voucher_id}`} size="small" className="miho-detail-table" pagination={false} dataSource={detail.payments}
                     locale={{ emptyText: 'Chưa thu tiền' }}
                     columns={[
                       { title: 'Số phiếu', dataIndex: 'code', width: 130 },
-                      { title: 'Loại', dataIndex: 'voucher_type', width: 120, render: (v) => ({ RECEIPT: 'Phiếu thu', PAYMENT: 'Phiếu chi hoàn', OFFSET: 'Cấn trừ trả trước' }[v as string]) },
+                      { title: 'Loại', dataIndex: 'voucher_type', width: 140, render: (v) => ({ RECEIPT: 'Phiếu thu', PAYMENT: 'Phiếu chi hoàn', OFFSET: 'Cấn trừ trả trước' }[v as string]) },
                       { title: 'Ngày', dataIndex: 'posting_date', width: 110, render: fmtDate },
                       { title: 'Quỹ', dataIndex: 'cash_account_name' },
-                      { title: 'Số tiền', dataIndex: 'amount', width: 130, align: 'right', render: fmtNumber },
-                      { title: 'Trạng thái', dataIndex: 'status', width: 120,
+                      { title: 'Số tiền', dataIndex: 'amount', width: 140, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                      { title: 'Trạng thái', dataIndex: 'status', width: 130,
                         render: (v) => ({ DRAFT: <Tag>Nháp</Tag>, POSTED: <Tag color="green">Đã ghi sổ</Tag>, CANCELLED: <Tag color="red">Đã huỷ</Tag> }[v as string]) },
                     ]}
                   />
@@ -995,11 +1059,11 @@ export default function SalesOrdersPage() {
               {
                 key: 'docs', label: `Chứng từ kho (${detail.documents.length})`, children: (
                   <Table
-                    rowKey="id" size="small" pagination={false} dataSource={detail.documents} locale={{ emptyText: 'Chưa xuất kho' }}
+                    rowKey="id" size="small" className="miho-detail-table" pagination={false} dataSource={detail.documents} locale={{ emptyText: 'Chưa xuất kho' }}
                     columns={[
-                      { title: 'Số phiếu', dataIndex: 'code', width: 130 },
-                      { title: 'Ngày', dataIndex: 'doc_date', width: 150, render: fmtDateTime },
-                      { title: 'Giá trị', dataIndex: 'total_value', width: 130, align: 'right', render: fmtNumber },
+                      { title: 'Số phiếu', dataIndex: 'code', width: 140 },
+                      { title: 'Ngày', dataIndex: 'doc_date', width: 160, render: fmtDateTime },
+                      { title: 'Giá trị', dataIndex: 'total_value', width: 140, align: 'right', className: 'tabular-nums', render: fmtNumber },
                       { title: 'Trạng thái', key: 'st', render: (_, r) => (r.reversal_of_code
                         ? <Tag color="orange">Nhập hoàn (đảo {r.reversal_of_code})</Tag>
                         : r.status === 'CANCELLED' ? <Tag color="red">Đã đảo</Tag> : <Tag color="green">Phiếu xuất bán</Tag>) },
@@ -1010,7 +1074,7 @@ export default function SalesOrdersPage() {
               {
                 key: 'history', label: 'Lịch sử', children: (
                   <Table
-                    rowKey="id" size="small" pagination={false} dataSource={detail.events}
+                    rowKey="id" size="small" className="miho-detail-table" pagination={false} dataSource={detail.events}
                     columns={[
                       { title: 'Thời gian', dataIndex: 'created_at', width: 150, render: fmtDateTime },
                       { title: 'Thao tác', dataIndex: 'event_type', width: 150, render: (v) => EVENT_LABEL[v] ?? v },
@@ -1046,7 +1110,7 @@ export default function SalesOrdersPage() {
               description="Khách hàng, kênh bán, kho xuất hàng và mốc thời gian xử lý"
               icon={<ShoppingBag weight="duotone" />}
             >
-              <Row gutter={[16, 0]}>
+              <Row gutter={[16, 16]}>
                 <Col xs={24} md={8}>
                   <Form.Item name="customer_id" label="Khách hàng" rules={[{ required: true, message: 'Vui lòng chọn khách hàng' }]}>
                     <CustomerPickerTrigger
@@ -1057,27 +1121,27 @@ export default function SalesOrdersPage() {
                     />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={4}>
+                <Col xs={24} sm={12} md={8}>
                   <Form.Item name="channel_id" label="Kênh bán" rules={[{ required: true, message: 'Chọn kênh' }]}>
                     <RefSelect catalog="sales-channels" />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={4}>
+                <Col xs={24} sm={12} md={8}>
                   <Form.Item name="warehouse_id" label="Kho xuất" rules={[{ required: true, message: 'Chọn kho' }]}>
                     <RefSelect catalog="warehouses" />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={4}>
+                <Col xs={24} sm={12} md={8}>
                   <Form.Item name="order_date" label="Ngày đặt">
                     <DatePicker showTime format="DD/MM/YYYY HH:mm" className="miho-full-width" allowClear={false} />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={4}>
+                <Col xs={24} sm={12} md={8}>
                   <Form.Item name="expected_delivery_date" label="Giao dự kiến">
                     <DatePicker format="DD/MM/YYYY" className="miho-full-width" />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={8}>
+                <Col xs={24} md={8}>
                   <Form.Item name="salesperson_id" label="NV phụ trách">
                     <RefSelect catalog="users" placeholder="Theo KH / người tạo" />
                   </Form.Item>
@@ -1090,30 +1154,61 @@ export default function SalesOrdersPage() {
               description="Địa chỉ giao hàng, đơn vị vận chuyển, phương thức thu tiền và ghi chú"
               icon={<Truck weight="duotone" />}
             >
-              <Row gutter={[16, 0]}>
-                <Col xs={24} sm={12} md={6}><Form.Item name="receiver_name" label="Người nhận"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-                <Col xs={24} sm={12} md={6}><Form.Item name="shipping_phone" label="SĐT liên hệ"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
-                <Col xs={24} md={12}><Form.Item name="shipping_address" label="Địa chỉ giao hàng"><Input placeholder="Theo khách hàng" /></Form.Item></Col>
+              <Row gutter={[16, 16]}>
                 <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="receiver_name" label="Người nhận">
+                    <Input placeholder="Theo khách hàng" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="shipping_phone" label="SĐT liên hệ">
+                    <Input placeholder="Theo khách hàng" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="shipping_address" label="Địa chỉ giao hàng">
+                    <Input placeholder="Theo khách hàng" />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} sm={12} md={method === 'COD' ? 8 : 12}>
                   <Form.Item name="collection_method" label="Bên thu tiền">
                     <Select options={(lookups?.COLLECTION_METHOD ?? []).map((v) => ({ value: v.code, label: v.name }))} />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} md={6}>
-                  <Form.Item name="carrier_id" label="Đơn vị vận chuyển"
-                    rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}>
+                <Col xs={24} sm={12} md={method === 'COD' ? 8 : 12}>
+                  <Form.Item
+                    name="carrier_id"
+                    label="Đơn vị vận chuyển"
+                    rules={[{ required: method === 'COD', message: 'Đơn COD cần chọn ĐVVC' }]}
+                  >
                     <RefSelect catalog="shipping-carriers" />
                   </Form.Item>
                 </Col>
                 {method === 'COD' && (
-                  <Col xs={24} sm={12} md={6}>
+                  <Col xs={24} sm={12} md={8}>
                     <Form.Item name="cod_amount" label="Tiền thu hộ (COD)" tooltip="Bỏ trống = tổng thanh toán">
                       <InputNumber<number> min={0} className="miho-full-width tabular-nums" {...money} />
                     </Form.Item>
                   </Col>
                 )}
-                <Col xs={24} sm={12} md={method === 'COD' ? 6 : 6}><Form.Item name="note" label="Ghi chú đơn (in phiếu giao)"><Input /></Form.Item></Col>
-                <Col xs={24} sm={12} md={method === 'COD' ? 12 : 6}><Form.Item name="internal_note" label="Ghi chú nội bộ"><Input /></Form.Item></Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item name="note" label="Ghi chú đơn (in phiếu giao)">
+                    <Input.TextArea
+                      autoSize={{ minRows: 3, maxRows: 6 }}
+                      placeholder="Ghi chú giao hàng, lưu ý cho shipper (hiển thị trên phiếu giao)..."
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="internal_note" label="Ghi chú nội bộ">
+                    <Input.TextArea
+                      autoSize={{ minRows: 3, maxRows: 6 }}
+                      placeholder="Ghi chú nội bộ cho nhân viên xử lý (không in ra phiếu giao)..."
+                    />
+                  </Form.Item>
+                </Col>
               </Row>
             </FormSection>
 
@@ -1137,17 +1232,7 @@ export default function SalesOrdersPage() {
                   },
                 }]}
               >
-                {(fields, { remove: del }, { errors }) => {
-                  const totalQty = (lines ?? []).reduce((sum, l) => sum + Number(l?.qty ?? 0), 0);
-                  const overStockCount = (lines ?? []).reduce((count, l, idx) => {
-                    const vid = Number(l?.variant_id);
-                    const avail = variantMeta[vid]?.available_qty
-                      ?? (detail?.lines[idx]?.variant_id === vid ? detail?.lines[idx]?.available_qty : null);
-                    if (avail != null && Number(l?.qty ?? 0) > Number(avail)) return count + 1;
-                    return count;
-                  }, 0);
-
-                  return (
+                {(fields, { remove: del }, { errors }) => (
                     <>
                       {fields.length === 0 ? (
                         <div className="miho-order-lines-frame">
@@ -1378,69 +1463,68 @@ export default function SalesOrdersPage() {
                       )}
 
                       <Form.ErrorList errors={errors} />
-
-                      <div className="miho-order-summary-grid">
-                        <div className="miho-order-summary-notes">
-                          <div className="tabular-nums">
-                            Tổng cộng: <b>{fields.length}</b> mặt hàng · <b>{fmtNumber(totalQty)}</b> sản phẩm
-                          </div>
-                          {overStockCount > 0 && (
-                            <Typography.Text type="danger">
-                              <WarningCircle size={14} weight="fill" /> Có {overStockCount} dòng có số lượng đặt vượt tồn khả dụng tại kho xuất.
-                            </Typography.Text>
-                          )}
-                          {editable && fields.length > 0 && (
-                            <div>
-                              <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
-                                Thêm sản phẩm khác
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="miho-order-summary-card">
-                          <div className="miho-order-summary-row">
-                            <span>Tạm tính</span>
-                            <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.subtotal)}</span>
-                          </div>
-                          <div className="miho-order-summary-row">
-                            <span>Chiết khấu toàn đơn</span>
-                            <div className="miho-order-summary-control">
-                              <Space.Compact>
-                                <Form.Item name="order_discount_type" noStyle>
-                                  <Select className="miho-w-56" suffixIcon={SELECT_SUFFIX_ICON} options={DISCOUNT_TYPES} />
-                                </Form.Item>
-                                <Form.Item name="order_discount_value" noStyle>
-                                  <InputNumber<number> min={0} className="miho-w-120 miho-num-right tabular-nums" {...money} />
-                                </Form.Item>
-                              </Space.Compact>
-                              {odType === 'PERCENT' && (
-                                <Typography.Text type="secondary" className="tabular-nums">= {fmtNumber(calc.od)}</Typography.Text>
-                              )}
-                            </div>
-                          </div>
-                          <div className="miho-order-summary-row">
-                            <span>Thuế GTGT</span>
-                            <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.tax)}</span>
-                          </div>
-                          <div className="miho-order-summary-row">
-                            <span>Phí vận chuyển (thu khách)</span>
-                            <div className="miho-order-summary-control">
-                              <Form.Item name="shipping_fee" noStyle>
-                                <InputNumber<number> min={0} className="miho-w-140 miho-num-right tabular-nums" {...money} />
-                              </Form.Item>
-                            </div>
-                          </div>
-                          <div className="miho-order-summary-total">
-                            <span>Tổng thanh toán</span>
-                            <span className="miho-order-summary-total-amount tabular-nums">{fmtNumber(calc.total)}</span>
-                          </div>
-                        </div>
-                      </div>
                     </>
-                  );
-                }}
+                )}
               </Form.List>
+
+              <div className="miho-order-summary-grid">
+                <div className="miho-order-summary-notes">
+                  <div className="tabular-nums">
+                    Tổng cộng: <b>{lineCount}</b> mặt hàng · <b>{fmtNumber(totalQty)}</b> sản phẩm
+                  </div>
+                  {overStockCount > 0 && (
+                    <Typography.Text type="danger">
+                      <WarningCircle size={14} weight="fill" /> Có {overStockCount} dòng có số lượng đặt vượt tồn khả dụng tại kho xuất.
+                    </Typography.Text>
+                  )}
+                  {editable && lineCount > 0 && (
+                    <div>
+                      <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
+                        Thêm sản phẩm khác
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="miho-order-summary-card">
+                  <div className="miho-order-summary-row">
+                    <span>Tạm tính</span>
+                    <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.subtotal)}</span>
+                  </div>
+                  <div className="miho-order-summary-row">
+                    <span>Chiết khấu toàn đơn</span>
+                    <div className="miho-order-summary-control">
+                      <Space.Compact>
+                        <Form.Item name="order_discount_type" noStyle>
+                          <Select className="miho-w-56" suffixIcon={SELECT_SUFFIX_ICON} options={DISCOUNT_TYPES} />
+                        </Form.Item>
+                        <Form.Item name="order_discount_value" noStyle>
+                          <InputNumber<number> min={0} className="miho-w-120 miho-num-right tabular-nums" {...money} />
+                        </Form.Item>
+                      </Space.Compact>
+                      {odType === 'PERCENT' && (
+                        <Typography.Text type="secondary" className="tabular-nums">= {fmtNumber(calc.od)}</Typography.Text>
+                      )}
+                    </div>
+                  </div>
+                  <div className="miho-order-summary-row">
+                    <span>Thuế GTGT</span>
+                    <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.tax)}</span>
+                  </div>
+                  <div className="miho-order-summary-row">
+                    <span>Phí vận chuyển (thu khách)</span>
+                    <div className="miho-order-summary-control">
+                      <Form.Item name="shipping_fee" noStyle>
+                        <InputNumber<number> min={0} className="miho-w-140 miho-num-right tabular-nums" {...money} />
+                      </Form.Item>
+                    </div>
+                  </div>
+                  <div className="miho-order-summary-total">
+                    <span>Tổng thanh toán</span>
+                    <span className="miho-order-summary-total-amount tabular-nums">{fmtNumber(calc.total)}</span>
+                  </div>
+                </div>
+              </div>
             </FormSection>
           </Form>
         )}

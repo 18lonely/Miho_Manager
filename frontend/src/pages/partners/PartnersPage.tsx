@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Switch, Tag } from 'antd';
+import { App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Tooltip } from 'antd';
 import { IdentificationCard, Plus, Storefront, Tag as TagIcon, Trash, Truck, UsersThree } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
@@ -55,6 +55,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [rolesError, setRolesError] = useState<string>();
   const isCustomer = Form.useWatch('is_customer', form);
@@ -69,6 +70,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
 
   const openEdit = async (id: number | 'new') => {
     form.resetFields();
+    setFormDirty(false);
     setRolesError(undefined);
     if (id === 'new') {
       form.setFieldsValue({
@@ -83,13 +85,18 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
     setEditing(id);
   };
 
+  const closeEdit = () => {
+    setFormDirty(false);
+    setEditing(null);
+  };
+
   const save = useMutation({
     mutationFn: (v: Record<string, unknown>) => (editing === 'new'
       ? api.post('/partners', v, { params: { kind } })
       : api.put(`/partners/${editing}`, v, { params: { kind } })),
     onSuccess: () => {
       message.success(`Đã lưu ${cfg.noun}`);
-      setEditing(null);
+      closeEdit();
       reload();
     },
     onError: (e) => {
@@ -114,35 +121,37 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   };
 
   return (
-    <Card title={cfg.title}>
+    <Card
+      title={cfg.title}
+      extra={can(`${cfg.perm}.create`) && (
+        <Space wrap>
+          {kind !== 'collector' && <ImportExcel kind={kind} onDone={reload} />}
+          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>
+        </Space>
+      )}
+    >
       <FilterBar
-        placeholder="Tìm mã, tên, SĐT, email, MST, địa chỉ (không cần dấu)"
+        placeholder="Tìm mã, tên, SĐT, MST"
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
-        extra={can(`${cfg.perm}.create`) && (
-          <>
-            {kind !== 'collector' && <ImportExcel kind={kind} onDone={reload} />}
-            <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>
-          </>
-        )}
       >
-        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('status', v)}
           options={[{ value: 'ACTIVE', label: 'Hoạt động' }, { value: 'INACTIVE', label: 'Ngưng' }]} />
         {kind === 'customer' && (
           <>
-            <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" className="miho-w-180"
+            <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" className="miho-w-160"
               onChange={(v) => setFilter('customer_type_id', v)} />
             {!ownScope && (
-              <RefSelect catalog="users" placeholder="NV phụ trách" className="miho-w-200"
+              <RefSelect catalog="users" placeholder="NV phụ trách" className="miho-w-160"
                 onChange={(v) => setFilter('owner_user_id', v)} />
             )}
           </>
         )}
         {kind === 'supplier' && (
-          <LookupSelect type="SUPPLIER_GROUP" placeholder="Nhóm NCC" className="miho-w-180"
+          <LookupSelect type="SUPPLIER_GROUP" placeholder="Nhóm NCC" className="miho-w-160"
             onChange={(v) => setFilter('supplier_group_id', v)} />
         )}
-        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" className="miho-w-160" onChange={(v) => setFilter('tag_id', v)} />
+        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" className="miho-w-120" onChange={(v) => setFilter('tag_id', v)} />
       </FilterBar>
       <DataTable<PartnerRow> tableKey={`partners-${kind}`}
         rowKey="id"
@@ -185,7 +194,9 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
             render: (_, r) => can(`${cfg.perm}.delete`) && (
               <Popconfirm title={`Xoá ${r.code}?`} description="Chỉ xoá được đối tác chưa phát sinh chứng từ."
                 okText="Xoá" cancelText="Huỷ" okButtonProps={{ danger: true }} onConfirm={() => remove.mutateAsync(r.id)}>
-                <Button type="text" size="small" danger icon={<Trash />} />
+                <Tooltip title={`Xoá ${cfg.noun}`}>
+                  <Button type="text" size="small" danger icon={<Trash size={16} />} aria-label={`Xoá ${r.code}`} />
+                </Tooltip>
               </Popconfirm>
             ),
           },
@@ -200,10 +211,14 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
         variant="wide"
         width={760}
         title={editing === 'new' ? `Thêm ${cfg.noun}` : `Sửa ${cfg.noun}`}
-        onClose={() => setEditing(null)}
-        extra={<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>Lưu</Button>}
+        onClose={closeEdit}
+        onOk={() => form.submit()}
+        okText="Lưu"
+        cancelText="Huỷ"
+        confirmLoading={save.isPending}
+        isDirty={formDirty}
       >
-        <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
+        <Form form={form} layout="vertical" onValuesChange={() => setFormDirty(true)} onFinish={(v) => save.mutate(v)}>
           <Form.Item name="version" hidden><Input /></Form.Item>
 
           <FormSection
@@ -224,7 +239,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
               </Col>
               <Col xs={24} sm={8}>
                 <Form.Item name="phone" label="Điện thoại" rules={isCustomer ? [{ required: true, message: 'Nhập SĐT' }] : []}
-                  extra="Mỗi SĐT chỉ thuộc một đối tác">
+                  tooltip="Mỗi SĐT chỉ thuộc một đối tác">
                   <Input placeholder="09xx xxx xxx" />
                 </Form.Item>
               </Col>
@@ -287,20 +302,20 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
-                  <Form.Item name="price_list_id" label="Bảng giá riêng" extra="Để trống: dùng bảng giá theo loại KH">
+                  <Form.Item name="price_list_id" label="Bảng giá riêng" tooltip="Để trống: dùng bảng giá theo loại KH">
                     <RefSelect catalog="price-lists" />
                   </Form.Item>
                 </Col>
                 <Col xs={12} sm={6}>
                   <Form.Item name="credit_limit" label="Hạn mức nợ">
-                    <InputNumber<number> min={0} className="miho-full-width tabular-nums" placeholder="0"
+                    <InputNumber<number> min={0} className="miho-full-width tabular-nums" placeholder="Không giới hạn"
                       formatter={(v) => fmtNumber(v as number)}
                       parser={(v) => Number((v ?? '').replace(/\D/g, ''))} />
                   </Form.Item>
                 </Col>
                 <Col xs={12} sm={6}>
                   <Form.Item name="payment_term_days" label="Số ngày được nợ">
-                    <InputNumber min={0} className="miho-full-width tabular-nums" />
+                    <InputNumber min={0} className="miho-full-width tabular-nums" placeholder="0" />
                   </Form.Item>
                 </Col>
               </Row>

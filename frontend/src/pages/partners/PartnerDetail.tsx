@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Col, Descriptions, Row, Segmented, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight, PencilSimple } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
@@ -68,6 +68,7 @@ interface OrderStats { order_count: number; done_count: number; total: string; l
 type Side = 'AR' | 'AP';
 
 const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '');
+const emptyCell = (v: ReactNode) => (v !== null && v !== undefined && v !== '' ? v : <span className="miho-empty-cell">—</span>);
 const amount = (v: string) => (Number(v) ? fmtNumber(v) : '');
 const VOUCHER_TYPE: Record<string, string> = { RECEIPT: 'Phiếu thu', PAYMENT: 'Phiếu chi', TRANSFER: 'Chuyển quỹ' };
 const VOUCHER_STATUS: Record<string, [string, string]> = {
@@ -121,7 +122,12 @@ export default function PartnerDetail({ kind, id, onClose, onEdit }: {
       onClose={onClose}
       loading={partner.isLoading}
       title={p ? <Space>{p.code} — {p.name}{p.status === 'INACTIVE' && <Tag>Ngưng</Tag>}</Space> : 'Chi tiết đối tác'}
-      extra={p && onEdit && <Button icon={<PencilSimple />} onClick={() => onEdit(p.id)}>Sửa</Button>}
+      extra={(
+        <>
+          <Button onClick={onClose}>Đóng</Button>
+          {p && onEdit && <Button type="primary" icon={<PencilSimple size={16} />} onClick={() => onEdit(p.id)}>Sửa</Button>}
+        </>
+      )}
     >
       {p && <Tabs items={tabs} destroyInactiveTabPane />}
     </CrudPopup>
@@ -129,40 +135,49 @@ export default function PartnerDetail({ kind, id, onClose, onEdit }: {
 }
 
 function InfoTab({ p }: { p: Partner }) {
+  const bankInfo = [p.bank_account_no, p.bank_name].filter(Boolean).join(' — ');
   return (
-    <Descriptions bordered size="small" column={2}>
+    <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} className="miho-descriptions-compact">
       <Descriptions.Item label="Mã">{p.code}</Descriptions.Item>
       <Descriptions.Item label="Tên">{p.name}</Descriptions.Item>
-      <Descriptions.Item label="Điện thoại">{p.phone}</Descriptions.Item>
-      <Descriptions.Item label="Email">{p.email}</Descriptions.Item>
-      <Descriptions.Item label="Mã số thuế">{p.tax_code}</Descriptions.Item>
+      <Descriptions.Item label="Điện thoại">{emptyCell(p.phone)}</Descriptions.Item>
+      <Descriptions.Item label="Email">{emptyCell(p.email)}</Descriptions.Item>
+      <Descriptions.Item label="Mã số thuế">{emptyCell(p.tax_code)}</Descriptions.Item>
       <Descriptions.Item label="Vai trò">
         {p.is_customer && <Tag>Khách hàng</Tag>}{p.is_supplier && <Tag>Nhà cung cấp</Tag>}
         {p.is_carrier && <Tag>ĐVVC thu hộ COD</Tag>}{p.is_marketplace && <Tag>Sàn thu hộ</Tag>}
       </Descriptions.Item>
-      <Descriptions.Item label="Địa chỉ" span={2}>{p.address}</Descriptions.Item>
+      <Descriptions.Item label="Địa chỉ" span={2}>{emptyCell(p.address)}</Descriptions.Item>
       {p.is_customer && (
         <>
-          <Descriptions.Item label="Loại khách hàng"><LookupTag type="CUSTOMER_TYPE" id={p.customer_type_id} /></Descriptions.Item>
-          <Descriptions.Item label="NV phụ trách">{p.owner_name}</Descriptions.Item>
-          <Descriptions.Item label="Bảng giá riêng">{p.price_list_name}</Descriptions.Item>
+          <Descriptions.Item label="Loại khách hàng">
+            {p.customer_type_id ? <LookupTag type="CUSTOMER_TYPE" id={p.customer_type_id} /> : emptyCell(null)}
+          </Descriptions.Item>
+          <Descriptions.Item label="NV phụ trách">{emptyCell(p.owner_name)}</Descriptions.Item>
+          <Descriptions.Item label="Bảng giá riêng">{emptyCell(p.price_list_name)}</Descriptions.Item>
           <Descriptions.Item label="Hạn mức nợ / số ngày nợ">
-            {p.credit_limit == null ? 'Không giới hạn' : fmtNumber(p.credit_limit)} / {p.payment_term_days} ngày
+            <span className="tabular-nums">
+              {p.credit_limit == null ? 'Không giới hạn' : fmtNumber(p.credit_limit)} / {p.payment_term_days} ngày
+            </span>
           </Descriptions.Item>
         </>
       )}
       {p.is_supplier && (
         <>
-          <Descriptions.Item label="Nhóm NCC"><LookupTag type="SUPPLIER_GROUP" id={p.supplier_group_id} /></Descriptions.Item>
+          <Descriptions.Item label="Nhóm NCC">
+            {p.supplier_group_id ? <LookupTag type="SUPPLIER_GROUP" id={p.supplier_group_id} /> : emptyCell(null)}
+          </Descriptions.Item>
           <Descriptions.Item label="Số ngày được nợ NCC">{p.supplier_payment_term_days} ngày</Descriptions.Item>
           <Descriptions.Item label="Tài khoản ngân hàng" span={2}>
-            {[p.bank_account_no, p.bank_name].filter(Boolean).join(' — ')}
+            {emptyCell(bankInfo)}
           </Descriptions.Item>
         </>
       )}
-      <Descriptions.Item label="Nhãn">{p.tag_ids.map((t) => <LookupTag key={t} type="PARTNER_TAG" id={t} />)}</Descriptions.Item>
+      <Descriptions.Item label="Nhãn">
+        {p.tag_ids.length > 0 ? p.tag_ids.map((t) => <LookupTag key={t} type="PARTNER_TAG" id={t} />) : emptyCell(null)}
+      </Descriptions.Item>
       <Descriptions.Item label="Ngày tạo">{fmtDateTime(p.created_at)}</Descriptions.Item>
-      <Descriptions.Item label="Ghi chú" span={2}>{p.note}</Descriptions.Item>
+      <Descriptions.Item label="Ghi chú" span={2}>{emptyCell(p.note)}</Descriptions.Item>
     </Descriptions>
   );
 }
@@ -195,14 +210,14 @@ function DebtTab({ p, side }: { p: Partner; side: Side }) {
         <Col span={6}><Statistic title={side === 'AR' ? 'Dư nợ hiện tại' : 'Còn nợ NCC'} value={fmtNumber(balance)} loading={summary.isLoading} /></Col>
         <Col span={6}>
           <Statistic title="Quá hạn" value={fmtNumber(s?.overdue ?? 0)} loading={summary.isLoading}
-            valueStyle={Number(s?.overdue) > 0 ? { color: 'var(--color-danger)' } : undefined} />
+            className={Number(s?.overdue) > 0 ? 'miho-stat-danger' : undefined} />
         </Col>
         <Col span={6}><Statistic title={side === 'AR' ? 'Khách trả trước' : 'Đã trả trước'} value={fmtNumber(s?.open_advance ?? 0)} loading={summary.isLoading} /></Col>
         {side === 'AR' && (
           <Col span={6}>
             <Statistic title="Hạn mức còn lại" loading={summary.isLoading}
               value={p.credit_limit == null ? 'Không giới hạn' : fmtNumber(Number(p.credit_limit) - balance)}
-              valueStyle={p.credit_limit != null && Number(p.credit_limit) < balance ? { color: 'var(--color-danger)' } : undefined} />
+              className={p.credit_limit != null && Number(p.credit_limit) < balance ? 'miho-stat-danger' : undefined} />
           </Col>
         )}
       </Row>
