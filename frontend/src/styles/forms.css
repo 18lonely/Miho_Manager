@@ -523,3 +523,607 @@
   }
 }
 
+/* ============================================================================
+ * Picker Trigger (Chọn khách hàng mở popup) & Picker Popups (KH / Sản phẩm)
+ * ============================================================================ */
+
+.miho-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-picker-trigger:hover:not(.miho-picker-trigger--disabled) {
+    border-color: var(--color-primary);
+    background: var(--bg-subtle);
+  }
+}
+
+.miho-picker-trigger:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
+
+.miho-picker-trigger--filled {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.miho-picker-trigger--disabled {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.miho-picker-trigger-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.miho-picker-trigger-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.3;
+}
+
+.miho-picker-trigger-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-picker-trigger-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-picker-trigger-placeholder {
+  font-size: 14px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-picker-trigger-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.miho-picker-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-picker-clear-btn:hover {
+    background: var(--bg-hover);
+    color: var(--color-danger);
+  }
+}
+
+.miho-picker-open-hint {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+/* Nội dung bên trong Picker Popup */
+.miho-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-picker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-picker-search {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.miho-picker-stock-check {
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+}
+
+.miho-picker-table-wrap {
+  border: 1px solid var(--table-frame-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.miho-picker-row {
+  cursor: pointer;
+}
+
+.miho-picker-row--selected > td {
+  background: var(--color-primary-soft) !important;
+}
+
+.miho-picker-entity-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.miho-picker-entity-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.miho-picker-entity-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.miho-picker-selected-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-end: 0;
+}
+
+.miho-picker-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+}
+
+.miho-picker-product-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.miho-picker-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.miho-picker-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.miho-stock-ok {
+  color: var(--color-comp-emerald);
+  font-weight: 500;
+}
+
+.miho-stock-out {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.miho-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.miho-qty-stepper-input {
+  width: 64px;
+}
+
+.miho-qty-stepper-input input {
+  text-align: center;
+}
+
+.miho-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.miho-picker-footer-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.miho-picker-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.miho-picker-quick-create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-picker-back-bar {
+  display: flex;
+  align-items: center;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.miho-picked-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 280px;
+  overflow-y: auto;
+  min-width: 280px;
+  max-width: 360px;
+}
+
+.miho-picked-popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.miho-picked-popover-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.miho-picked-popover-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-picked-popover-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ============================================================================
+ * Bảng Chi tiết hàng hoá có khung rõ ràng & Khối Tổng hợp thanh toán
+ * ============================================================================ */
+
+.miho-order-lines-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow-x: auto;
+}
+
+.miho-order-lines-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 840px;
+}
+
+.miho-order-lines-table thead th {
+  background: var(--table-header-bg);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--border-strong);
+  border-right: 1px solid var(--table-cell-border-h);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.miho-order-lines-table thead th:last-child {
+  border-right: none;
+}
+
+.miho-order-lines-table tbody td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--table-cell-border-h);
+  border-right: 1px solid var(--table-cell-border-h);
+  vertical-align: middle;
+}
+
+.miho-order-lines-table tbody td:last-child {
+  border-right: none;
+}
+
+.miho-order-lines-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-order-lines-table tbody tr:hover td {
+    background: var(--table-row-hover);
+  }
+}
+
+.miho-order-lines-table .ant-form-item {
+  margin-bottom: 0;
+}
+
+.miho-order-lines-col-idx {
+  width: 40px;
+  text-align: center !important;
+  color: var(--text-muted);
+}
+
+.miho-order-lines-col-product {
+  min-width: 200px;
+}
+
+.miho-order-lines-col-unit {
+  width: 92px;
+}
+
+.miho-order-lines-col-qty {
+  width: 84px;
+}
+
+.miho-order-lines-col-price {
+  width: 120px;
+}
+
+.miho-order-lines-col-disc {
+  width: 148px;
+}
+
+.miho-order-lines-col-tax {
+  width: 104px;
+}
+
+.miho-order-lines-col-total {
+  width: 116px;
+  text-align: right !important;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.miho-order-lines-col-act {
+  width: 44px;
+  text-align: center !important;
+}
+
+.miho-order-line-product {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.miho-order-line-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.miho-order-line-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.miho-order-line-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.miho-order-line-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.miho-order-lines-empty {
+  padding: var(--space-6) var(--space-4);
+}
+
+/* Thẻ hàng hoá trên Mobile (< 768px) */
+.miho-order-lines-mobile {
+  display: none;
+}
+
+.miho-order-line-card {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-order-line-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.miho-order-line-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.miho-order-line-card-grid .ant-form-item {
+  margin-bottom: 0;
+}
+
+.miho-order-line-card-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 14px;
+}
+
+/* Khối tổng hợp thanh toán */
+.miho-order-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  align-items: start;
+}
+
+.miho-order-summary-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.miho-order-summary-card {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-order-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.miho-order-summary-value {
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.miho-order-summary-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.miho-order-summary-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-strong);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-order-summary-total-amount {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.miho-num-right input {
+  text-align: right;
+}
+
+@media (max-width: 767px) {
+  .miho-order-lines-frame {
+    display: none;
+  }
+  .miho-order-lines-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .miho-order-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
