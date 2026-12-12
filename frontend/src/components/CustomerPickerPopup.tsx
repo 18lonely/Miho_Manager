@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { App, Button, Col, Form, Input, Row, Table, Tag, Typography, type InputRef } from 'antd';
+import { App, Button, Col, Form, Input, Row, Tag, Typography, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ArrowLeft, Check, MagnifyingGlass, Plus, User, UserPlus, X } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { LookupSelect, LookupTag, applyFormErrors, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 
@@ -118,6 +119,7 @@ export default function CustomerPickerPopup({
   const [debouncedQ, setDebouncedQ] = useState('');
   const [customerTypeId, setCustomerTypeId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const canCreate = can('partner.customer.create');
   const ownScope = user?.data_scope === 'Own';
@@ -139,7 +141,7 @@ export default function CustomerPickerPopup({
 
   const list = usePaged<CustomerPickerItem>(
     '/options/customers',
-    { q: debouncedQ || undefined, customer_type_id: customerTypeId ?? undefined, page, page_size: 10 },
+    { q: debouncedQ || undefined, customer_type_id: customerTypeId ?? undefined, page, page_size: pageSize },
     open && mode === 'list',
   );
 
@@ -192,10 +194,11 @@ export default function CustomerPickerPopup({
     {
       title: 'Khách hàng',
       dataIndex: 'name',
+      width: 240,
       render: (_, r) => (
         <div className="miho-picker-entity-cell">
           <div className="miho-picker-entity-title">
-            <span>{r.name}</span>
+            <span className="miho-picker-entity-name" title={r.name}>{r.name}</span>
             {r.id === selectedId && (
               <Tag color="magenta" className="miho-picker-selected-tag">
                 <Check size={12} weight="bold" /> Đang chọn
@@ -221,15 +224,14 @@ export default function CustomerPickerPopup({
     {
       title: 'Địa chỉ',
       dataIndex: 'address',
-      ellipsis: true,
-      render: (v: string | null) => v || <Typography.Text type="secondary">—</Typography.Text>,
+      width: 260,
+      render: (v: string | null) => v || '—',
     },
     {
       title: 'NV phụ trách',
       dataIndex: 'owner_name',
       width: 150,
-      ellipsis: true,
-      render: (v: string | null) => v || <Typography.Text type="secondary">—</Typography.Text>,
+      render: (v: string | null) => v || '—',
     },
   ];
 
@@ -259,7 +261,7 @@ export default function CustomerPickerPopup({
       )}
     >
       {mode === 'list' ? (
-        <div className="miho-picker-body">
+        <div className="miho-picker-body miho-picker-body--locked">
           <div className="miho-picker-toolbar">
             <Input
               ref={searchRef}
@@ -284,10 +286,12 @@ export default function CustomerPickerPopup({
             )}
           </div>
 
-          <div className="miho-picker-table-wrap">
-            <Table<CustomerPickerItem>
+          <div className="miho-picker-dt-slot">
+            <DataTable<CustomerPickerItem>
+              tableKey="customer-picker"
               rowKey="id"
               size="middle"
+              fillViewport
               loading={list.isFetching}
               dataSource={list.data?.items}
               columns={columns}
@@ -311,11 +315,11 @@ export default function CustomerPickerPopup({
               }}
               pagination={{
                 current: page,
-                pageSize: 10,
+                pageSize,
                 total: list.data?.total ?? 0,
-                showSizeChanger: false,
-                onChange: setPage,
-                showTotal: (total, [from, to]) => `Hiển thị ${from}–${to} trên ${fmtNumber(total)}`,
+                showSizeChanger: true,
+                onChange: (p, ps) => { setPage(p); setPageSize(ps); },
+                showTotal: (total) => `${fmtNumber(total)} khách hàng`,
               }}
             />
           </div>
