@@ -1264,6 +1264,14 @@
   word-break: break-word;
 }
 
+/* Bảng dòng sản phẩm có ảnh trong phiếu trả: đồng bộ padding trên/dưới với .miho-order-lines-table */
+.miho-return-lines-table .ant-table-tbody > tr > td {
+  height: auto;
+  padding-top: var(--space-3) !important;
+  padding-bottom: var(--space-3) !important;
+  vertical-align: middle;
+}
+
 @media (max-width: 767px) {
   .miho-picker-body--locked {
     height: auto;

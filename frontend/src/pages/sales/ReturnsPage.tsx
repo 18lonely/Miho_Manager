@@ -445,6 +445,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             {exchange && <Typography.Title level={5}>Hàng nhận về</Typography.Title>}
             <Table<ReturnLine>
               rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+              className="miho-return-lines-table"
               dataSource={detail.lines.filter((l) => !exchange || l.origin_line_id != null)}
               columns={[
                 {
@@ -467,6 +468,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                 <Typography.Title level={5} className="miho-mt-4">Hàng giao mới</Typography.Title>
                 <Table<ReturnLine>
                   rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+                  className="miho-return-lines-table"
                   dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
                   columns={[
                     {
@@ -537,7 +539,8 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             </Row>
             {originId && origin ? (
               <Table<OriginLine>
-                rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={origin.lines}
+                rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+                className="miho-return-lines-table" dataSource={origin.lines}
                 summary={() => (
                   <Table.Summary.Row>
                     <Table.Summary.Cell index={0} colSpan={8} align="right">Giá trị trả ước tính</Table.Summary.Cell>
