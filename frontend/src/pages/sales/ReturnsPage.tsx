@@ -3,15 +3,17 @@ import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Table, Tag,
   Typography,
 } from 'antd';
-import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
+import { MinusCircle, Package, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import LazyImage from '@/components/ui/LazyImage';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import SalesOrderPickerPopup, { SalesOrderPickerTrigger, type SalesOrderPickerItem, type SalesOrderSummary } from '@/components/SalesOrderPickerPopup';
 import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
 
@@ -47,6 +49,7 @@ interface ReturnLine {
   unit_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   unit_name: string;
   qty: string;
   lot_id: number | null;
@@ -79,6 +82,7 @@ interface OriginLine {
   id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: 'NONE' | 'LOT' | 'SERIAL';
   unit_name: string;
   factor: string;
@@ -139,7 +143,30 @@ function diffText(v: string | number) {
   return 'Ngang giá';
 }
 
-/** Ô chọn chứng từ gốc: đơn bán đã giao / phiếu nhập kho (tìm trên máy chủ). */
+/** Ô hiển thị ảnh sản phẩm kèm tên và SKU trong bảng dòng phiếu trả. */
+function ProductCell({ sku, name, imageUrl }: { sku: string; name: string; imageUrl?: string | null }) {
+  return (
+    <div className="miho-picker-product-cell">
+      <div className="miho-picker-thumb">
+        {imageUrl ? (
+          <LazyImage src={imageUrl} alt={name} width={40} height={40} radius="var(--radius-sm)" />
+        ) : (
+          <Package size={18} weight="duotone" className="miho-text-muted" aria-hidden="true" />
+        )}
+      </div>
+      <div className="miho-picker-entity-cell">
+        <div className="miho-picker-entity-title">
+          <span className="miho-picker-entity-name" title={name}>{name}</span>
+        </div>
+        <div className="miho-picker-entity-sub">
+          <span className="miho-picker-code tabular-nums">{sku}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ô chọn chứng từ gốc: phiếu nhập kho theo PO (tìm trên máy chủ). */
 function OriginSelect({ kind, value, onChange }: { kind: Kind; value?: number; onChange?: (v: number) => void }) {
   const [q, setQ] = useState('');
   const { data, isFetching } = useQuery({
@@ -177,6 +204,8 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<SalesOrderSummary | null>(null);
+  const [orderPickerOpen, setOrderPickerOpen] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
@@ -196,6 +225,9 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const loadOrigin = async (id: number, d?: ReturnDetail | null) => {
     const o = (await api.get<Origin>('/returns/origin', { params: { return_type: t.type, origin_id: id } })).data;
     setOrigin(o);
+    if (kind !== 'supplier') {
+      setSelectedOrder({ id, code: o.code, customer_name: o.partner_name });
+    }
     setPicks(Object.fromEntries((d?.lines ?? []).filter((l) => l.origin_line_id != null).map((l) => [l.origin_line_id, {
       qty: Number(l.qty), item_condition: l.item_condition, lot_id: l.lot_id ?? undefined, serial_nos: l.serial_nos ?? [],
     }])));
@@ -216,6 +248,8 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const open = async (id: number | 'new', originFrom?: number) => {
     form.resetFields();
     setOrigin(null);
+    setSelectedOrder(null);
+    setOrderPickerOpen(false);
     setPicks({});
     if (id === 'new') {
       setDetail(null);
@@ -226,7 +260,24 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     }
     setEditing(id);
   };
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => {
+    setEditing(null);
+    setDetail(null);
+    setSelectedOrder(null);
+    setOrderPickerOpen(false);
+  };
+  const handleSelectOrder = (o: SalesOrderPickerItem) => {
+    setSelectedOrder({ id: o.id, code: o.code, customer_name: o.customer_name });
+    form.setFieldValue('origin_id', o.id);
+    setPicks({});
+    loadOrigin(o.id).catch((e) => { setOrigin(null); fail(e); });
+  };
+  const handleClearOrder = () => {
+    setSelectedOrder(null);
+    form.setFieldValue('origin_id', undefined);
+    setOrigin(null);
+    setPicks({});
+  };
   useOpenParam(open);
   // Mở phiếu mới từ đơn bán gốc (`?origin=<id>`).
   useEffect(() => {
@@ -301,7 +352,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
       extra={can(`${t.perm}.create`) && (
         <Button type="primary" icon={<Plus />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
       )}>
-      <FilterBar placeholder={`Tìm số phiếu, chứng từ gốc, ${t.partner.toLowerCase()}`}
+      <FilterBar placeholder={`Tìm số phiếu, chứng từ, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
@@ -379,7 +430,9 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <Descriptions.Item label="Phiếu chi hoàn tiền">{docLink('/cash/vouchers', detail.refund_voucher_id, detail.refund_voucher_code)}</Descriptions.Item>
               <Descriptions.Item label="Người lập">{detail.created_by_name} · {fmtDateTime(detail.created_at)}</Descriptions.Item>
               <Descriptions.Item label="Hoàn tất">{fmtDateTime(detail.completed_at)}</Descriptions.Item>
-              <Descriptions.Item label="Ghi chú">{detail.note}</Descriptions.Item>
+              <Descriptions.Item label="Ghi chú" span={3}>
+                <span className="miho-pre-wrap">{detail.note}</span>
+              </Descriptions.Item>
             </Descriptions>
             {detail.status === 'COMPLETED' && kind === 'supplier' && detail.settlement === 'REFUND' && (
               <Alert type="info" showIcon className="miho-mb-3"
@@ -391,10 +444,15 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             )}
             {exchange && <Typography.Title level={5}>Hàng nhận về</Typography.Title>}
             <Table<ReturnLine>
-              rowKey="id" size="small" pagination={false} dataSource={detail.lines.filter((l) => !exchange || l.origin_line_id != null)}
+              rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+              dataSource={detail.lines.filter((l) => !exchange || l.origin_line_id != null)}
               columns={[
-                { title: 'SKU', dataIndex: 'sku', width: 130 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm',
+                  key: 'product',
+                  width: 280,
+                  render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
                 { title: 'Lô', dataIndex: 'lot_no', width: 100 },
                 { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
@@ -408,10 +466,15 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <>
                 <Typography.Title level={5} className="miho-mt-4">Hàng giao mới</Typography.Title>
                 <Table<ReturnLine>
-                  rowKey="id" size="small" pagination={false} dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
+                  rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+                  dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
                   columns={[
-                    { title: 'SKU', dataIndex: 'sku', width: 130 },
-                    { title: 'Tên', dataIndex: 'variant_name' },
+                    {
+                      title: 'Sản phẩm',
+                      key: 'product',
+                      width: 280,
+                      render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                    },
                     { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
                     { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
                     { title: 'Đơn giá', dataIndex: 'unit_price', width: 120, align: 'right', render: fmtNumber },
@@ -425,47 +488,71 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
         ) : (
           <Form form={form} layout="vertical" disabled={!editable}>
             <Row gutter={12}>
-              <Col span={8}>
+              <Col xs={24} md={9}>
                 <Form.Item name="origin_id" label={t.origin} rules={[{ required: true, message: 'Chọn chứng từ gốc' }]}>
-                  {editing === 'new'
-                    ? <OriginSelect kind={kind} onChange={(v) => { setPicks({}); loadOrigin(v).catch((e) => { setOrigin(null); fail(e); }); }} />
-                    : <Input disabled value={detail?.origin_code ?? ''} />}
+                  {editing === 'new' ? (
+                    kind !== 'supplier' ? (
+                      <SalesOrderPickerTrigger
+                        order={selectedOrder}
+                        disabled={!editable}
+                        onOpen={() => setOrderPickerOpen(true)}
+                        onClear={handleClearOrder}
+                      />
+                    ) : (
+                      <OriginSelect kind={kind} onChange={(v) => { setPicks({}); loadOrigin(v).catch((e) => { setOrigin(null); fail(e); }); }} />
+                    )
+                  ) : (
+                    <Input disabled value={detail?.origin_code ?? ''} />
+                  )}
                 </Form.Item>
               </Col>
-              <Col span={6}>
+              <Col xs={24} md={8}>
                 <Form.Item label={t.partner}><Input disabled value={origin?.partner_name ?? detail?.partner_name ?? ''} /></Form.Item>
               </Col>
-              <Col span={5}>
+              <Col xs={24} md={7}>
                 <Form.Item name="reason_id" label="Lý do"><LookupSelect type="RETURN_REASON" /></Form.Item>
               </Col>
-              <Col span={5}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
-              <Col span={10}>
+              <Col xs={24} md={12}>
                 <Form.Item name="settlement" label={exchange ? 'Phần hàng trả vượt giá trị hàng mới' : 'Xử lý tiền'}>
                   <Radio.Group options={Object.entries(t.settlement).map(([value, label]) => ({ value, label }))} />
                 </Form.Item>
               </Col>
               {kind !== 'supplier' && settlement === 'REFUND' && (
-                <Col span={6}>
+                <Col xs={24} md={12}>
                   <Form.Item name="refund_cash_account_id" label="Quỹ chi hoàn tiền" rules={[{ required: true, message: 'Chọn quỹ' }]}>
                     <RefSelect catalog="cash-accounts" />
                   </Form.Item>
                 </Col>
               )}
+              <Col span={24}>
+                <Form.Item name="note" label="Ghi chú">
+                  <Input.TextArea
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Nhập ghi chú chi tiết về lý do trả hàng, tình trạng sản phẩm…"
+                    className="miho-textarea-resizable"
+                  />
+                </Form.Item>
+              </Col>
             </Row>
             {originId && origin ? (
               <Table<OriginLine>
-                rowKey="id" size="small" pagination={false} dataSource={origin.lines}
+                rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={origin.lines}
                 summary={() => (
                   <Table.Summary.Row>
-                    <Table.Summary.Cell index={0} colSpan={9} align="right">Giá trị trả ước tính</Table.Summary.Cell>
+                    <Table.Summary.Cell index={0} colSpan={8} align="right">Giá trị trả ước tính</Table.Summary.Cell>
                     <Table.Summary.Cell index={1} align="right">
                       <b>{fmtNumber(origin.lines.reduce((s, l) => s + estimate(l), 0))}</b>
                     </Table.Summary.Cell>
                   </Table.Summary.Row>
                 )}
                 columns={[
-                  { title: 'SKU', dataIndex: 'sku', width: 120 },
-                  { title: 'Tên', dataIndex: 'variant_name' },
+                  {
+                    title: 'Sản phẩm',
+                    key: 'product',
+                    width: 260,
+                    render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                  },
                   { title: 'ĐVT', dataIndex: 'unit_name', width: 60 },
                   { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
                   { title: 'Còn trả được', dataIndex: 'returnable', width: 90, align: 'right', render: fmtNumber },
@@ -543,6 +630,15 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           </Form>
         )}
       </CrudPopup>
+
+      {kind !== 'supplier' && (
+        <SalesOrderPickerPopup
+          open={orderPickerOpen}
+          selectedId={selectedOrder?.id ?? originId ?? null}
+          onClose={() => setOrderPickerOpen(false)}
+          onSelect={handleSelectOrder}
+        />
+      )}
 
       <CrudPopup open={cancelling} variant="confirm" title="Huỷ phiếu trả" okText="Huỷ phiếu" cancelText="Đóng" okDanger okDisabled={!reason.trim()}
         confirmLoading={action.isPending} onClose={() => setCancelling(false)} onOk={() => action.mutate({ what: 'cancel', why: reason.trim() })}>

@@ -42,6 +42,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
+use crate::routes::files::thumb_url;
 use crate::routes::sales_orders::{cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine};
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -232,6 +233,13 @@ struct Header {
     version: u32,
 }
 
+/// Biểu thức lấy `file_id` ảnh đại diện cho biến thể (ưu tiên ảnh biến thể, fallback ảnh chính sản phẩm).
+const VARIANT_IMAGE_COL: &str = "COALESCE(
+    (SELECT i.file_id FROM product_images i WHERE i.variant_id = v.id LIMIT 1),
+    (SELECT i.file_id FROM product_images i WHERE i.product_id = p.id AND i.variant_id IS NULL
+      ORDER BY i.is_primary DESC, i.sort_order LIMIT 1)
+) AS image_file_id";
+
 #[derive(Serialize, sqlx::FromRow)]
 struct LineOut {
     id: u64,
@@ -241,6 +249,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip_serializing)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     unit_id: u64,
     unit_name: String,
     qty: Decimal,
@@ -282,18 +294,22 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !can_access(user, header.warehouse_id, header.salesperson_id) {
         return Err(AppError::Forbidden.into());
     }
-    let lines: Vec<LineOut> = sqlx::query_as(
-        "SELECT l.id, l.direction, l.origin_line_id, l.variant_id, v.sku, v.name AS variant_name, l.unit_id, un.name AS unit_name, l.qty, l.lot_id,
+    let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
+        "SELECT l.id, l.direction, l.origin_line_id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, l.unit_id, un.name AS unit_name, l.qty, l.lot_id,
                 lo.lot_no, l.serial_nos, l.item_condition, l.unit_price, l.discount_alloc, l.tax_amount, l.line_total
            FROM return_order_lines l
            JOIN product_variants v ON v.id = l.variant_id
+           JOIN products p ON p.id = v.product_id
            JOIN units un ON un.id = l.unit_id
            LEFT JOIN lots lo ON lo.id = l.lot_id
-          WHERE l.return_id = ? ORDER BY l.id",
-    )
+          WHERE l.return_id = ? ORDER BY l.id"
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    for l in &mut lines {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
+    }
     Ok(Detail { header, lines })
 }
 
@@ -318,6 +334,10 @@ struct OriginLine {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip_serializing)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_id: u64,
     unit_name: String,
@@ -369,7 +389,7 @@ async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin
             return Err(AppError::business("ORIGIN_NOT_RETURNABLE", format!("Đơn {code} chưa giao thành công, không lập phiếu trả được")).into());
         }
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
-            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
+            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
                     CAST(NULL AS UNSIGNED) AS lot_id, CAST(NULL AS CHAR) AS lot_no, l.unit_price, l.discount_amount + l.order_discount_alloc AS discount, l.tax_amount,
                     l.line_total, {RETURNED}
                FROM sales_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
@@ -398,7 +418,7 @@ async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin
         // Giá trị dòng nhập đúng như công nợ phải trả và bút toán nhập mua (`round_dong(v) + round_dong(v × thuế suất)`,
         // v chưa làm tròn): giá trị làm tròn đến đồng + VAT tính trên giá trị chưa làm tròn rồi làm tròn đến đồng.
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
-            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
+            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
                     l.lot_id, lo.lot_no, pol.unit_price, CAST(0 AS DECIMAL(19,2)) AS discount,
                     ROUND(l.total_cost * pol.tax_rate, 0) AS tax_amount,
                     ROUND(l.total_cost, 0) + ROUND(l.total_cost * pol.tax_rate, 0) AS line_total, {RETURNED}
@@ -481,7 +501,10 @@ struct OriginOut {
 async fn origin(State(state): State<AppState>, user: AuthUser, Query(q): Query<OriginQuery>) -> ApiResult<Json<OriginOut>> {
     user.require(&perm(&q.return_type, "create")?)?;
     let mut tx = state.db.begin().await?;
-    let (o, lines) = load_origin(&mut tx, &user, &q.return_type, q.origin_id, false).await?;
+    let (o, mut lines) = load_origin(&mut tx, &user, &q.return_type, q.origin_id, false).await?;
+    for l in &mut lines {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(&state, f));
+    }
     let (partner_name,): (String,) = sqlx::query_as("SELECT name FROM partners WHERE id = ?").bind(o.partner_id).fetch_one(&mut *tx).await?;
     Ok(Json(OriginOut { partner_id: o.partner_id, partner_name, warehouse_id: o.warehouse_id, code: o.code, lines }))
 }
