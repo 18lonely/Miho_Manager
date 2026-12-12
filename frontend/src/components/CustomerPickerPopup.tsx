@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { App, Button, Col, Form, Input, Row, Table, Tag, Typography, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { ArrowLeft, Check, MagnifyingGlass, Phone, Plus, User, UserPlus, X } from '@phosphor-icons/react';
+import { ArrowLeft, Check, MagnifyingGlass, Plus, User, UserPlus, X } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
@@ -202,24 +202,21 @@ export default function CustomerPickerPopup({
               </Tag>
             )}
           </div>
-          <div className="miho-picker-entity-sub">
-            <span className="miho-picker-code tabular-nums">{r.code}</span>
-            {r.customer_type_id && <LookupTag type="CUSTOMER_TYPE" id={r.customer_type_id} />}
-            {r.price_list_name && <span>Bảng giá: {r.price_list_name}</span>}
-          </div>
+          {r.customer_type_id && (
+            <div className="miho-picker-entity-sub">
+              <LookupTag type="CUSTOMER_TYPE" id={r.customer_type_id} />
+            </div>
+          )}
         </div>
       ),
     },
     {
       title: 'Điện thoại',
       dataIndex: 'phone',
-      width: 140,
-      render: (v: string | null) => (v ? (
-        <span className="miho-picker-phone tabular-nums">
-          <Phone size={14} weight="regular" className="miho-picker-phone-icon" aria-hidden="true" />
-          {v}
-        </span>
-      ) : <Typography.Text type="secondary">—</Typography.Text>),
+      width: 132,
+      render: (v: string | null) => (v
+        ? <span className="tabular-nums">{v}</span>
+        : <Typography.Text type="secondary">—</Typography.Text>),
     },
     {
       title: 'Địa chỉ',
@@ -230,28 +227,9 @@ export default function CustomerPickerPopup({
     {
       title: 'NV phụ trách',
       dataIndex: 'owner_name',
-      width: 140,
+      width: 150,
       ellipsis: true,
       render: (v: string | null) => v || <Typography.Text type="secondary">—</Typography.Text>,
-    },
-    {
-      title: '',
-      key: 'pick',
-      width: 88,
-      align: 'right',
-      render: (_, r) => (
-        <Button
-          size="small"
-          type={r.id === selectedId ? 'primary' : 'default'}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect(r);
-            onClose();
-          }}
-        >
-          {r.id === selectedId ? 'Đang chọn' : 'Chọn'}
-        </Button>
-      ),
     },
   ];
 

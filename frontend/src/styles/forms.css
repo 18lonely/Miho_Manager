@@ -759,19 +759,6 @@
   margin-inline-end: 0;
 }
 
-.miho-picker-phone {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: 14px;
-  color: var(--text-primary);
-}
-
-.miho-picker-phone-icon {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
 .miho-picker-product-cell {
   display: flex;
   align-items: center;

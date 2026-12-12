@@ -573,10 +573,14 @@ export default function SalesOrdersPage() {
   const loadPrice = async (row: number) => {
     const l = form.getFieldValue(['lines', row]) as Record<string, number> | undefined;
     if (!l?.variant_id || !l.unit_id) return;
-    const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
-      params: { partner_id: form.getFieldValue('customer_id') ?? undefined, variant_id: l.variant_id, unit_id: l.unit_id },
-    });
-    form.setFieldValue(['lines', row, 'unit_price'], Number(data.price));
+    try {
+      const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
+        params: { partner_id: form.getFieldValue('customer_id') ?? undefined, variant_id: l.variant_id, unit_id: l.unit_id },
+      });
+      form.setFieldValue(['lines', row, 'unit_price'], Number(data.price));
+    } catch {
+      /* Giữ nguyên đơn giá niêm yết nếu chưa có cấu hình bảng giá / ĐVT quy đổi */
+    }
   };
 
   const handleSelectCustomer = async (c: CustomerPickerItem) => {
