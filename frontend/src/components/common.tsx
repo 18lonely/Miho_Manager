@@ -1,10 +1,18 @@
 import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ColorPicker, Select, Tag, type FormInstance } from 'antd';
+import { ArrowRight, CalendarBlank, CaretDown } from '@phosphor-icons/react';
 import dayjs from 'dayjs';
 import { problemOf } from '@/api/client';
 import { useLookups, useOptions } from '@/api/hooks';
 export { default as FilterBar } from '@/components/ui/FilterBar';
+
+/** Icon mũi tên thả xuống đồng bộ Phosphor Icons cho mọi Select trong hệ thống. */
+export const SELECT_SUFFIX_ICON = <CaretDown size={14} weight="regular" className="miho-select-arrow" aria-hidden="true" />;
+/** Icon lịch đồng bộ Phosphor Icons cho DatePicker / RangePicker. */
+export const DATE_SUFFIX_ICON = <CalendarBlank size={15} weight="regular" aria-hidden="true" />;
+/** Icon mũi tên ngăn cách ngày bắt đầu → kết thúc đồng bộ Phosphor Icons. */
+export const RANGE_SEPARATOR_ICON = <ArrowRight size={13} weight="regular" aria-hidden="true" />;
 
 /** Nhãn màu theo cấu hình danh mục (tự động điều chỉnh soft-tint dịu trên Dark Mode qua CSS token). */
 export function ColorTag({ text, color, bg }: { text: ReactNode; color?: string | null; bg?: string | null }) {
@@ -80,6 +88,7 @@ export function RefSelect({
       disabled={disabled}
       allowClear={allowClear}
       showSearch
+      suffixIcon={SELECT_SUFFIX_ICON}
       placeholder={placeholder ?? 'Chọn…'}
       optionFilterProp="label"
       style={style}
@@ -111,6 +120,7 @@ export function LookupSelect({
       mode={mode}
       allowClear={allowClear}
       showSearch
+      suffixIcon={SELECT_SUFFIX_ICON}
       optionFilterProp="label"
       placeholder={placeholder ?? 'Chọn…'}
       style={style}
@@ -143,11 +153,16 @@ export function fmtDateTime(v?: string | null) {
   return v ? dayjs(v).format('DD/MM/YYYY HH:mm') : '';
 }
 
+const toNamePath = (k: string): string | (string | number)[] =>
+  (k.includes('[') || k.includes('.')
+    ? k.replace(/\[(\d+)\]/g, '.$1').split('.').map((s) => (/^\d+$/.test(s) ? Number(s) : s))
+    : k);
+
 /** Đổ lỗi theo từng trường (RFC 7807 `errors`) vào form; trả về thông báo chung nếu không có. */
 export function applyFormErrors(form: FormInstance, err: unknown, rename: Record<string, string> = {}): string | null {
   const p = problemOf(err);
   if (p.errors && Object.keys(p.errors).length) {
-    form.setFields(Object.entries(p.errors).map(([k, errors]) => ({ name: rename[k] ?? k, errors })));
+    form.setFields(Object.entries(p.errors).map(([k, errors]) => ({ name: toNamePath(rename[k] ?? k), errors })));
     return null;
   }
   return p.title;

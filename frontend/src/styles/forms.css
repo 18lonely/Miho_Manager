@@ -952,6 +952,10 @@
   font-size: 14px;
 }
 
+.miho-order-lines-table--compact {
+  min-width: 640px;
+}
+
 .miho-order-lines-table thead th {
   height: 44px;
   background: var(--table-header-bg);
@@ -1033,6 +1037,11 @@
   min-width: 132px;
 }
 
+.miho-order-lines-col-price-wide {
+  width: 180px;
+  min-width: 180px;
+}
+
 .miho-order-lines-col-disc {
   width: 164px;
   min-width: 164px;
@@ -1044,7 +1053,8 @@
 }
 
 .miho-order-lines-table thead th.miho-order-lines-col-qty,
-.miho-order-lines-table thead th.miho-order-lines-col-price {
+.miho-order-lines-table thead th.miho-order-lines-col-price,
+.miho-order-lines-table thead th.miho-order-lines-col-price-wide {
   text-align: right;
 }
 
@@ -1128,6 +1138,21 @@
 
 .miho-order-lines-empty {
   padding: var(--space-6) var(--space-4);
+}
+
+.miho-order-lines-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--table-frame-border);
+  border-radius: var(--radius-md);
+  background: var(--table-summary-bg);
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 /* Thẻ hàng hoá trên Mobile (< 768px) */

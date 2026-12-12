@@ -165,10 +165,13 @@ async fn validate(state: &AppState, req: &mut PriceListReq) -> ApiResult<()> {
             add(format!("items[{i}].price"), "Giá không được âm");
         }
         let ok: Option<(u64,)> = sqlx::query_as(
-            "SELECT v.id FROM product_variants v JOIN product_units pu ON pu.product_id = v.product_id
-              WHERE v.id = ? AND pu.unit_id = ?",
+            "SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id
+              WHERE v.id = ? AND (p.base_unit_id = ? OR EXISTS (
+                SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.unit_id = ?
+              ))",
         )
         .bind(it.variant_id)
+        .bind(it.unit_id)
         .bind(it.unit_id)
         .fetch_optional(&state.db)
         .await?;

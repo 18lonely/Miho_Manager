@@ -34,12 +34,22 @@ export default function ProductPickerPopup({
   open,
   warehouseId,
   existingQuantities,
+  title = 'Chọn sản phẩm vào đơn hàng',
+  confirmText,
+  noWarehouseMessage = 'Chưa chọn Kho xuất ở phần Thông tin đơn hàng — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm.',
+  showStock = true,
+  showQuantity = true,
   onClose,
   onConfirm,
 }: {
   open: boolean;
   warehouseId?: number | null;
   existingQuantities?: Record<number, number>;
+  title?: string;
+  confirmText?: (count: number) => string;
+  noWarehouseMessage?: string;
+  showStock?: boolean;
+  showQuantity?: boolean;
   onClose: () => void;
   onConfirm: (items: PickedProduct[]) => void;
 }) {
@@ -165,7 +175,7 @@ export default function ProductPickerPopup({
                 <span className="miho-picker-entity-name" title={r.name}>{r.name}</span>
                 {existing > 0 && (
                   <Tag color="blue" className="miho-picker-selected-tag tabular-nums">
-                    Đã có: {fmtNumber(existing)}
+                    {showQuantity ? `Đã có: ${fmtNumber(existing)}` : 'Đã có'}
                   </Tag>
                 )}
               </div>
@@ -211,11 +221,11 @@ export default function ProductPickerPopup({
       align: 'right',
       render: (v: string) => <span className="tabular-nums">{fmtNumber(v)}</span>,
     },
-    {
+    ...(showStock ? [{
       title: 'Tồn khả dụng',
       dataIndex: 'available_qty',
       width: 116,
-      align: 'right',
+      align: 'right' as const,
       render: (v: string | null) => {
         if (!warehouseId || v == null) {
           return <Typography.Text type="secondary">—</Typography.Text>;
@@ -228,13 +238,13 @@ export default function ProductPickerPopup({
           </span>
         );
       },
-    },
-    {
+    }] : []),
+    ...(showQuantity ? [{
       title: 'Số lượng',
       key: 'qty',
       width: 148,
-      align: 'center',
-      render: (_, r) => {
+      align: 'center' as const,
+      render: (_: unknown, r: VariantPickerItem) => {
         const currentQty = picked[r.id]?.qty ?? 0;
         return (
           <div className="miho-qty-stepper" onClick={(e) => e.stopPropagation()}>
@@ -262,7 +272,7 @@ export default function ProductPickerPopup({
           </div>
         );
       },
-    },
+    }] : []),
   ];
 
   const pickedPreviewContent = (
@@ -274,7 +284,9 @@ export default function ProductPickerPopup({
             <div className="miho-picked-popover-info">
               <div className="miho-picked-popover-name">{item.variant.name}</div>
               <div className="miho-picked-popover-sub tabular-nums">
-                {item.variant.code} · {fmtNumber(item.qty)} {unitName}
+                {showQuantity
+                  ? `${item.variant.code} · ${fmtNumber(item.qty)} ${unitName}`
+                  : `${item.variant.code}${unitName ? ` · ${unitName}` : ''}`}
               </div>
             </div>
             <Button
@@ -297,7 +309,7 @@ export default function ProductPickerPopup({
       onClose={onClose}
       variant="wide"
       width={1080}
-      title="Chọn sản phẩm vào đơn hàng"
+      title={title}
       footer={(
         <div className="miho-picker-footer">
           <div className="miho-picker-footer-summary">
@@ -310,7 +322,10 @@ export default function ProductPickerPopup({
                   content={pickedPreviewContent}
                 >
                   <Button size="small" icon={<ShoppingCartSimple size={15} weight="duotone" />}>
-                    Đã chọn <b className="tabular-nums">&nbsp;{pickedList.length}&nbsp;</b> SP · Tổng SL: <b className="tabular-nums">&nbsp;{fmtNumber(totalQty)}</b>
+                    Đã chọn <b className="tabular-nums">&nbsp;{pickedList.length}&nbsp;</b> SP
+                    {showQuantity && (
+                      <> · Tổng SL: <b className="tabular-nums">&nbsp;{fmtNumber(totalQty)}</b></>
+                    )}
                   </Button>
                 </Popover>
                 <Button size="small" type="link" danger onClick={() => setPicked({})}>
@@ -319,7 +334,9 @@ export default function ProductPickerPopup({
               </>
             ) : (
               <Typography.Text type="secondary">
-                Tích chọn sản phẩm hoặc nhập số lượng trực tiếp để thêm nhiều mặt hàng cùng lúc
+                {showQuantity
+                  ? 'Tích chọn sản phẩm hoặc nhập số lượng trực tiếp để thêm nhiều mặt hàng cùng lúc'
+                  : 'Tích chọn sản phẩm để thêm nhiều mặt hàng cùng lúc'}
               </Typography.Text>
             )}
           </div>
@@ -331,18 +348,20 @@ export default function ProductPickerPopup({
               icon={<Plus size={16} />}
               onClick={handleConfirm}
             >
-              {pickedList.length > 0 ? `Thêm ${pickedList.length} sản phẩm vào đơn` : 'Thêm vào đơn'}
+              {confirmText
+                ? confirmText(pickedList.length)
+                : (pickedList.length > 0 ? `Thêm ${pickedList.length} sản phẩm vào đơn` : 'Thêm vào đơn')}
             </Button>
           </div>
         </div>
       )}
     >
       <div className="miho-picker-body miho-picker-body--locked">
-        {!warehouseId && (
+        {showStock && !warehouseId && (
           <Alert
             type="info"
             showIcon
-            message="Chưa chọn Kho xuất ở phần Thông tin đơn hàng — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm."
+            message={noWarehouseMessage}
           />
         )}
 
@@ -370,16 +389,18 @@ export default function ProductPickerPopup({
             placeholder="Thương hiệu"
             className="miho-w-140"
           />
-          <Tooltip title={warehouseId ? 'Chỉ hiển thị các SKU còn tồn khả dụng tại kho xuất' : 'Chọn kho xuất trước để lọc tồn kho'}>
-            <Checkbox
-              checked={Boolean(warehouseId) && inStockOnly}
-              disabled={!warehouseId}
-              onChange={(e) => { setInStockOnly(e.target.checked); setPage(1); }}
-              className="miho-picker-stock-check"
-            >
-              Chỉ hiện còn tồn
-            </Checkbox>
-          </Tooltip>
+          {showStock && (
+            <Tooltip title={warehouseId ? 'Chỉ hiển thị các SKU còn tồn khả dụng tại kho xuất' : 'Chọn kho xuất trước để lọc tồn kho'}>
+              <Checkbox
+                checked={Boolean(warehouseId) && inStockOnly}
+                disabled={!warehouseId}
+                onChange={(e) => { setInStockOnly(e.target.checked); setPage(1); }}
+                className="miho-picker-stock-check"
+              >
+                Chỉ hiện còn tồn
+              </Checkbox>
+            </Tooltip>
+          )}
         </div>
 
         <div className="miho-picker-dt-slot">
