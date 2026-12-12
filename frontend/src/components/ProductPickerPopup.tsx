@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, InputNumber, Popover, Select, Table, Tag, Tooltip, Typography, type InputRef } from 'antd';
+import { Alert, Button, Checkbox, Input, InputNumber, Popover, Select, Tag, Tooltip, Typography, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { MagnifyingGlass, Minus, Package, Plus, ShoppingCartSimple, Trash } from '@phosphor-icons/react';
 import { usePaged } from '@/api/hooks';
 import { LookupSelect, RefSelect, SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
+import DataTable from '@/components/DataTable';
 import type { VariantOption } from '@/components/VariantSelect';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
@@ -49,6 +50,7 @@ export default function ProductPickerPopup({
   const [brandId, setBrandId] = useState<number | null>(null);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [picked, setPicked] = useState<Record<number, PickedProduct>>({});
 
   useEffect(() => {
@@ -75,7 +77,7 @@ export default function ProductPickerPopup({
       warehouse_id: warehouseId ?? undefined,
       in_stock_only: warehouseId && inStockOnly ? true : undefined,
       page,
-      page_size: 10,
+      page_size: pageSize,
     },
     open,
   );
@@ -146,6 +148,7 @@ export default function ProductPickerPopup({
     {
       title: 'Sản phẩm',
       dataIndex: 'name',
+      width: 300,
       render: (_, r) => {
         const existing = existingQuantities?.[r.id] ?? 0;
         return (
@@ -159,7 +162,7 @@ export default function ProductPickerPopup({
             </div>
             <div className="miho-picker-entity-cell">
               <div className="miho-picker-entity-title">
-                <span>{r.name}</span>
+                <span className="miho-picker-entity-name" title={r.name}>{r.name}</span>
                 {existing > 0 && (
                   <Tag color="blue" className="miho-picker-selected-tag tabular-nums">
                     Đã có: {fmtNumber(existing)}
@@ -168,7 +171,7 @@ export default function ProductPickerPopup({
               </div>
               <div className="miho-picker-entity-sub">
                 <span className="miho-picker-code tabular-nums">{r.code}</span>
-                {r.category_name && <span>· {r.category_name}</span>}
+                {r.category_name && <span className="miho-picker-entity-name" title={r.category_name}>· {r.category_name}</span>}
                 {r.tracking_type !== 'NONE' && (
                   <Tag>{r.tracking_type === 'LOT' ? 'Theo lô' : 'Serial'}</Tag>
                 )}
@@ -334,12 +337,11 @@ export default function ProductPickerPopup({
         </div>
       )}
     >
-      <div className="miho-picker-body">
+      <div className="miho-picker-body miho-picker-body--locked">
         {!warehouseId && (
           <Alert
             type="info"
             showIcon
-            className="miho-mb-3"
             message="Chưa chọn Kho xuất ở phần Thông tin đơn hàng — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm."
           />
         )}
@@ -380,14 +382,15 @@ export default function ProductPickerPopup({
           </Tooltip>
         </div>
 
-        <div className="miho-picker-table-wrap">
-          <Table<VariantPickerItem>
+        <div className="miho-picker-dt-slot">
+          <DataTable<VariantPickerItem>
+            tableKey="product-picker"
             rowKey="id"
             size="middle"
+            fillViewport
             loading={list.isFetching}
             dataSource={list.data?.items}
             columns={columns}
-            scroll={{ x: 760 }}
             rowClassName={(r) => (picked[r.id] ? 'miho-picker-row miho-picker-row--selected' : 'miho-picker-row')}
             onRow={(r) => ({
               onClick: () => toggleItem(r, !picked[r.id]),
@@ -401,11 +404,11 @@ export default function ProductPickerPopup({
             }}
             pagination={{
               current: page,
-              pageSize: 10,
+              pageSize,
               total: list.data?.total ?? 0,
-              showSizeChanger: false,
-              onChange: setPage,
-              showTotal: (total, [from, to]) => `Hiển thị ${from}–${to} trên ${fmtNumber(total)}`,
+              showSizeChanger: true,
+              onChange: (p, ps) => { setPage(p); setPageSize(ps); },
+              showTotal: (total) => `${fmtNumber(total)} sản phẩm`,
             }}
           />
         </div>
