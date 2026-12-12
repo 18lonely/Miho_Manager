@@ -645,7 +645,7 @@
   color: var(--text-muted);
 }
 
-/* Nội dung bên trong Picker Popup */
+/* Nội dung bên trong Picker Popup — đồng bộ 100% với DataTable & FilterBar */
 .miho-picker-body {
   display: flex;
   flex-direction: column;
@@ -657,6 +657,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .miho-picker-search {
@@ -667,13 +672,37 @@
 .miho-picker-stock-check {
   white-space: nowrap;
   padding: var(--space-1) var(--space-2);
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .miho-picker-table-wrap {
   border: 1px solid var(--table-frame-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
+  box-shadow: var(--table-shadow);
   overflow: hidden;
+}
+
+/* Bỏ viền kép từ .ant-table-container mặc định vì .miho-picker-table-wrap đã làm khung ngoài chuẩn DataTable */
+.miho-picker-table-wrap .ant-table-wrapper .ant-table-container {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.miho-picker-table-wrap .ant-table-wrapper .ant-table-tbody > tr > td {
+  height: auto;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4) !important;
+  font-size: 14px;
+}
+
+.miho-picker-table-wrap .ant-table-wrapper .ant-table-pagination {
+  margin: 0 !important;
+  padding: var(--space-3) var(--space-4) !important;
+  background: var(--table-footer-bg);
+  border-top: 1px solid var(--table-header-border);
 }
 
 .miho-picker-row {
@@ -681,13 +710,19 @@
 }
 
 .miho-picker-row--selected > td {
-  background: var(--color-primary-soft) !important;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-surface)) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-picker-row--selected:hover > td {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--bg-surface)) !important;
+  }
 }
 
 .miho-picker-entity-cell {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
 }
 
@@ -696,8 +731,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
+  line-height: 1.4;
 }
 
 .miho-picker-entity-sub {
@@ -705,8 +742,14 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.miho-picker-code {
+  font-weight: 500;
+  color: var(--color-primary);
 }
 
 .miho-picker-selected-tag {
@@ -720,7 +763,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: var(--text-secondary);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.miho-picker-phone-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .miho-picker-product-cell {
@@ -743,12 +792,6 @@
   flex-shrink: 0;
 }
 
-.miho-picker-thumb-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .miho-stock-ok {
   color: var(--color-comp-emerald);
   font-weight: 500;
@@ -759,18 +802,33 @@
   font-weight: 600;
 }
 
+.miho-status-pill-danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
 .miho-qty-stepper {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 
+.miho-qty-stepper .ant-btn-icon-only {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
 .miho-qty-stepper-input {
-  width: 64px;
+  width: 60px;
 }
 
 .miho-qty-stepper-input input {
   text-align: center;
+  font-size: 14px;
 }
 
 .miho-picker-footer {
@@ -786,6 +844,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+  font-size: 14px;
 }
 
 .miho-picker-footer-actions {
@@ -799,6 +858,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
 }
 
 .miho-picker-back-bar {
@@ -823,7 +887,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
 }
@@ -834,7 +898,7 @@
 }
 
 .miho-picked-popover-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
@@ -843,18 +907,19 @@
 }
 
 .miho-picked-popover-sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
 
 /* ============================================================================
- * Bảng Chi tiết hàng hoá có khung rõ ràng & Khối Tổng hợp thanh toán
+ * Bảng Chi tiết hàng hoá đồng bộ chuẩn Modern Minimal Data Table (table.css)
  * ============================================================================ */
 
 .miho-order-lines-frame {
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--table-frame-border);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
+  box-shadow: var(--table-shadow);
   overflow-x: auto;
 }
 
@@ -862,33 +927,30 @@
   width: 100%;
   border-collapse: collapse;
   min-width: 840px;
+  font-size: 14px;
 }
 
 .miho-order-lines-table thead th {
+  height: 44px;
   background: var(--table-header-bg);
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-size: 12.5px;
-  font-weight: 600;
-  padding: var(--space-3) var(--space-2);
-  border-bottom: 1px solid var(--border-strong);
-  border-right: 1px solid var(--table-cell-border-h);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--table-header-border);
+  border-right: none;
   text-align: left;
   white-space: nowrap;
 }
 
-.miho-order-lines-table thead th:last-child {
-  border-right: none;
-}
-
 .miho-order-lines-table tbody td {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--table-cell-border-h);
-  border-right: 1px solid var(--table-cell-border-h);
-  vertical-align: middle;
-}
-
-.miho-order-lines-table tbody td:last-child {
   border-right: none;
+  color: var(--text-primary);
+  vertical-align: middle;
+  transition: background-color 0.14s ease;
 }
 
 .miho-order-lines-table tbody tr:last-child td {
@@ -906,17 +968,17 @@
 }
 
 .miho-order-lines-col-idx {
-  width: 40px;
+  width: 44px;
   text-align: center !important;
   color: var(--text-muted);
 }
 
 .miho-order-lines-col-product {
-  min-width: 200px;
+  min-width: 210px;
 }
 
 .miho-order-lines-col-unit {
-  width: 92px;
+  width: 96px;
 }
 
 .miho-order-lines-col-qty {
@@ -924,19 +986,19 @@
 }
 
 .miho-order-lines-col-price {
-  width: 120px;
+  width: 124px;
 }
 
 .miho-order-lines-col-disc {
-  width: 148px;
+  width: 152px;
 }
 
 .miho-order-lines-col-tax {
-  width: 104px;
+  width: 108px;
 }
 
 .miho-order-lines-col-total {
-  width: 116px;
+  width: 120px;
   text-align: right !important;
   font-weight: 600;
   color: var(--text-primary);
@@ -944,14 +1006,29 @@
 }
 
 .miho-order-lines-col-act {
-  width: 44px;
+  width: 48px;
   text-align: center !important;
+}
+
+.miho-order-lines-col-act .ant-btn-icon-only {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-order-lines-col-act .ant-btn-icon-only:hover {
+    border-color: var(--color-danger);
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
 }
 
 .miho-order-line-product {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -974,10 +1051,10 @@
 }
 
 .miho-order-line-name {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .miho-order-line-sub {
@@ -986,7 +1063,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
 
@@ -1000,9 +1077,10 @@
 }
 
 .miho-order-line-card {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--table-frame-border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -1015,7 +1093,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--table-cell-border-h);
 }
 
 .miho-order-line-card-grid {
@@ -1033,7 +1111,7 @@
   align-items: center;
   justify-content: space-between;
   padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--table-cell-border-h);
   font-size: 14px;
 }
 
@@ -1051,17 +1129,18 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--table-frame-border);
   border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  font-size: 13px;
+  background: var(--table-summary-bg);
+  font-size: 14px;
   color: var(--text-secondary);
 }
 
 .miho-order-summary-card {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--table-frame-border);
   border-radius: var(--radius-md);
-  background: var(--bg-subtle);
+  background: var(--table-summary-bg);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -1096,7 +1175,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px solid var(--table-header-border);
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);

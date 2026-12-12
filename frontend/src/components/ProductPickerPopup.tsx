@@ -167,7 +167,7 @@ export default function ProductPickerPopup({
                 )}
               </div>
               <div className="miho-picker-entity-sub">
-                <span className="tabular-nums">{r.code}</span>
+                <span className="miho-picker-code tabular-nums">{r.code}</span>
                 {r.category_name && <span>· {r.category_name}</span>}
                 {r.tracking_type !== 'NONE' && (
                   <Tag>{r.tracking_type === 'LOT' ? 'Theo lô' : 'Serial'}</Tag>
@@ -219,7 +219,8 @@ export default function ProductPickerPopup({
         }
         const qty = Number(v);
         return (
-          <span className={`tabular-nums ${qty <= 0 ? 'miho-stock-out' : 'miho-stock-ok'}`}>
+          <span className={`miho-status-pill tabular-nums ${qty <= 0 ? 'miho-status-pill-danger' : 'miho-status-pill-active'}`}>
+            <span className="miho-status-dot" aria-hidden="true" />
             {fmtNumber(qty)}
           </span>
         );
@@ -382,7 +383,7 @@ export default function ProductPickerPopup({
         <div className="miho-picker-table-wrap">
           <Table<VariantPickerItem>
             rowKey="id"
-            size="small"
+            size="middle"
             loading={list.isFetching}
             dataSource={list.data?.items}
             columns={columns}

@@ -203,7 +203,7 @@ export default function CustomerPickerPopup({
             )}
           </div>
           <div className="miho-picker-entity-sub">
-            <span className="tabular-nums">{r.code}</span>
+            <span className="miho-picker-code tabular-nums">{r.code}</span>
             {r.customer_type_id && <LookupTag type="CUSTOMER_TYPE" id={r.customer_type_id} />}
             {r.price_list_name && <span>Bảng giá: {r.price_list_name}</span>}
           </div>
@@ -216,7 +216,7 @@ export default function CustomerPickerPopup({
       width: 140,
       render: (v: string | null) => (v ? (
         <span className="miho-picker-phone tabular-nums">
-          <Phone size={13} weight="regular" aria-hidden="true" />
+          <Phone size={14} weight="regular" className="miho-picker-phone-icon" aria-hidden="true" />
           {v}
         </span>
       ) : <Typography.Text type="secondary">—</Typography.Text>),
@@ -309,7 +309,7 @@ export default function CustomerPickerPopup({
           <div className="miho-picker-table-wrap">
             <Table<CustomerPickerItem>
               rowKey="id"
-              size="small"
+              size="middle"
               loading={list.isFetching}
               dataSource={list.data?.items}
               columns={columns}

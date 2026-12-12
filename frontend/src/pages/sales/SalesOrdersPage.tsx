@@ -1201,7 +1201,7 @@ export default function SalesOrdersPage() {
                                           <div className="miho-order-line-meta">
                                             <div className="miho-order-line-name">{v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}</div>
                                             <div className="miho-order-line-sub">
-                                              <span className="tabular-nums">{v?.code ?? detailLine?.sku ?? ''}</span>
+                                              <span className="miho-picker-code tabular-nums">{v?.code ?? detailLine?.sku ?? ''}</span>
                                               {avail != null && (
                                                 <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
                                                   · Tồn: {fmtNumber(avail)}
