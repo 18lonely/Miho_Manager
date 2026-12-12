@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Table, Tag,
+  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Tag,
   Typography,
 } from 'antd';
 import { MinusCircle, Package, Plus, Trash } from '@phosphor-icons/react';
@@ -443,8 +443,10 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                 message="Hàng giao mới đi theo đơn giao đổi (xuất kho, bàn giao ĐVVC, đã giao / giao thất bại như đơn thường). Khi hàng khách đổi về kho, bấm «Nhận hàng về & hoàn tất»; khách trả thêm chênh lệch bằng phiếu thu / COD trên đơn giao đổi." />
             )}
             {exchange && <Typography.Title level={5}>Hàng nhận về</Typography.Title>}
-            <Table<ReturnLine>
-              rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+            <DataTable<ReturnLine>
+              tableKey="return-detail-lines"
+              fillViewport={false}
+              rowKey="id" size="middle" pagination={false}
               className="miho-return-lines-table"
               dataSource={detail.lines.filter((l) => !exchange || l.origin_line_id != null)}
               columns={[
@@ -454,20 +456,22 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   width: 280,
                   render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                 },
-                { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
-                { title: 'Lô', dataIndex: 'lot_no', width: 100 },
+                { title: 'ĐVT', dataIndex: 'unit_name', width: 80 },
+                { title: 'Lô', dataIndex: 'lot_no', width: 110 },
                 { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
-                { title: t.condition, dataIndex: 'item_condition', width: 110, render: (c: string) => (c === 'GOOD' ? 'Tốt' : 'Lỗi') },
-                { title: 'SL trả', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
-                { title: 'Thuế', dataIndex: 'tax_amount', width: 100, align: 'right', render: fmtNumber },
-                { title: 'Giá trị trả', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+                { title: t.condition, dataIndex: 'item_condition', width: 130, render: (c: string) => (c === 'GOOD' ? 'Tốt' : 'Lỗi') },
+                { title: 'SL trả', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
+                { title: 'Thuế', dataIndex: 'tax_amount', width: 110, align: 'right', render: fmtNumber },
+                { title: 'Giá trị trả', dataIndex: 'line_total', width: 130, align: 'right', render: fmtNumber },
               ]}
             />
             {exchange && (
               <>
                 <Typography.Title level={5} className="miho-mt-4">Hàng giao mới</Typography.Title>
-                <Table<ReturnLine>
-                  rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+                <DataTable<ReturnLine>
+                  tableKey="return-detail-exchange-lines"
+                  fillViewport={false}
+                  rowKey="id" size="middle" pagination={false}
                   className="miho-return-lines-table"
                   dataSource={detail.lines.filter((l) => l.origin_line_id == null)}
                   columns={[
@@ -477,11 +481,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                       width: 280,
                       render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                     },
-                    { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
-                    { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                    { title: 'ĐVT', dataIndex: 'unit_name', width: 80 },
+                    { title: 'SL', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
                     { title: 'Đơn giá', dataIndex: 'unit_price', width: 120, align: 'right', render: fmtNumber },
-                    { title: 'Thuế', dataIndex: 'tax_amount', width: 100, align: 'right', render: fmtNumber },
-                    { title: 'Thành tiền', dataIndex: 'line_total', width: 120, align: 'right', render: fmtNumber },
+                    { title: 'Thuế', dataIndex: 'tax_amount', width: 110, align: 'right', render: fmtNumber },
+                    { title: 'Thành tiền', dataIndex: 'line_total', width: 130, align: 'right', render: fmtNumber },
                   ]}
                 />
               </>
@@ -538,17 +542,19 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               </Col>
             </Row>
             {originId && origin ? (
-              <Table<OriginLine>
-                rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }}
+              <DataTable<OriginLine>
+                tableKey="return-create-lines"
+                fillViewport={false}
+                rowKey="id" size="middle" pagination={false}
                 className="miho-return-lines-table" dataSource={origin.lines}
-                summary={() => (
-                  <Table.Summary.Row>
-                    <Table.Summary.Cell index={0} colSpan={8} align="right">Giá trị trả ước tính</Table.Summary.Cell>
-                    <Table.Summary.Cell index={1} align="right">
-                      <b>{fmtNumber(origin.lines.reduce((s, l) => s + estimate(l), 0))}</b>
-                    </Table.Summary.Cell>
-                  </Table.Summary.Row>
-                )}
+                totals={[
+                  {
+                    label: 'Giá trị trả ước tính',
+                    values: {
+                      value: <b>{fmtNumber(origin.lines.reduce((s, l) => s + estimate(l), 0))}</b>,
+                    },
+                  },
+                ]}
                 columns={[
                   {
                     title: 'Sản phẩm',
@@ -556,19 +562,19 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                     width: 260,
                     render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                   },
-                  { title: 'ĐVT', dataIndex: 'unit_name', width: 60 },
-                  { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
-                  { title: 'Còn trả được', dataIndex: 'returnable', width: 90, align: 'right', render: fmtNumber },
-                  { title: 'SL trả', key: 'qty_pick', width: 100, render: (_, l) => (
+                  { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
+                  { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
+                  { title: 'Còn trả được', dataIndex: 'returnable', width: 110, align: 'right', render: fmtNumber },
+                  { title: 'SL trả', key: 'qty_pick', width: 110, render: (_, l) => (
                     <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} className="miho-w-80"
                       disabled={!editable || Number(l.returnable) <= 0} onChange={(v) => pick(l.id, { qty: v })} />
                   ) },
-                  { title: t.condition, key: 'cond', width: 100, render: (_, l) => (
+                  { title: t.condition, key: 'cond', width: 120, render: (_, l) => (
                     <Select size="small" className="miho-w-80" value={picks[l.id]?.item_condition ?? 'GOOD'} disabled={!editable}
                       options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]}
                       onChange={(v) => pick(l.id, { item_condition: v })} />
                   ) },
-                  { title: 'Lô', key: 'lot', width: 140, render: (_, l) => (l.tracking_type !== 'LOT' ? '' : kind === 'supplier' ? l.lot_no : (
+                  { title: 'Lô', key: 'lot', width: 150, render: (_, l) => (l.tracking_type !== 'LOT' ? '' : kind === 'supplier' ? l.lot_no : (
                     <Select size="small" className="miho-w-140" value={picks[l.id]?.lot_id} disabled={!editable} placeholder="Lô đã xuất"
                       options={l.lots.map(([id, no, q]) => ({ value: id, label: `${no} (${fmtNumber(q)})` }))}
                       onChange={(v) => pick(l.id, { lot_id: v })} />
@@ -577,7 +583,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                     <Select size="small" mode="multiple" className="miho-w-200" value={picks[l.id]?.serial_nos ?? []} disabled={!editable}
                       options={l.serials.map((s) => ({ value: s, label: s }))} onChange={(v) => pick(l.id, { serial_nos: v })} />
                   )) },
-                  { title: 'Giá trị trả', key: 'value', width: 110, align: 'right', render: (_, l) => fmtNumber(estimate(l) || null) },
+                  { title: 'Giá trị trả', key: 'value', width: 120, align: 'right', render: (_, l) => fmtNumber(estimate(l) || null) },
                 ]}
               />
             ) : (
