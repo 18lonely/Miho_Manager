@@ -137,8 +137,10 @@ const IslandEdgeTrigger = memo(function IslandEdgeTrigger({
           if (visible && e.pointerType === 'mouse') setHovered(true);
         }}
         onPointerLeave={() => setHovered(false)}
-        onClick={() => {
+        onClick={(e) => {
           setHovered(false);
+          // Nút sắp bị ẩn (aria-hidden) nên thả focus trước, tránh trình duyệt chặn và cảnh báo.
+          e.currentTarget.blur();
           onReveal();
         }}
       >

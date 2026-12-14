@@ -26,6 +26,16 @@ export function useAutoHideIsland({
   const focusedRef = useRef(false);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const containerRef = useRef<HTMLElement | null>(null);
+  const setContainer = useCallback((el: HTMLElement | null) => {
+    containerRef.current = el;
+  }, []);
+
+  // Thả focus đang nằm trong ốc đảo trước khi gắn aria-hidden, tránh trình duyệt chặn và cảnh báo.
+  const releaseFocus = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && containerRef.current?.contains(active)) active.blur();
+  }, []);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -40,10 +50,11 @@ export function useAutoHideIsland({
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       if (!pausedRef.current && !hoveredRef.current && !focusedRef.current) {
+        releaseFocus();
         setDocked(true);
       }
     }, idleMs);
-  }, [clearTimer, idleMs]);
+  }, [clearTimer, idleMs, releaseFocus]);
 
   const reveal = useCallback(() => {
     setDocked(false);
@@ -54,8 +65,9 @@ export function useAutoHideIsland({
     clearTimer();
     hoveredRef.current = false;
     focusedRef.current = false;
+    releaseFocus();
     setDocked(true);
-  }, [clearTimer]);
+  }, [clearTimer, releaseFocus]);
 
   // Khởi động bộ đếm ban đầu & khi trạng thái paused thay đổi
   useEffect(() => {
@@ -121,6 +133,7 @@ export function useAutoHideIsland({
     dock,
     onInteract,
     containerProps: {
+      ref: setContainer,
       onPointerEnter,
       onPointerLeave,
       onFocusCapture,

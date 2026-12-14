@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, getAccessToken, refreshSession } from '@/api/client';
 import { fmtDateTime } from '@/components/common';
 import { useIsMobile } from '@/theme';
+import { useAuth } from '@/auth/AuthContext';
 
 interface Notice {
   id: number;
@@ -42,6 +43,8 @@ async function listen(signal: AbortSignal, onEvent: () => void) {
         if (!(await refreshSession())) return;
         continue;
       }
+      // 4xx khác (vd 422 bắt buộc đổi mật khẩu, 403) gửi lại cũng không khỏi: dừng, không thử lại mỗi 5 giây.
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) return;
       if (res.ok && res.body) {
         if (!first) onEvent();
         first = false;
@@ -72,8 +75,18 @@ interface NotificationBellProps {
   onUnreadChange?: (unread: number) => void;
 }
 
+/**
+ * Chuông thông báo. Tài khoản đang bắt buộc đổi mật khẩu thì API chặn `/notifications` (422), nên không dựng chuông;
+ * đổi xong mật khẩu thì chuông tự hiện lại.
+ */
+export default function NotificationBell(props: NotificationBellProps = {}) {
+  const { user } = useAuth();
+  if (user?.must_change_password) return null;
+  return <BellPanel {...props} />;
+}
+
 /** Chuông thông báo trên thanh đầu trang: số chưa đọc, danh sách gần nhất, hiện popup khi có thông báo mới. */
-export default function NotificationBell({ onOpenChange, onUnreadChange }: NotificationBellProps = {}) {
+function BellPanel({ onOpenChange, onUnreadChange }: NotificationBellProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
