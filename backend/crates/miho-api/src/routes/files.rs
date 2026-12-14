@@ -214,7 +214,7 @@ async fn upload(
         id,
         Some(&name),
         None,
-        Some(json!({ "mime": mime, "size": data.len() })),
+        Some(json!({ "name": name, "mime": mime, "size": data.len() })),
     )
     .await?;
     tx.commit().await?;
