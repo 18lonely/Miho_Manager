@@ -25,87 +25,18 @@ Nếu sau này chuyển repo sang **private**, có thể dùng self-hosted runne
 
 ## 2. CI: GitHub Actions
 
-Tạo file `.github/workflows/ci.yml`:
-
-```yaml
-name: ci
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  backend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build   # gồm tsc -b, tức là kiểm kiểu
-
-  docker:
-    # Bảo đảm Dockerfile còn build được (cùng image máy chủ sẽ build)
-    runs-on: ubuntu-latest
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: backend
-          push: false
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
-      - uses: docker/build-push-action@v6
-        with:
-          context: frontend
-          push: false
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-```
+File [.github/workflows/ci.yml](../.github/workflows/ci.yml) có 3 job: `backend` (`cargo clippy --all-targets`, `cargo test`), `frontend` (`npm ci`, `npm run build`), và `docker` (build thử 2 Dockerfile, chạy sau khi 2 job kia qua).
 
 Ghi chú:
 
 - Test backend hiện là unit test thuần, không cần MySQL nên chạy thẳng trên runner.
-- `-D warnings` biến cảnh báo clippy thành lỗi. Nếu lần đầu chạy ra nhiều cảnh báo có sẵn, tạm bỏ `-- -D warnings` rồi dọn dần.
+- Clippy hiện **chỉ báo, không chặn**: code đang có 8 cảnh báo clippy (7 cái "very complex type", 1 cái thừa) và chưa từng được chạy `rustfmt` (kiểm 14/12: hơn 1.400 chỗ lệch so với `cargo fmt`). Bật chặn ngay thì lượt CI đầu tiên đã đỏ và máy chủ không bao giờ deploy. Khi dọn xong: thêm `-- -D warnings` cho clippy, và thêm bước `cargo fmt --check` (một commit riêng chạy `cargo fmt` cho cả backend, làm lúc không có nhánh nào đang sửa dở để tránh xung đột).
 - Test giao diện Playwright (`npm run e2e`) cần stack `miho-e2e` riêng nên **không** đưa vào CI; vẫn chạy tay theo mục 17 của [KICH_BAN_KIEM_THU_E2E.md](KICH_BAN_KIEM_THU_E2E.md) trước các đợt phát hành lớn.
 
-**Bảo vệ nhánh `main`** (GitHub → Settings → Branches → Add rule cho `main`):
+**Bảo vệ nhánh `main`** (không bắt buộc):
 
-- Require status checks to pass: chọn `backend`, `frontend`, `docker`.
-- Nếu làm một mình và push thẳng `main`: vẫn được, vì script CD (mục 3) chỉ deploy commit đã có lượt CI **thành công**. Commit làm đỏ CI đơn giản là không được deploy.
+- Đang push thẳng lên `main` như hiện nay thì **không cần** bật gì: script CD (mục 3) chỉ deploy commit có lượt CI **thành công**, commit làm đỏ CI đơn giản là không được deploy.
+- Khi chuyển sang làm qua pull request: GitHub → Settings → Branches → Add rule cho `main` → Require status checks to pass, chọn `backend`, `frontend`, `docker`. Rule này chặn luôn việc push thẳng lên `main`.
 
 ---
 
@@ -119,98 +50,16 @@ Ghi chú:
 
 ### 3.2 Script `deploy/deploy.ps1`
 
-Commit file này vào repo (máy chủ nhận nó qua chính lần `git pull`):
+File [deploy/deploy.ps1](../deploy/deploy.ps1) nằm trong repo, nên máy chủ nhận bản mới của chính nó qua lần deploy. Tham số đầu file: `-Repo` (mặc định `D:\MihoManager`), `-LogDir` (mặc định `D:\MihoManager-logs`, tự tạo), `-Force`.
 
-```powershell
-# Deploy Miho trên máy chủ: lấy commit mới nhất của main đã qua CI, sao lưu CSDL, build lại api + web, kiểm health.
-# Chạy bởi Task Scheduler mỗi 5 phút; không có gì mới thì thoát ngay.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File D:\MihoManager\deploy\deploy.ps1
-param(
-    [string]$Repo = 'D:\MihoManager',
-    [string]$LogDir = 'D:\MihoManager-logs',
-    [string]$GithubRepo = '18lonely/Miho_Manager',
-    [switch]$Force   # deploy lại commit hiện tại dù không có gì mới
-)
-$ErrorActionPreference = 'Stop'
-$lock = Join-Path $LogDir 'deploy.lock'
-$log = Join-Path $LogDir ("deploy-{0:yyyyMMdd}.log" -f (Get-Date))
-function Write-Log($m) { "[{0:yyyy-MM-dd HH:mm:ss}] {1}" -f (Get-Date), $m | Tee-Object -FilePath $log -Append }
-# SQL truyền qua stdin (PowerShell 5.1 làm hỏng dấu " lồng trong tham số của chương trình ngoài)
-function Invoke-Sql($q) { $q | docker compose exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -N -B miho' }
-
-# Một lượt tại một thời điểm
-if (Test-Path $lock) { exit 0 }
-New-Item -ItemType File $lock | Out-Null
-try {
-    Set-Location $Repo
-
-    # 1. Commit mới nhất trên main có lượt CI thành công
-    $api = "https://api.github.com/repos/$GithubRepo/actions/workflows/ci.yml/runs?branch=main&status=success&event=push&per_page=1"
-    $target = (Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'miho-deploy' }).workflow_runs[0].head_sha
-    $current = (git rev-parse HEAD).Trim()
-    if (-not $target) { exit 0 }
-    if ($target -eq $current -and -not $Force) { exit 0 }
-
-    # Không deploy khi thư mục có sửa tay, và tránh khung giờ sao lưu (01:00 dump, phút 30 binlog)
-    if (git status --porcelain --untracked-files=no) { Write-Log 'DỪNG: thư mục mã nguồn có sửa tay'; exit 1 }
-    $now = Get-Date
-    if ($now.Hour -eq 1 -or $now.Minute -in 28..35) { exit 0 }
-
-    Write-Log "Deploy $current -> $target"
-    git fetch --quiet origin main
-    $migrationsChanged = [bool](git diff --name-only $current $target -- backend/migrations)
-
-    # 2. Sao lưu CSDL trước khi deploy (qua dịch vụ backup, giống nút "Sao lưu ngay")
-    Set-Location "$Repo\deploy"
-    $runId = (Invoke-Sql "INSERT INTO backup_runs (trigger_type, started_at, status) VALUES ('MANUAL', UTC_TIMESTAMP(3), 'QUEUED'); SELECT LAST_INSERT_ID();" | Select-Object -Last 1).Trim()
-    $status = 'QUEUED'
-    for ($i = 0; $i -lt 120 -and $status -in 'QUEUED', 'RUNNING'; $i++) {
-        Start-Sleep -Seconds 10
-        $status = (Invoke-Sql "SELECT status FROM backup_runs WHERE id = $runId").Trim()
-    }
-    if ($status -ne 'SUCCESS') { Write-Log "DỪNG: sao lưu trước deploy #$runId = $status"; exit 1 }
-    Write-Log "Đã sao lưu #$runId"
-
-    # 3. Giữ image cũ để quay lại nhanh, rồi lấy code mới và build
-    docker tag miho-api:latest miho-api:prev
-    docker tag miho-web:latest miho-web:prev
-    git -C $Repo checkout --quiet --detach $target
-    docker compose build api web
-    if ($LASTEXITCODE -ne 0) { git -C $Repo checkout --quiet --detach $current; Write-Log 'DỪNG: build lỗi, giữ bản cũ'; exit 1 }
-    docker compose up -d api web
-
-    # 4. Health check (API tự chạy migration khi khởi động nên chờ tối đa 3 phút)
-    $port = (Select-String -Path .env -Pattern '^WEB_PORT=(\d+)').Matches.Groups[1].Value
-    if (-not $port) { $port = 8080 }
-    $ok = $false
-    for ($i = 0; $i -lt 36 -and -not $ok; $i++) {
-        Start-Sleep -Seconds 5
-        try { $ok = (Invoke-WebRequest "http://127.0.0.1:$port/api/v1/health" -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch {}
-    }
-    if ($ok) { Write-Log "OK: đang chạy $target"; exit 0 }
-
-    # 5. Hỏng: quay lại image cũ nếu bản mới không có migration
-    Write-Log "LỖI: health check không đạt sau deploy $target"
-    if (-not $migrationsChanged) {
-        docker tag miho-api:prev miho-api:latest
-        docker tag miho-web:prev miho-web:latest
-        git -C $Repo checkout --quiet --detach $current
-        docker compose up -d api web
-        Write-Log "Đã quay lại $current"
-    } else {
-        Write-Log "Bản mới có migration: KHÔNG tự quay lại. Xem mục 4.3 (khôi phục từ bản sao #$runId)."
-    }
-    exit 1
-} finally {
-    Remove-Item $lock -ErrorAction SilentlyContinue
-}
-```
+File lưu UTF-8 **có BOM**: PowerShell 5.1 đọc file không BOM theo mã ANSI, làm hỏng chữ tiếng Việt trong log. Sửa file bằng editor thì giữ nguyên mã hoá này.
 
 Những gì script làm và không làm:
 
 - **Chỉ deploy `api` và `web`.** `mysql`, `redis`, `minio`, `clamav`, `backup` không bị khởi động lại; đổi chúng là việc làm tay (mục 3.4 và 4.2).
 - **Sao lưu trước mỗi lần deploy**, chờ tới khi xong mới đi tiếp. Lượt này hiện trên màn Sao lưu với loại "Chạy tay", không có người bấm. Sao lưu lỗi thì không deploy.
 - **Né khung giờ sao lưu**: không deploy lúc 01:xx (dump hằng ngày) và phút 28–35 (sao binlog), vì khởi động lại đúng lúc đó có thể làm lượt sao lưu thất bại.
+- **Commit deploy hỏng không bị thử lại mỗi 5 phút**: SHA được ghi vào `failed-sha.txt` trong thư mục log; script bỏ qua commit đó cho tới khi có commit mới qua CI, hoặc chạy tay với `-Force`.
 - **Quay lại tự động chỉ khi không có migration.** Migration chỉ chạy tiến (không có migration "down"); code cũ chạy trên schema mới có thể sai, nên khi có migration thì dừng lại để người xử lý.
 - Máy chủ ở trạng thái `detached HEAD` tại đúng commit đã deploy; đó là chủ ý. Xem đang chạy bản nào: `git -C D:\MihoManager log -1 --oneline`.
 
