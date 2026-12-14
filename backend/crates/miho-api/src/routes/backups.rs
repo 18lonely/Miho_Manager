@@ -37,8 +37,9 @@ pub fn router() -> Router<AppState> {
 
 /// Thư mục bản sao CSDL trong volume `backups` (dịch vụ backup ghi, API chỉ đọc).
 const DB_DIR: &str = "/backups/db/";
-/// Đường dẫn trong container → tên hiển thị; `/host-disk` là `HOST_DISK_DIR` trên máy chủ.
-const DISKS: [(&str, &str); 2] = [("/host-disk", "Ổ đĩa máy chủ"), ("/backups", "Ổ dữ liệu Docker")];
+/// Đường dẫn trong container → tên hiển thị; `/host-disk` là `HOST_DISK_DIR` trên máy chủ,
+/// `/backups` là `BACKUP_DIR` (mặc định volume `backups` trong đĩa Docker).
+const DISKS: [(&str, &str); 2] = [("/host-disk", "Ổ đĩa máy chủ"), ("/backups", "Ổ chứa bản sao lưu")];
 const DISK_MIN_FREE_PCT: f64 = 20.0;
 const STALE_HOURS: i64 = 26;
 
