@@ -61,11 +61,12 @@ pub async fn settle(tx: &mut Tx<'_>, a: u64, b: u64, amount: Decimal, date: Naiv
     // (id, đối tác, phía, là dòng bên Nợ, còn mở)
     let mut rows: Vec<(u64, u64, String, bool, Decimal)> = Vec::new();
     for id in [a.min(b), a.max(b)] {
-        let r: (u64, u64, String, bool, Decimal) =
-            sqlx::query_as("SELECT id, partner_id, side, debit > 0, open_amount FROM debt_entries WHERE id = ? FOR UPDATE")
-                .bind(id)
-                .fetch_one(&mut **tx)
-                .await?;
+        let r: (u64, u64, String, bool, Decimal) = sqlx::query_as(
+            "SELECT id, partner_id, side, debit > 0, open_amount FROM debt_entries WHERE id = ? FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
         rows.push(r);
     }
     let (x, y) = (&rows[0], &rows[1]);
@@ -83,14 +84,16 @@ pub async fn settle(tx: &mut Tx<'_>, a: u64, b: u64, amount: Decimal, date: Naiv
         .execute(&mut **tx)
         .await?;
     Ok(Some(
-        sqlx::query("INSERT INTO debt_settlements (debit_entry_id, credit_entry_id, amount, settled_date) VALUES (?, ?, ?, ?)")
-            .bind(debit)
-            .bind(credit)
-            .bind(amount)
-            .bind(date)
-            .execute(&mut **tx)
-            .await?
-            .last_insert_id(),
+        sqlx::query(
+            "INSERT INTO debt_settlements (debit_entry_id, credit_entry_id, amount, settled_date) VALUES (?, ?, ?, ?)",
+        )
+        .bind(debit)
+        .bind(credit)
+        .bind(amount)
+        .bind(date)
+        .execute(&mut **tx)
+        .await?
+        .last_insert_id(),
     ))
 }
 
@@ -132,7 +135,8 @@ pub async fn unsettle(tx: &mut Tx<'_>, settlement: u64) -> AppResult<()> {
 pub async fn unsettle_all(tx: &mut Tx<'_>, entry: u64) -> AppResult<()> {
     // Chỉ tìm theo index của phía dòng này (dòng bên Nợ chỉ nằm ở debit_entry_id và ngược lại), không dùng OR: đọc khoá
     // chỉ khoá khoảng quanh dòng này, không quét cả bảng hay khoá khoảng cuối index chặn mọi lần cấn trừ mới.
-    let (is_debit,): (bool,) = sqlx::query_as("SELECT debit > 0 FROM debt_entries WHERE id = ?").bind(entry).fetch_one(&mut **tx).await?;
+    let (is_debit,): (bool,) =
+        sqlx::query_as("SELECT debit > 0 FROM debt_entries WHERE id = ?").bind(entry).fetch_one(&mut **tx).await?;
     let col = if is_debit { "debit_entry_id" } else { "credit_entry_id" };
     let find = format!("SELECT id, debit_entry_id, credit_entry_id, amount FROM debt_settlements WHERE {col} = ?");
     // Đọc thường để biết các dòng đối ứng, khoá chúng cùng dòng này theo id tăng dần rồi mới đọc khoá các lần cấn trừ.
@@ -177,7 +181,11 @@ pub fn allocate_oldest_first(open: &[(u64, Decimal)], amount: Decimal) -> Vec<(u
 
 /// Ghép các khoản trả trước còn mở với các khoản nợ còn mở (cả hai đã sắp theo thứ tự cấn trừ: cũ trước),
 /// tối đa `limit`; trả về (khoản trả trước, khoản nợ, số cấn trừ).
-pub fn pair_oldest_first(sources: &[(u64, Decimal)], targets: &[(u64, Decimal)], limit: Decimal) -> Vec<(u64, u64, Decimal)> {
+pub fn pair_oldest_first(
+    sources: &[(u64, Decimal)],
+    targets: &[(u64, Decimal)],
+    limit: Decimal,
+) -> Vec<(u64, u64, Decimal)> {
     let mut out = Vec::new();
     let mut left = limit;
     let mut src = sources.iter().copied().filter(|s| s.1 > Decimal::ZERO);

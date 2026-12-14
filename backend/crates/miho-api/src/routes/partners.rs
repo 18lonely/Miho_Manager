@@ -154,11 +154,17 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
         qb.push(" AND p.owner_user_id = ").push_bind(v);
     }
     if let Some(v) = q.tag_id {
-        qb.push(" AND EXISTS (SELECT 1 FROM partner_tags x WHERE x.partner_id = p.id AND x.tag_id = ").push_bind(v).push(")");
+        qb.push(" AND EXISTS (SELECT 1 FROM partner_tags x WHERE x.partner_id = p.id AND x.tag_id = ")
+            .push_bind(v)
+            .push(")");
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<PartnerRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<PartnerRow>>> {
     user.require(&q.kind.perm("view"))?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM partners p");
@@ -306,7 +312,13 @@ pub(crate) struct Clean {
     pub(crate) tag_ids: Vec<u64>,
 }
 
-fn text(s: Option<&str>, max: usize, field: &str, label: &str, errors: &mut BTreeMap<String, Vec<String>>) -> Option<String> {
+fn text(
+    s: Option<&str>,
+    max: usize,
+    field: &str,
+    label: &str,
+    errors: &mut BTreeMap<String, Vec<String>>,
+) -> Option<String> {
     let v = non_empty(s).map(str::to_string);
     if v.as_ref().is_some_and(|x| x.chars().count() > max) {
         errors.entry(field.into()).or_default().push(format!("{label} tối đa {max} ký tự"));
@@ -357,9 +369,14 @@ pub(crate) fn clean(req: PartnerReq, kind: Kind) -> Result<Clean, AppError> {
     match non_empty(req.phone.as_deref()) {
         Some(p) => match normalize_phone(p) {
             Some(n) => c.phone = Some(n),
-            None => e.entry("phone".into()).or_default().push("Số điện thoại không hợp lệ (10 số, bắt đầu bằng 0 hoặc +84)".into()),
+            None => e
+                .entry("phone".into())
+                .or_default()
+                .push("Số điện thoại không hợp lệ (10 số, bắt đầu bằng 0 hoặc +84)".into()),
         },
-        None if c.is_customer => e.entry("phone".into()).or_default().push("Khách hàng bắt buộc có số điện thoại".into()),
+        None if c.is_customer => {
+            e.entry("phone".into()).or_default().push("Khách hàng bắt buộc có số điện thoại".into())
+        }
         None => {}
     }
     if c.email.as_deref().is_some_and(|m| !m.contains('@')) {
@@ -380,7 +397,11 @@ pub(crate) fn clean(req: PartnerReq, kind: Kind) -> Result<Clean, AppError> {
     if c.status != "ACTIVE" && c.status != "INACTIVE" {
         e.entry("status".into()).or_default().push("Trạng thái không hợp lệ".into());
     }
-    if e.is_empty() { Ok(c) } else { Err(AppError::Validation(e)) }
+    if e.is_empty() {
+        Ok(c)
+    } else {
+        Err(AppError::Validation(e))
+    }
 }
 
 /// Thêm/bỏ một vai trò khác với màn hình đang dùng cần quyền thêm/xoá của vai trò đó.
@@ -388,11 +409,7 @@ fn check_role_changes(user: &AuthUser, before: Option<&PartnerRow>, c: &Clean) -
     let pairs = [
         (Kind::Customer, before.is_some_and(|b| b.is_customer), c.is_customer),
         (Kind::Supplier, before.is_some_and(|b| b.is_supplier), c.is_supplier),
-        (
-            Kind::Collector,
-            before.is_some_and(|b| b.is_carrier || b.is_marketplace),
-            c.is_carrier || c.is_marketplace,
-        ),
+        (Kind::Collector, before.is_some_and(|b| b.is_carrier || b.is_marketplace), c.is_carrier || c.is_marketplace),
     ];
     for (k, had, has) in pairs {
         if !had && has {
@@ -419,7 +436,14 @@ pub(crate) async fn check_phone(state: &AppState, phone: Option<&str>, except: u
 }
 
 fn search_text(c: &Clean, code: &str) -> String {
-    let parts = [Some(code), Some(c.name.as_str()), c.phone.as_deref(), c.email.as_deref(), c.tax_code.as_deref(), c.address.as_deref()];
+    let parts = [
+        Some(code),
+        Some(c.name.as_str()),
+        c.phone.as_deref(),
+        c.email.as_deref(),
+        c.tax_code.as_deref(),
+        c.address.as_deref(),
+    ];
     let joined = parts.into_iter().flatten().collect::<Vec<_>>().join(" ");
     normalize_search(&joined).chars().take(2048).collect()
 }
@@ -427,7 +451,11 @@ fn search_text(c: &Clean, code: &str) -> String {
 async fn set_tags(tx: &mut Transaction<'_, MySql>, id: u64, tag_ids: &[u64]) -> ApiResult<()> {
     sqlx::query("DELETE FROM partner_tags WHERE partner_id = ?").bind(id).execute(&mut **tx).await?;
     for t in tag_ids {
-        sqlx::query("INSERT IGNORE INTO partner_tags (partner_id, tag_id) VALUES (?, ?)").bind(id).bind(t).execute(&mut **tx).await?;
+        sqlx::query("INSERT IGNORE INTO partner_tags (partner_id, tag_id) VALUES (?, ?)")
+            .bind(id)
+            .bind(t)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }
@@ -453,7 +481,12 @@ async fn create(
 }
 
 /// Ghi một đối tác mới đã qua `clean` (cấp mã theo mẫu đánh số nếu chưa nhập) kèm nhật ký; dùng cho thêm mới và import.
-pub(crate) async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, kind: Kind, mut c: Clean) -> ApiResult<u64> {
+pub(crate) async fn insert(
+    tx: &mut Transaction<'_, MySql>,
+    user: &AuthUser,
+    kind: Kind,
+    mut c: Clean,
+) -> ApiResult<u64> {
     let code = match (c.code.clone(), kind.sequence()) {
         (Some(code), _) => code,
         (None, Some(seq)) => next_number(tx, seq).await?,
@@ -561,7 +594,18 @@ async fn update(
     }
     set_tags(&mut tx, id, &c.tag_ids).await?;
     c.code = Some(code.clone());
-    log_change(&mut *tx, &user.actor, "UPDATE", "partner", "partner", id, Some(&code), Some(json!(before)), Some(json!(c))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "partner",
+        "partner",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        Some(json!(c)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load(&state, &user, k.kind, id).await?))
 }
@@ -585,7 +629,18 @@ async fn remove(
     }
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM partners WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "partner", "partner", id, Some(&before.code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "partner",
+        "partner",
+        id,
+        Some(&before.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

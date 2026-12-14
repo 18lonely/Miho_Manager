@@ -133,7 +133,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, dir: Direction,
     push_warehouse_scope(qb, user, "d.warehouse_id");
     if let Some(s) = non_empty(q.q.as_deref()) {
         // Số phiếu tìm theo tiền tố; ghi chú (vd mã đơn bán của phiếu xuất) vẫn tìm một phần, gói trong khoảng ngày.
-        qb.push(" AND (d.code LIKE ").push_bind(prefix_pattern(s)).push(" OR d.note LIKE ").push_bind(like_pattern(s)).push(")");
+        qb.push(" AND (d.code LIKE ")
+            .push_bind(prefix_pattern(s))
+            .push(" OR d.note LIKE ")
+            .push_bind(like_pattern(s))
+            .push(")");
     }
     if let Some(w) = q.warehouse_id {
         qb.push(" AND d.warehouse_id = ").push_bind(w);
@@ -157,7 +161,11 @@ fn can_see_cost(user: &AuthUser, dir: Direction) -> bool {
     dir == Direction::In || user.can("inventory.stock.view_value")
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     let dir = parse_kind(q.kind.as_deref())?;
     user.require(&perm(dir, "view"))?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
@@ -425,7 +433,11 @@ pub fn validate(req: &mut DocReq, dir: Direction) -> Result<(), AppError> {
         }
         l.note = non_empty(l.note.as_deref()).map(str::to_string);
     }
-    if e.is_empty() { Ok(()) } else { Err(AppError::Validation(e)) }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::Validation(e))
+    }
 }
 
 /// Kiểm tra cần CSDL (lý do, ĐVT, kiểu theo dõi, lô) rồi ghi các dòng phiếu.
@@ -450,7 +462,12 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction
 }
 
 /// Ghi các dòng phiếu kho (nháp): quy đổi ĐVT, kiểm kiểu theo dõi, tạo / kiểm lô, kiểm số serial.
-pub async fn insert_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Direction, lines: &[LineReq]) -> ApiResult<()> {
+pub async fn insert_lines(
+    tx: &mut Transaction<'_, MySql>,
+    doc_id: u64,
+    dir: Direction,
+    lines: &[LineReq],
+) -> ApiResult<()> {
     for (i, l) in lines.iter().enumerate() {
         let f = |name: &str| format!("lines[{i}].{name}");
         let row: Option<(Decimal, String, String)> = sqlx::query_as(
@@ -463,16 +480,21 @@ pub async fn insert_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Dir
         .bind(l.variant_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let (factor, tracking, sku) = row.ok_or_else(|| AppError::field(&f("unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
+        let (factor, tracking, sku) =
+            row.ok_or_else(|| AppError::field(&f("unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
         let base_qty = (l.qty * factor).round_dp(4);
 
         let lot_id = match (tracking.as_str(), dir) {
             ("LOT", Direction::In) => {
-                let lot_no = l.lot_no.as_deref().ok_or_else(|| AppError::field(&f("lot_no"), format!("SKU {sku} theo dõi lô: nhập số lô")))?;
+                let lot_no = l
+                    .lot_no
+                    .as_deref()
+                    .ok_or_else(|| AppError::field(&f("lot_no"), format!("SKU {sku} theo dõi lô: nhập số lô")))?;
                 Some(find_or_create_lot(tx, l, lot_no, &f("exp_date")).await?)
             }
             ("LOT", Direction::Out) => {
-                let lot = l.lot_id.ok_or_else(|| AppError::field(&f("lot_id"), format!("SKU {sku} theo dõi lô: chọn lô")))?;
+                let lot =
+                    l.lot_id.ok_or_else(|| AppError::field(&f("lot_id"), format!("SKU {sku} theo dõi lô: chọn lô")))?;
                 let own: Option<(u64,)> = sqlx::query_as("SELECT id FROM lots WHERE id = ? AND variant_id = ?")
                     .bind(lot)
                     .bind(l.variant_id)
@@ -524,17 +546,16 @@ pub async fn insert_lines(tx: &mut Transaction<'_, MySql>, doc_id: u64, dir: Dir
 
 /// Lô theo (SKU, số lô): chưa có thì tạo; đã có với hạn dùng khác thì báo lỗi.
 async fn find_or_create_lot(tx: &mut Transaction<'_, MySql>, l: &LineReq, lot_no: &str, field: &str) -> ApiResult<u64> {
-    let row: Option<(u64, Option<NaiveDate>)> = sqlx::query_as("SELECT id, exp_date FROM lots WHERE variant_id = ? AND lot_no = ?")
-        .bind(l.variant_id)
-        .bind(lot_no)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let row: Option<(u64, Option<NaiveDate>)> =
+        sqlx::query_as("SELECT id, exp_date FROM lots WHERE variant_id = ? AND lot_no = ?")
+            .bind(l.variant_id)
+            .bind(lot_no)
+            .fetch_optional(&mut **tx)
+            .await?;
     match row {
-        Some((_, Some(exp))) if l.exp_date.is_some_and(|e| e != exp) => Err(AppError::field(
-            field,
-            format!("Lô {lot_no} đã có với hạn dùng {}", exp.format("%d/%m/%Y")),
-        )
-        .into()),
+        Some((_, Some(exp))) if l.exp_date.is_some_and(|e| e != exp) => {
+            Err(AppError::field(field, format!("Lô {lot_no} đã có với hạn dùng {}", exp.format("%d/%m/%Y"))).into())
+        }
         Some((id, None)) if l.exp_date.is_some() => {
             sqlx::query("UPDATE lots SET exp_date = ?, mfg_date = COALESCE(mfg_date, ?) WHERE id = ?")
                 .bind(l.exp_date)
@@ -571,7 +592,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
 
 /// Tạo phiếu nhập / xuất khác ở trạng thái nháp (đã qua `validate` và kiểm kho): số phiếu, dòng, nhật ký.
 /// Dùng chung cho form và import Excel tồn kho.
-pub async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, dir: Direction, req: &DocReq) -> ApiResult<(u64, String)> {
+pub async fn insert(
+    tx: &mut Transaction<'_, MySql>,
+    user: &AuthUser,
+    dir: Direction,
+    req: &DocReq,
+) -> ApiResult<(u64, String)> {
     let doc_date = doc_datetime(req.doc_date)?;
     let code = next_number(tx, sequence_for(dir)).await?;
     let id = sqlx::query(
@@ -597,7 +623,18 @@ pub async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, dir: Direc
     .await?
     .last_insert_id();
     save_lines(tx, id, dir, req).await?;
-    log_change(&mut **tx, &user.actor, "CREATE", "inventory", "stock_document", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(
+        &mut **tx,
+        &user.actor,
+        "CREATE",
+        "inventory",
+        "stock_document",
+        id,
+        Some(&code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     Ok((id, code))
 }
 
@@ -658,8 +695,18 @@ async fn update(
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     save_lines(&mut tx, id, dir, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "inventory", "stock_document", id, Some(&before.header.code),
-        Some(json!(before)), Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "inventory",
+        "stock_document",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -668,12 +715,26 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let before = load_for_action(&state, &user, id, "delete").await?;
     require_draft(&before)?;
     let mut tx = state.db.begin().await?;
-    let n = sqlx::query("DELETE FROM stock_documents WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
+    let n = sqlx::query("DELETE FROM stock_documents WHERE id = ? AND status = 'DRAFT'")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     if n == 0 {
         return Err(AppError::Conflict("Phiếu không còn ở trạng thái nháp".into()).into());
     }
-    log_change(&mut *tx, &user.actor, "DELETE", "inventory", "stock_document", id, Some(&before.header.code),
-        Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "inventory",
+        "stock_document",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -734,7 +795,8 @@ async fn post_doc(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let mut tx = state.db.begin().await?;
     stamp_today(&mut tx, &before).await?;
     post_document(&mut tx, id, Some(user.id)).await?;
-    log_change(&mut *tx, &user.actor, "POST", "inventory", "stock_document", id, Some(&before.header.code), None, None).await?;
+    log_change(&mut *tx, &user.actor, "POST", "inventory", "stock_document", id, Some(&before.header.code), None, None)
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -746,8 +808,18 @@ async fn cancel_doc(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     }
     let mut tx = state.db.begin().await?;
     let (rev_id, rev_code) = reverse_document(&mut tx, id, Some(user.id)).await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "inventory", "stock_document", id, Some(&before.header.code), None,
-        Some(json!({ "reversal_id": rev_id, "reversal_code": rev_code }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL",
+        "inventory",
+        "stock_document",
+        id,
+        Some(&before.header.code),
+        None,
+        Some(json!({ "reversal_id": rev_id, "reversal_code": rev_code })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

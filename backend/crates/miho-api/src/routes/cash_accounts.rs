@@ -73,7 +73,11 @@ fn select_sql(filter: &str) -> String {
 }
 
 fn require_view(user: &AuthUser) -> ApiResult<()> {
-    if user.can("cash.account.view") || user.can("cash.book.view") { Ok(()) } else { Err(AppError::Forbidden.into()) }
+    if user.can("cash.account.view") || user.can("cash.book.view") {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden.into())
+    }
 }
 
 async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
@@ -153,10 +157,11 @@ async fn validate(state: &AppState, req: &mut Req, id: Option<u64>) -> ApiResult
     for s in [&mut req.bank_name, &mut req.bank_branch, &mut req.account_no, &mut req.account_holder] {
         *s = non_empty(s.as_deref()).map(str::to_string);
     }
-    let gl: Option<(String, bool)> = sqlx::query_as("SELECT code, is_postable = 1 FROM gl_accounts WHERE id = ? AND is_active = 1")
-        .bind(req.gl_account_id)
-        .fetch_optional(&state.db)
-        .await?;
+    let gl: Option<(String, bool)> =
+        sqlx::query_as("SELECT code, is_postable = 1 FROM gl_accounts WHERE id = ? AND is_active = 1")
+            .bind(req.gl_account_id)
+            .fetch_optional(&state.db)
+            .await?;
     match gl {
         Some((code, true)) if ["111", "112", "113"].iter().any(|p| code.starts_with(p)) => {}
         _ => add("gl_account_id", "Chọn TK chi tiết thuộc 111 / 112 / 113"),
@@ -169,7 +174,11 @@ async fn validate(state: &AppState, req: &mut Req, id: Option<u64>) -> ApiResult
     if dup.is_some() {
         add("code", "Mã quỹ đã tồn tại");
     }
-    if e.is_empty() { Ok(()) } else { Err(AppError::Validation(e).into()) }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::Validation(e).into())
+    }
 }
 
 async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, req: &Req) -> ApiResult<u64> {
@@ -192,7 +201,10 @@ async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, req: &Req) -> 
         }
     }
     if req.is_default {
-        sqlx::query("UPDATE cash_accounts SET is_default = 0 WHERE id <> ?").bind(id.unwrap_or(0)).execute(&mut *tx).await?;
+        sqlx::query("UPDATE cash_accounts SET is_default = 0 WHERE id <> ?")
+            .bind(id.unwrap_or(0))
+            .execute(&mut *tx)
+            .await?;
     }
     let sql_set = "code = ?, name = ?, account_type = ?, gl_account_id = ?, bank_name = ?, bank_branch = ?, account_no = ?,
                    account_holder = ?, opening_balance = ?, opening_date = ?, keeper_user_id = ?, is_default = ?, is_active = ?";
@@ -220,13 +232,26 @@ async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, req: &Req) -> 
     let r = query.execute(&mut *tx).await?;
     let new_id = match id {
         Some(id) if r.rows_affected() == 0 => {
-            return Err(AppError::Conflict(format!("Tài khoản quỹ #{id} đã được người khác cập nhật, vui lòng tải lại")).into())
+            return Err(AppError::Conflict(format!(
+                "Tài khoản quỹ #{id} đã được người khác cập nhật, vui lòng tải lại"
+            ))
+            .into())
         }
         Some(id) => id,
         None => r.last_insert_id(),
     };
-    log_change(&mut *tx, &user.actor, if id.is_some() { "UPDATE" } else { "CREATE" }, "cash", "cash_account", new_id,
-        Some(&req.code), None, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        if id.is_some() { "UPDATE" } else { "CREATE" },
+        "cash",
+        "cash_account",
+        new_id,
+        Some(&req.code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(new_id)
 }
@@ -238,7 +263,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     Ok(Json(load(&state, id).await?))
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<Req>) -> ApiResult<Json<Row>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<Req>,
+) -> ApiResult<Json<Row>> {
     user.require("cash.account.update")?;
     load(&state, id).await?;
     validate(&state, &mut req, Some(id)).await?;
@@ -249,17 +279,29 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("cash.account.delete")?;
     let before = load(&state, id).await?;
-    let (used,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM cash_vouchers WHERE cash_account_id = ? OR to_cash_account_id = ?")
-        .bind(id)
-        .bind(id)
-        .fetch_one(&state.db)
-        .await?;
+    let (used,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM cash_vouchers WHERE cash_account_id = ? OR to_cash_account_id = ?")
+            .bind(id)
+            .bind(id)
+            .fetch_one(&state.db)
+            .await?;
     if used > 0 {
         return Err(AppError::business("IN_USE", "Quỹ đã có phiếu thu / chi, hãy chuyển sang Ngừng sử dụng").into());
     }
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM cash_accounts WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "cash", "cash_account", id, Some(&before.code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "cash",
+        "cash_account",
+        id,
+        Some(&before.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -298,7 +340,12 @@ const PAYMENT_SQL: &str =
 /// Sổ quỹ tiền mặt / tiền gửi (S07-DN / S08-DN): số dư đầu kỳ, các phiếu đã ghi sổ kèm số dư luỹ kế, cuối kỳ.
 /// Phân trang keyset (§3.5 đặc tả): `after` là id phiếu cuối trang trước, `LIMIT n + 1`, không đếm tổng;
 /// số dư đầu trang = số dư đầu kỳ + biến động trong kỳ tới hết phiếu con trỏ.
-async fn book(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Query(q): Query<BookQuery>) -> ApiResult<Json<Value>> {
+async fn book(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Query(q): Query<BookQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("cash.book.view")?;
     let account = load(&state, id).await?;
     let size = q.page_size.unwrap_or(100).clamp(1, 500);
@@ -313,7 +360,9 @@ async fn book(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>
             .bind(id)
             .fetch_optional(&state.db)
             .await?;
-            let date = date.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ quỹ"))?;
+            let date = date.ok_or_else(|| {
+                AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ quỹ")
+            })?;
             Some((date, after))
         }
         None => None,
@@ -347,7 +396,8 @@ async fn book(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>
     .await?;
     let opening = account.opening_balance + before;
 
-    let cursor_sql = if cursor.is_some() { " AND (v.posting_date > ? OR (v.posting_date = ? AND v.id > ?))" } else { "" };
+    let cursor_sql =
+        if cursor.is_some() { " AND (v.posting_date > ? OR (v.posting_date = ? AND v.id > ?))" } else { "" };
     let sql = format!(
         "SELECT v.id, v.code, v.voucher_type, v.posting_date, v.reason,
                 COALESCE(p.name, e.full_name, v.payer_receiver_name,

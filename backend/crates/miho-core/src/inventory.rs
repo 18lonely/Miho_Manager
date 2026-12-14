@@ -62,7 +62,11 @@ pub fn money(v: Decimal) -> Decimal {
 
 /// Đơn giá (4 chữ số) = giá trị / số lượng; số lượng 0 thì đơn giá 0.
 pub fn unit_cost(value: Decimal, qty: Decimal) -> Decimal {
-    if qty.is_zero() { Decimal::ZERO } else { (value / qty).round_dp(4) }
+    if qty.is_zero() {
+        Decimal::ZERO
+    } else {
+        (value / qty).round_dp(4)
+    }
 }
 
 /// Xuất FIFO: lấy lần lượt từ các lớp (đã sắp theo thứ tự nhập) tới khi đủ `qty`.
@@ -80,7 +84,11 @@ pub fn fifo_allocate(layers: &[(u64, Decimal)], qty: Decimal) -> Option<Vec<(u64
             need -= take;
         }
     }
-    if need > Decimal::ZERO { None } else { Some(out) }
+    if need > Decimal::ZERO {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 /// Số dư giá trị tồn của một SKU (toàn công ty), tách phần giá mua (1561) và chi phí mua (1562).
@@ -133,7 +141,12 @@ impl AvgState {
 }
 
 /// Đơn giá bình quân cuối kỳ = (giá trị tồn đầu + giá trị nhập trong kỳ) / (SL tồn đầu + SL nhập).
-pub fn period_avg_unit_cost(opening_qty: Decimal, opening_value: Decimal, in_qty: Decimal, in_value: Decimal) -> Decimal {
+pub fn period_avg_unit_cost(
+    opening_qty: Decimal,
+    opening_value: Decimal,
+    in_qty: Decimal,
+    in_value: Decimal,
+) -> Decimal {
     unit_cost(opening_value + in_value, opening_qty + in_qty)
 }
 

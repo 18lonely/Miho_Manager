@@ -4,9 +4,8 @@ use sqlx::MySqlPool;
 /// Tạo tài khoản `admin` lần đầu (mật khẩu từ ADMIN_INITIAL_PASSWORD, bắt buộc đổi khi đăng nhập).
 /// Nếu đã có user `admin` thì không làm gì — không bao giờ ghi đè mật khẩu.
 pub async fn ensure_admin(pool: &MySqlPool, initial_password: Option<&str>) -> anyhow::Result<()> {
-    let exists: Option<(u64,)> = sqlx::query_as("SELECT id FROM users WHERE username = 'admin'")
-        .fetch_optional(pool)
-        .await?;
+    let exists: Option<(u64,)> =
+        sqlx::query_as("SELECT id FROM users WHERE username = 'admin'").fetch_optional(pool).await?;
     if exists.is_some() {
         return Ok(());
     }

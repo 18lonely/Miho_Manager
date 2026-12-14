@@ -23,10 +23,7 @@ use crate::state::AppState;
 use crate::storage::sniff_mime;
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/", post(upload))
-        .route("/{id}", get(info))
-        .route("/{id}/content", get(content))
+    Router::new().route("/", post(upload)).route("/{id}", get(info)).route("/{id}/content", get(content))
 }
 
 const LINK_TTL_SECONDS: i64 = 3600;
@@ -71,9 +68,10 @@ pub(crate) fn thumb_url(state: &AppState, id: u64) -> String {
 }
 
 async fn allowed_mimes(state: &AppState) -> ApiResult<Vec<String>> {
-    let row: Option<(Value,)> = sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = 'upload'")
-        .fetch_optional(&state.db)
-        .await?;
+    let row: Option<(Value,)> =
+        sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = 'upload'")
+            .fetch_optional(&state.db)
+            .await?;
     Ok(row
         .and_then(|(v,)| v.get("allowed").cloned())
         .and_then(|a| serde_json::from_value::<Vec<String>>(a).ok())
@@ -84,7 +82,11 @@ async fn allowed_mimes(state: &AppState) -> ApiResult<Vec<String>> {
 fn clean_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let s: String = base.chars().filter(|c| !c.is_control()).take(200).collect();
-    if s.trim().is_empty() { "file".into() } else { s.trim().to_string() }
+    if s.trim().is_empty() {
+        "file".into()
+    } else {
+        s.trim().to_string()
+    }
 }
 
 #[derive(Deserialize)]
@@ -103,7 +105,9 @@ async fn upload(
     hit(&state, &format!("rl:upload:{}", user.id), limit, 60_000).await?;
 
     let mut file: Option<(String, Vec<u8>)> = None;
-    while let Some(field) = mp.next_field().await.map_err(|e| AppError::BadRequest(format!("Dữ liệu upload lỗi: {e}")))? {
+    while let Some(field) =
+        mp.next_field().await.map_err(|e| AppError::BadRequest(format!("Dữ liệu upload lỗi: {e}")))?
+    {
         if field.name() == Some("file") {
             let name = clean_name(field.file_name().unwrap_or("file"));
             let data = field.bytes().await.map_err(|_| {
@@ -118,25 +122,42 @@ async fn upload(
         return Err(AppError::field("file", "File rỗng").into());
     }
     if data.len() > state.cfg.max_upload_bytes {
-        return Err(AppError::field("file", format!("File vượt quá {} MB", state.cfg.max_upload_bytes / 1024 / 1024)).into());
+        return Err(
+            AppError::field("file", format!("File vượt quá {} MB", state.cfg.max_upload_bytes / 1024 / 1024)).into()
+        );
     }
     // Quét virus trước khi xét loại file để mọi file độc đều bị chặn và ghi nhật ký.
     match state.storage.scan(&data).await {
         Ok(None) => {}
         Ok(Some(virus)) => {
             tracing::warn!(user_id = user.id, file = %name, %virus, "phát hiện file nhiễm virus");
-            log_change(&state.db, &user.actor, "UPLOAD_BLOCKED", "files", "file", 0, Some(&name), None,
-                Some(json!({ "virus": virus }))).await?;
+            log_change(
+                &state.db,
+                &user.actor,
+                "UPLOAD_BLOCKED",
+                "files",
+                "file",
+                0,
+                Some(&name),
+                None,
+                Some(json!({ "virus": virus })),
+            )
+            .await?;
             return Err(AppError::business("FILE_INFECTED", "File bị phát hiện chứa mã độc nên đã bị từ chối").into());
         }
         Err(e) => {
             tracing::error!(error = %e, "ClamAV lỗi");
-            return Err(AppError::business("SCANNER_UNAVAILABLE", "Dịch vụ quét virus chưa sẵn sàng, vui lòng thử lại sau ít phút").into());
+            return Err(AppError::business(
+                "SCANNER_UNAVAILABLE",
+                "Dịch vụ quét virus chưa sẵn sàng, vui lòng thử lại sau ít phút",
+            )
+            .into());
         }
     }
 
-    let mime = sniff_mime(&data, &name)
-        .ok_or_else(|| AppError::field("file", "Loại file không được hỗ trợ (chỉ nhận JPG, PNG, WEBP, PDF, XLSX, DOCX)"))?;
+    let mime = sniff_mime(&data, &name).ok_or_else(|| {
+        AppError::field("file", "Loại file không được hỗ trợ (chỉ nhận JPG, PNG, WEBP, PDF, XLSX, DOCX)")
+    })?;
     if !allowed_mimes(&state).await?.iter().any(|m| m == mime) {
         return Err(AppError::field("file", "Loại file này đang bị tắt trong cấu hình upload").into());
     }
@@ -177,12 +198,28 @@ async fn upload(
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    log_change(&mut *tx, &user.actor, "UPLOAD", "files", "file", id, Some(&name), None,
-        Some(json!({ "mime": mime, "size": data.len() }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPLOAD",
+        "files",
+        "file",
+        id,
+        Some(&name),
+        None,
+        Some(json!({ "mime": mime, "size": data.len() })),
+    )
+    .await?;
     tx.commit().await?;
 
     let file = FileRow {
-        id, original_name: name, mime_type: mime.into(), size_bytes: data.len() as u64, sha256: sha, object_key: key, has_thumbs,
+        id,
+        original_name: name,
+        mime_type: mime.into(),
+        size_bytes: data.len() as u64,
+        sha256: sha,
+        object_key: key,
+        has_thumbs,
     };
     Ok(Json(FileRes::new(&state, file)))
 }
@@ -219,7 +256,11 @@ struct LinkQ {
     size: Option<u32>,
 }
 
-async fn content(State(state): State<AppState>, Path(id): Path<u64>, Query(q): Query<LinkQ>) -> Result<Response, ApiError> {
+async fn content(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Query(q): Query<LinkQ>,
+) -> Result<Response, ApiError> {
     if q.exp < Utc::now().timestamp() || !state.storage.verify(id, q.exp, &q.sig) {
         return Err(AppError::Forbidden.into());
     }
@@ -233,18 +274,30 @@ async fn content(State(state): State<AppState>, Path(id): Path<u64>, Query(q): Q
     let encoded: String = file
         .original_name
         .bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect();
     let disposition = format!("{}; filename*=UTF-8''{encoded}", if inline { "inline" } else { "attachment" });
     let mut res = Response::new(Body::from(data));
     *res.status_mut() = StatusCode::OK;
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&file.mime_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(&file.mime_type).unwrap_or(HeaderValue::from_static("application/octet-stream")),
+    );
     if let Ok(v) = HeaderValue::from_str(&disposition) {
         h.insert(header::CONTENT_DISPOSITION, v);
     }
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"),
+    );
     Ok(res)
 }

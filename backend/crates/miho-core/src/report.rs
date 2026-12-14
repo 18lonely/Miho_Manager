@@ -160,7 +160,14 @@ pub struct ReconLine {
 }
 
 impl ReconLine {
-    pub fn new(key: impl Into<String>, label: impl Into<String>, account_id: Option<u64>, book: Decimal, gl: Decimal, unposted: Decimal) -> Self {
+    pub fn new(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        account_id: Option<u64>,
+        book: Decimal,
+        gl: Decimal,
+        unposted: Decimal,
+    ) -> Self {
         let diff = book - gl;
         let unexplained = diff - unposted;
         ReconLine {
@@ -179,7 +186,11 @@ impl ReconLine {
 
 /// Ghép sổ chi tiết `(khoá, số dư, phần chưa có bút toán)` với số dư sổ cái `(khoá, số dư)` theo khoá (vd đối tượng),
 /// chỉ giữ khoá có chênh lệch; dòng cần kiểm tra lên trước, chênh lệch cần kiểm tra lớn hơn lên trước.
-pub fn recon_by_key(book: &[(u64, Decimal, Decimal)], gl: &[(u64, Decimal)], label: impl Fn(u64) -> String) -> Vec<ReconLine> {
+pub fn recon_by_key(
+    book: &[(u64, Decimal, Decimal)],
+    gl: &[(u64, Decimal)],
+    label: impl Fn(u64) -> String,
+) -> Vec<ReconLine> {
     let mut merged: std::collections::BTreeMap<u64, (Decimal, Decimal, Decimal)> = Default::default();
     for (k, b, u) in book {
         let m = merged.entry(*k).or_default();
@@ -221,11 +232,18 @@ mod tests {
     #[test]
     fn lai_lo_theo_thang() {
         let accounts = vec![
-            acc(1, "511", 1), acc(2, "5111", 2), acc(3, "5113", 2),
-            acc(4, "521", 1), acc(5, "5212", 2),
+            acc(1, "511", 1),
+            acc(2, "5111", 2),
+            acc(3, "5113", 2),
+            acc(4, "521", 1),
+            acc(5, "5212", 2),
             acc(6, "632", 1),
-            acc(7, "641", 1), acc(8, "6417", 2), acc(9, "641701", 3), acc(10, "6418", 2),
-            acc(11, "642", 1), acc(12, "6428", 2),
+            acc(7, "641", 1),
+            acc(8, "6417", 2),
+            acc(9, "641701", 3),
+            acc(10, "6418", 2),
+            acc(11, "642", 1),
+            acc(12, "6428", 2),
             acc(13, "711", 1),
         ];
         let cells = vec![

@@ -66,7 +66,8 @@ struct Purchase {
     over_receipt_percent: Option<f64>,
 }
 
-const KEYS: &[&str] = &["company", "costing", "sales_approval", "purchase", "aging_buckets", "rate_limit", "password_policy"];
+const KEYS: &[&str] =
+    &["company", "costing", "sales_approval", "purchase", "aging_buckets", "rate_limit", "password_policy"];
 
 async fn read(state: &AppState, key: &str) -> ApiResult<Value> {
     let row: Option<(Value,)> = sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = ?")
@@ -153,7 +154,8 @@ fn check_rate(r: &RateLimitSettings) -> Result<(), AppError> {
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, AppError> {
-    serde_json::from_value(v).map_err(|e| AppError::business("SETTING_INVALID", format!("Dữ liệu cấu hình không hợp lệ: {e}")))
+    serde_json::from_value(v)
+        .map_err(|e| AppError::business("SETTING_INVALID", format!("Dữ liệu cấu hình không hợp lệ: {e}")))
 }
 
 fn to_value<T: Serialize>(v: &T) -> Result<Value, AppError> {
@@ -188,7 +190,11 @@ async fn validate(state: &AppState, key: &str, body: Value) -> ApiResult<Value> 
         "costing" => {
             let c: Costing = parse(body)?;
             if !matches!(c.method.as_str(), "FIFO" | "AVG_MOVING") {
-                return Err(bad("method", "Chỉ chọn được FIFO hoặc bình quân di động (bình quân cuối kỳ chưa đóng kỳ được)").into());
+                return Err(bad(
+                    "method",
+                    "Chỉ chọn được FIFO hoặc bình quân di động (bình quân cuối kỳ chưa đóng kỳ được)",
+                )
+                .into());
             }
             to_value(&c)?
         }
@@ -222,7 +228,8 @@ async fn validate(state: &AppState, key: &str, body: Value) -> ApiResult<Value> 
         "password_policy" => {
             let p: PasswordPolicy = parse(body)?;
             if !(PasswordPolicy::MIN_LENGTH_FLOOR..=PasswordPolicy::MIN_LENGTH_CEIL).contains(&p.min_length) {
-                let msg = format!("Từ {} đến {} ký tự", PasswordPolicy::MIN_LENGTH_FLOOR, PasswordPolicy::MIN_LENGTH_CEIL);
+                let msg =
+                    format!("Từ {} đến {} ký tự", PasswordPolicy::MIN_LENGTH_FLOOR, PasswordPolicy::MIN_LENGTH_CEIL);
                 return Err(bad("min_length", &msg).into());
             }
             to_value(&p)?
@@ -231,11 +238,20 @@ async fn validate(state: &AppState, key: &str, body: Value) -> ApiResult<Value> 
     })
 }
 
-async fn update_company(State(state): State<AppState>, user: AuthUser, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+async fn update_company(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
     save(state, user, "company".into(), body).await
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
     save(state, user, key, body).await
 }
 
@@ -243,10 +259,11 @@ async fn save(state: AppState, user: AuthUser, key: String, body: Value) -> ApiR
     user.require("admin.setting.update")?;
     let new = validate(&state, &key, body).await?;
     let mut tx = state.db.begin().await?;
-    let before: Option<(Value,)> = sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = ? FOR UPDATE")
-        .bind(&key)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let before: Option<(Value,)> =
+        sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = ? FOR UPDATE")
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?;
     let before = before.map(|(v,)| v);
     // Nhóm dạng đối tượng: ghi đè các trường của màn hình, giữ trường khác.
     let after = match (before.clone(), new) {

@@ -51,7 +51,10 @@ const VALUE_COLS: &str = "id, type_id, code, name, text_color, bg_color, sort_or
 
 /// Toàn bộ giá trị (kể cả ngừng dùng / đã xoá — is_active = 0 — để hiển thị nhãn chứng từ cũ), nhóm theo mã loại.
 /// Mọi người đã đăng nhập đều đọc được — frontend cache để dựng ô chọn & nhãn màu.
-async fn all_values(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<BTreeMap<String, Vec<ValueRow>>>> {
+async fn all_values(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> ApiResult<Json<BTreeMap<String, Vec<ValueRow>>>> {
     let rows: Vec<(String, u64, u64, String, String, Option<String>, Option<String>, i32, bool, bool)> = sqlx::query_as(
         "SELECT t.code, v.id, v.type_id, v.code, v.name, v.text_color, v.bg_color, v.sort_order, v.is_system, v.is_active
            FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
@@ -62,7 +65,15 @@ async fn all_values(State(state): State<AppState>, _user: AuthUser) -> ApiResult
     let mut map: BTreeMap<String, Vec<ValueRow>> = BTreeMap::new();
     for (tcode, id, type_id, code, name, text_color, bg_color, sort_order, is_system, is_active) in rows {
         map.entry(tcode).or_default().push(ValueRow {
-            id, type_id, code, name, text_color, bg_color, sort_order, is_system, is_active,
+            id,
+            type_id,
+            code,
+            name,
+            text_color,
+            bg_color,
+            sort_order,
+            is_system,
+            is_active,
         });
     }
     Ok(Json(map))
@@ -100,13 +111,27 @@ async fn update_type(
         .ok_or_else(|| AppError::NotFound("Không tìm thấy loại danh mục".into()))?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE lookup_types SET name = ? WHERE id = ?").bind(name).bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "catalog", "lookup_types", id, None,
-        Some(json!({ "name": old })), Some(json!({ "name": name }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "catalog",
+        "lookup_types",
+        id,
+        None,
+        Some(json!({ "name": old })),
+        Some(json!({ "name": name })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn list_values(State(state): State<AppState>, user: AuthUser, Path(type_id): Path<u64>) -> ApiResult<Json<Vec<ValueRow>>> {
+async fn list_values(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(type_id): Path<u64>,
+) -> ApiResult<Json<Vec<ValueRow>>> {
     user.require("catalog.lookup.view")?;
     let rows = sqlx::query_as::<_, ValueRow>(&format!(
         "SELECT {VALUE_COLS} FROM lookup_values WHERE type_id = ? AND deleted_at IS NULL ORDER BY sort_order, id"
@@ -153,15 +178,23 @@ fn clean(req: &ValueReq) -> Result<CleanValue, AppError> {
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
-    Ok(CleanValue { name, text_color, bg_color, sort_order: req.sort_order.unwrap_or(0), is_active: req.is_active.unwrap_or(true) })
+    Ok(CleanValue {
+        name,
+        text_color,
+        bg_color,
+        sort_order: req.sort_order.unwrap_or(0),
+        is_active: req.is_active.unwrap_or(true),
+    })
 }
 
 async fn fetch_value(state: &AppState, id: u64) -> ApiResult<ValueRow> {
-    Ok(sqlx::query_as::<_, ValueRow>(&format!("SELECT {VALUE_COLS} FROM lookup_values WHERE id = ? AND deleted_at IS NULL"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Không tìm thấy giá trị danh mục".into()))?)
+    Ok(sqlx::query_as::<_, ValueRow>(&format!(
+        "SELECT {VALUE_COLS} FROM lookup_values WHERE id = ? AND deleted_at IS NULL"
+    ))
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Không tìm thấy giá trị danh mục".into()))?)
 }
 
 async fn create_value(
@@ -181,9 +214,8 @@ async fn create_value(
         return Err(AppError::business("LOOKUP_SYSTEM", "Loại danh mục hệ thống không cho thêm giá trị").into());
     }
     let v = clean(&req)?;
-    let code = non_empty(req.code.as_deref())
-        .ok_or_else(|| AppError::field("code", "Mã không được để trống"))?
-        .to_uppercase();
+    let code =
+        non_empty(req.code.as_deref()).ok_or_else(|| AppError::field("code", "Mã không được để trống"))?.to_uppercase();
     if code.len() > 48 || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return Err(AppError::field("code", "Mã chỉ gồm chữ không dấu, số, '_' hoặc '-', tối đa 48 ký tự").into());
     }
@@ -220,18 +252,30 @@ async fn update_value(
         return Err(AppError::business("LOOKUP_SYSTEM", "Giá trị hệ thống không được ngừng sử dụng").into());
     }
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE lookup_values SET name = ?, text_color = ?, bg_color = ?, sort_order = ?, is_active = ? WHERE id = ?")
-        .bind(&v.name)
-        .bind(&v.text_color)
-        .bind(&v.bg_color)
-        .bind(v.sort_order)
-        .bind(v.is_active)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "catalog", "lookup_values", id, Some(&before.code),
-        Some(json!(before)), Some(json!({ "name": v.name, "text_color": v.text_color, "bg_color": v.bg_color,
-            "sort_order": v.sort_order, "is_active": v.is_active }))).await?;
+    sqlx::query(
+        "UPDATE lookup_values SET name = ?, text_color = ?, bg_color = ?, sort_order = ?, is_active = ? WHERE id = ?",
+    )
+    .bind(&v.name)
+    .bind(&v.text_color)
+    .bind(&v.bg_color)
+    .bind(v.sort_order)
+    .bind(v.is_active)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "catalog",
+        "lookup_values",
+        id,
+        Some(&before.code),
+        Some(json!(before)),
+        Some(json!({ "name": v.name, "text_color": v.text_color, "bg_color": v.bg_color,
+            "sort_order": v.sort_order, "is_active": v.is_active })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(fetch_value(&state, id).await?))
 }
@@ -250,8 +294,18 @@ async fn delete_value(State(state): State<AppState>, user: AuthUser, Path(id): P
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "catalog", "lookup_values", id, Some(&before.code), Some(json!(before)), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "catalog",
+        "lookup_values",
+        id,
+        Some(&before.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

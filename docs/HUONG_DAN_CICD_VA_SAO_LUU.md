@@ -25,12 +25,12 @@ Nếu sau này chuyển repo sang **private**, có thể dùng self-hosted runne
 
 ## 2. CI: GitHub Actions
 
-File [.github/workflows/ci.yml](../.github/workflows/ci.yml) có 3 job: `backend` (`cargo clippy --all-targets`, `cargo test`), `frontend` (`npm ci`, `npm run build`), và `docker` (build thử 2 Dockerfile, chạy sau khi 2 job kia qua).
+File [.github/workflows/ci.yml](../.github/workflows/ci.yml) có 3 job: `backend` (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`), `frontend` (`npm ci`, `npm run build`), và `docker` (build thử 2 Dockerfile, chạy sau khi 2 job kia qua).
 
 Ghi chú:
 
 - Test backend hiện là unit test thuần, không cần MySQL nên chạy thẳng trên runner.
-- Clippy hiện **chỉ báo, không chặn**: code đang có 8 cảnh báo clippy (7 cái "very complex type", 1 cái thừa) và chưa từng được chạy `rustfmt` (kiểm 14/12: hơn 1.400 chỗ lệch so với `cargo fmt`). Bật chặn ngay thì lượt CI đầu tiên đã đỏ và máy chủ không bao giờ deploy. Khi dọn xong: thêm `-- -D warnings` cho clippy, và thêm bước `cargo fmt --check` (một commit riêng chạy `cargo fmt` cho cả backend, làm lúc không có nhánh nào đang sửa dở để tránh xung đột).
+- Format và clippy **chặn**: code lệch format hoặc có một cảnh báo clippy là CI đỏ, máy chủ không deploy. Trước khi push, chạy trong `backend`: `cargo fmt` rồi `cargo clippy --all-targets -- -D warnings`. Cấu hình: `backend/rustfmt.toml` (dòng tối đa 120 ký tự) và `backend/clippy.toml` (nâng ngưỡng "very complex type" cho kiểu tuple cột của `sqlx::query_as`).
 - Test giao diện Playwright (`npm run e2e`) cần stack `miho-e2e` riêng nên **không** đưa vào CI; vẫn chạy tay theo mục 17 của [KICH_BAN_KIEM_THU_E2E.md](KICH_BAN_KIEM_THU_E2E.md) trước các đợt phát hành lớn.
 
 **Bảo vệ nhánh `main`** (không bắt buộc):

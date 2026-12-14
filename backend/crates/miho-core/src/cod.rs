@@ -76,7 +76,13 @@ mod tests {
 
     #[test]
     fn net_and_difference() {
-        let l = CodLine { expected: d(330_000), collected: d(300_000), shipping_fee: d(25_000), cod_fee: d(3_000), ..Default::default() };
+        let l = CodLine {
+            expected: d(330_000),
+            collected: d(300_000),
+            shipping_fee: d(25_000),
+            cod_fee: d(3_000),
+            ..Default::default()
+        };
         assert_eq!(l.fees(), d(28_000));
         assert_eq!(l.net(), d(272_000));
         assert_eq!(l.difference(), d(-30_000));

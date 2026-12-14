@@ -99,7 +99,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     user.require("inventory.count.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_counts c");
@@ -228,7 +232,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     for l in &mut lines {
         if header.status != "APPROVED" {
             if let Some(counted) = l.counted_qty {
-                let (diff, value) = difference(counted, l.system_qty, l.moves_after_snapshot, l.unit_cost.unwrap_or_default());
+                let (diff, value) =
+                    difference(counted, l.system_qty, l.moves_after_snapshot, l.unit_cost.unwrap_or_default());
                 l.diff_qty = Some(diff);
                 l.diff_value = Some(value);
             }
@@ -264,10 +269,11 @@ async fn validate(tx: &mut Tx<'_>, user: &AuthUser, req: &CountReq) -> ApiResult
     if !warehouse_allowed(user, req.warehouse_id) {
         add("warehouse_id", "Bạn không được thao tác trên kho này");
     }
-    let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
-        .bind(req.warehouse_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let ok: Option<(u64,)> =
+        sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
+            .bind(req.warehouse_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     if ok.is_none() {
         add("warehouse_id", "Kho không hợp lệ");
     }
@@ -318,18 +324,20 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
         .execute(&mut *tx)
         .await?
         .last_insert_id();
-    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "stock_count", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "stock_count", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
 /// Khoá phiếu để thao tác (kiểm phạm vi kho): (số, trạng thái, kho, mốc chụp sổ, version).
 async fn lock(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<(String, String, u64, Option<u64>, u32)> {
-    let row: Option<(String, String, u64, Option<u64>, u32)> =
-        sqlx::query_as("SELECT code, status, warehouse_id, snapshot_move_id, version FROM stock_counts WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
+    let row: Option<(String, String, u64, Option<u64>, u32)> = sqlx::query_as(
+        "SELECT code, status, warehouse_id, snapshot_move_id, version FROM stock_counts WHERE id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
     let row = row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu kiểm kê".into()))?;
     if !warehouse_allowed(user, row.2) {
         return Err(AppError::Forbidden.into());
@@ -344,7 +352,12 @@ fn require_status(code: &str, status: &str, want: &str, label: &str) -> ApiResul
     Ok(())
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CountReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<CountReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.count.create")?;
     let before = load_detail(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
@@ -362,8 +375,18 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "inventory", "stock_count", id, Some(&code), Some(json!(before.header)), Some(json!(req)))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "inventory",
+        "stock_count",
+        id,
+        Some(&code),
+        Some(json!(before.header)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -375,7 +398,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let (code, status, ..) = lock(&mut tx, &user, id).await?;
     require_status(&code, &status, "DRAFT", "nháp")?;
     sqlx::query("DELETE FROM stock_counts WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "inventory", "stock_count", id, Some(&code), Some(json!(before.header)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "inventory",
+        "stock_count",
+        id,
+        Some(&code),
+        Some(json!(before.header)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -390,11 +424,15 @@ async fn start(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
     let (code, status, wh, ..) = lock(&mut tx, &user, id).await?;
     let next = next_status(&status, Action::Start)?;
     let (scope_type, scope_ids): (String, Option<SqlJson<Vec<u64>>>) =
-        sqlx::query_as("SELECT scope_type, scope_ids FROM stock_counts WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        sqlx::query_as("SELECT scope_type, scope_ids FROM stock_counts WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     let ids = scope_ids.map(|j| j.0).unwrap_or_default();
 
     sqlx::query("SELECT id FROM stock_balances WHERE warehouse_id = ? FOR SHARE").bind(wh).execute(&mut *tx).await?;
-    let (mark,): (Option<u64>,) = sqlx::query_as("SELECT MAX(id) FROM stock_moves FOR SHARE").fetch_one(&mut *tx).await?;
+    let (mark,): (Option<u64>,) =
+        sqlx::query_as("SELECT MAX(id) FROM stock_moves FOR SHARE").fetch_one(&mut *tx).await?;
     let mark = mark.unwrap_or(0);
 
     let mut qb = QueryBuilder::<MySql>::new(
@@ -407,7 +445,7 @@ async fn start(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
     );
     qb.push_bind(wh);
     if !ids.is_empty() {
-        let push_ids =|qb: &mut QueryBuilder<'_, MySql>| {
+        let push_ids = |qb: &mut QueryBuilder<'_, MySql>| {
             let mut sep = qb.separated(", ");
             for i in &ids {
                 sep.push_bind(*i);
@@ -420,7 +458,9 @@ async fn start(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
                     " AND p.category_id IN (WITH RECURSIVE t (id) AS (SELECT id FROM product_categories WHERE id IN (",
                 );
                 push_ids(&mut qb);
-                qb.push(") UNION ALL SELECT c.id FROM product_categories c JOIN t ON c.parent_id = t.id) SELECT id FROM t)");
+                qb.push(
+                    ") UNION ALL SELECT c.id FROM product_categories c JOIN t ON c.parent_id = t.id) SELECT id FROM t)",
+                );
             }
             "LOCATION" => {
                 qb.push(" AND EXISTS (SELECT 1 FROM variant_locations vl WHERE vl.variant_id = b.variant_id AND vl.warehouse_id = b.warehouse_id AND vl.location_id IN (");
@@ -437,8 +477,18 @@ async fn start(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "START", "inventory", "stock_count", id, Some(&code), None,
-        Some(json!({ "snapshot_move_id": mark, "lines": n }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "START",
+        "inventory",
+        "stock_count",
+        id,
+        Some(&code),
+        None,
+        Some(json!({ "snapshot_move_id": mark, "lines": n })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -460,7 +510,12 @@ struct CountsReq {
 }
 
 /// Lưu số đếm các dòng gửi lên (dòng khác giữ nguyên, để nhiều người đếm song song); ghi người đếm khi SL đổi.
-async fn save_counts(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CountsReq>) -> ApiResult<Json<Detail>> {
+async fn save_counts(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<CountsReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.count.update")?;
     let mut tx = state.db.begin().await?;
     let (code, status, ..) = lock(&mut tx, &user, id).await?;
@@ -490,7 +545,8 @@ async fn save_counts(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     if !e.is_empty() {
         return Err(AppError::Validation(e).into());
     }
-    log_change(&mut *tx, &user.actor, "COUNT", "inventory", "stock_count", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "COUNT", "inventory", "stock_count", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -506,7 +562,12 @@ struct AddLineReq {
 }
 
 /// Thêm dòng hàng đếm được mà sổ lúc chụp không có (sổ lúc chụp = 0).
-async fn add_line(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<AddLineReq>) -> ApiResult<Json<Detail>> {
+async fn add_line(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<AddLineReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.count.update")?;
     let mut tx = state.db.begin().await?;
     let (code, status, ..) = lock(&mut tx, &user, id).await?;
@@ -532,7 +593,15 @@ async fn add_line(State(state): State<AppState>, user: AuthUser, Path(id): Path<
                 .bind(no)
                 .fetch_optional(&mut *tx)
                 .await?;
-            Some(lot.ok_or_else(|| AppError::field("lot_no", format!("SKU {sku} chưa có lô {no}; lô mới hãy nhập bằng phiếu nhập khác")))?.0)
+            Some(
+                lot.ok_or_else(|| {
+                    AppError::field(
+                        "lot_no",
+                        format!("SKU {sku} chưa có lô {no}; lô mới hãy nhập bằng phiếu nhập khác"),
+                    )
+                })?
+                .0,
+            )
         }
         ("LOT", None) => return Err(AppError::field("lot_no", format!("SKU {sku} theo dõi lô: nhập số lô")).into()),
         _ => None,
@@ -547,7 +616,11 @@ async fn add_line(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     .fetch_optional(&mut *tx)
     .await?;
     if dup.is_some() {
-        return Err(AppError::business("COUNT_LINE_EXISTS", format!("SKU {sku} (lô, tình trạng này) đã có trên phiếu")).into());
+        return Err(AppError::business(
+            "COUNT_LINE_EXISTS",
+            format!("SKU {sku} (lô, tình trạng này) đã có trên phiếu"),
+        )
+        .into());
     }
     sqlx::query(
         "INSERT INTO stock_count_lines (count_id, variant_id, lot_id, stock_status, system_qty, counted_qty, reason, counted_by, counted_at)
@@ -562,7 +635,8 @@ async fn add_line(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
-    log_change(&mut *tx, &user.actor, "ADD_LINE", "inventory", "stock_count", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "ADD_LINE", "inventory", "stock_count", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -574,29 +648,51 @@ struct ReasonReq {
     reason: Option<String>,
 }
 
-async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, perm: &str, reason: Option<String>) -> ApiResult<Detail> {
+async fn transition(
+    state: &AppState,
+    user: &AuthUser,
+    id: u64,
+    action: Action,
+    perm: &str,
+    reason: Option<String>,
+) -> ApiResult<Detail> {
     user.require(perm)?;
     let mut tx = state.db.begin().await?;
     let (code, status, wh, ..) = lock(&mut tx, user, id).await?;
     let next = next_status(&status, action)?;
     if action == Action::Submit {
-        let (left,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM stock_count_lines WHERE count_id = ? AND counted_qty IS NULL")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let (left,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM stock_count_lines WHERE count_id = ? AND counted_qty IS NULL")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
         if left > 0 {
             return Err(AppError::business("COUNT_NOT_FINISHED", format!("Còn {left} dòng chưa nhập SL đếm")).into());
         }
     }
-    sqlx::query("UPDATE stock_counts SET status = ?, version = version + 1 WHERE id = ?").bind(next).bind(id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE stock_counts SET status = ?, version = version + 1 WHERE id = ?")
+        .bind(next)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let verb = match action {
         Action::Submit => "SUBMIT",
         Action::Recount => "RECOUNT",
         Action::Cancel => "CANCEL",
         Action::Start | Action::Approve => unreachable!("có handler riêng"),
     };
-    log_change(&mut *tx, &user.actor, verb, "inventory", "stock_count", id, Some(&code), Some(json!({ "status": status })),
-        Some(json!({ "status": next, "reason": reason }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        verb,
+        "inventory",
+        "stock_count",
+        id,
+        Some(&code),
+        Some(json!({ "status": status })),
+        Some(json!({ "status": next, "reason": reason })),
+    )
+    .await?;
     let notified = if action == Action::Submit {
         let note = Note {
             kind: "COUNT_PENDING_APPROVAL",
@@ -604,7 +700,8 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
             body: None,
             link: Some(format!("/inventory/counts?open={id}")),
         };
-        notify::to_permission(&mut tx, "inventory.count.approve", Scope::Warehouse(wh), true, Some(user.id), &note).await?
+        notify::to_permission(&mut tx, "inventory.count.approve", Scope::Warehouse(wh), true, Some(user.id), &note)
+            .await?
     } else {
         Vec::new()
     };
@@ -617,7 +714,12 @@ async fn submit(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     Ok(Json(transition(&state, &user, id, Action::Submit, "inventory.count.update", None).await?))
 }
 
-async fn recount(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn recount(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     let reason = non_empty(body.reason.as_deref()).map(str::to_string);
     if reason.is_none() {
         return Err(AppError::field("reason", "Nhập lý do yêu cầu đếm lại").into());
@@ -625,7 +727,12 @@ async fn recount(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     Ok(Json(transition(&state, &user, id, Action::Recount, "inventory.count.approve", reason).await?))
 }
 
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     let reason = non_empty(body.reason.as_deref()).map(str::to_string);
     if reason.is_none() {
         return Err(AppError::field("reason", "Nhập lý do huỷ").into());
@@ -731,7 +838,8 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     }
 
     let mut docs = [None, None];
-    for (slot, dir, lines, label) in [(0, Direction::Out, &shortage, "thiếu"), (1, Direction::In, &surplus, "thừa")] {
+    for (slot, dir, lines, label) in [(0, Direction::Out, &shortage, "thiếu"), (1, Direction::In, &surplus, "thừa")]
+    {
         if lines.is_empty() {
             continue;
         }
@@ -767,8 +875,18 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    log_change(&mut *tx, &user.actor, "APPROVE", "inventory", "stock_count", id, Some(&code), Some(json!({ "status": status })),
-        Some(json!({ "status": next, "shortage_document_id": docs[0], "surplus_document_id": docs[1] }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "APPROVE",
+        "inventory",
+        "stock_count",
+        id,
+        Some(&code),
+        Some(json!({ "status": status })),
+        Some(json!({ "status": next, "shortage_document_id": docs[0], "surplus_document_id": docs[1] })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

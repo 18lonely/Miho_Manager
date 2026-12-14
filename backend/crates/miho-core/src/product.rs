@@ -26,11 +26,7 @@ pub fn variant_combinations<T: Clone>(values: &[Vec<T>]) -> Vec<Vec<T>> {
 pub fn default_sku(product_code: &str, values: &[String]) -> String {
     let mut sku = product_code.trim().to_string();
     for v in values {
-        let part: String = normalize_search(v)
-            .to_uppercase()
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect();
+        let part: String = normalize_search(v).to_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
         if !part.is_empty() {
             sku.push('-');
             sku.push_str(&part);

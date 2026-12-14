@@ -25,13 +25,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-      # Chưa chặn theo cảnh báo: code hiện có 8 cảnh báo clippy và chưa từng chạy rustfmt.
-      # Dọn xong thì thêm `-- -D warnings` và bước `cargo fmt --check` (components: rustfmt, clippy).
-      - run: cargo clippy --all-targets
+      # Cấu hình ở backend/rustfmt.toml và backend/clippy.toml
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
   frontend:

@@ -67,7 +67,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<HeaderRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<HeaderRow>>> {
     user.require("sales.price_list.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM price_lists l");
@@ -179,7 +183,11 @@ async fn validate(state: &AppState, req: &mut PriceListReq) -> ApiResult<()> {
             add(format!("items[{i}].unit_id"), "ĐVT không thuộc sản phẩm của SKU này");
         }
     }
-    if e.is_empty() { Ok(()) } else { Err(AppError::Validation(e).into()) }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::Validation(e).into())
+    }
 }
 
 async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, mut req: PriceListReq) -> ApiResult<u64> {
@@ -230,8 +238,18 @@ async fn save(state: &AppState, user: &AuthUser, id: Option<u64>, mut req: Price
             .await?;
     }
     let action = if before.is_some() { "UPDATE" } else { "CREATE" };
-    log_change(&mut *tx, &user.actor, action, "sales", "price_list", id, Some(&req.code), before.map(|b| json!(b)), Some(json!(req)))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        action,
+        "sales",
+        "price_list",
+        id,
+        Some(&req.code),
+        before.map(|b| json!(b)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -258,10 +276,8 @@ pub(crate) async fn import_items(
         .execute(&mut **tx)
         .await?;
     }
-    let after: Vec<Value> = items
-        .iter()
-        .map(|(v, u, p)| json!({ "variant_id": v, "unit_id": u, "price": p }))
-        .collect();
+    let after: Vec<Value> =
+        items.iter().map(|(v, u, p)| json!({ "variant_id": v, "unit_id": u, "price": p })).collect();
     log_change(
         &mut **tx,
         &user.actor,
@@ -277,7 +293,11 @@ pub(crate) async fn import_items(
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<PriceListReq>) -> ApiResult<Json<Detail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<PriceListReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("sales.price_list.create")?;
     let id = save(&state, &user, None, req).await?;
     Ok(Json(load(&state, id).await?))
@@ -299,8 +319,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let before = load(&state, id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM price_lists WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "sales", "price_list", id, Some(&before.header.code), Some(json!(before)), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "sales",
+        "price_list",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -314,7 +344,8 @@ struct ResolveQ {
     date: Option<NaiveDate>,
 }
 
-const VALID: &str = "l.is_active = 1 AND (l.valid_from IS NULL OR l.valid_from <= ?) AND (l.valid_to IS NULL OR l.valid_to >= ?)
+const VALID: &str =
+    "l.is_active = 1 AND (l.valid_from IS NULL OR l.valid_from <= ?) AND (l.valid_to IS NULL OR l.valid_to >= ?)
    AND i.variant_id = ? AND i.unit_id = ?";
 
 /// Giá bán chưa VAT của một SKU × ĐVT cho một khách hàng, kèm nguồn giá.
@@ -348,10 +379,12 @@ pub async fn resolve_price(
     .ok_or_else(|| AppError::NotFound("SKU không có ĐVT này".into()))?;
 
     let partner: Option<(Option<u64>, Option<u64>)> = match q.partner_id {
-        Some(p) => sqlx::query_as("SELECT price_list_id, customer_type_id FROM partners WHERE id = ?")
-            .bind(p)
-            .fetch_optional(db)
-            .await?,
+        Some(p) => {
+            sqlx::query_as("SELECT price_list_id, customer_type_id FROM partners WHERE id = ?")
+                .bind(p)
+                .fetch_optional(db)
+                .await?
+        }
         None => None,
     };
     let (own_list, customer_type) = partner.unwrap_or((None, None));

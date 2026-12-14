@@ -15,9 +15,7 @@ use crate::error::ApiResult;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/", get(list))
-        .route("/{key}", put(save).delete(reset))
+    Router::new().route("/", get(list)).route("/{key}", put(save).delete(reset))
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -51,7 +49,8 @@ fn valid_col(id: &str) -> bool {
 
 /// Kiểm cấu hình gửi lên; trả về cấu hình chuẩn hoá để lưu.
 fn validate(body: Value) -> Result<TableConfig, AppError> {
-    let cfg: TableConfig = serde_json::from_value(body).map_err(|_| AppError::field("config", "Cấu hình bảng không hợp lệ"))?;
+    let cfg: TableConfig =
+        serde_json::from_value(body).map_err(|_| AppError::field("config", "Cấu hình bảng không hợp lệ"))?;
     let too_many = cfg.order.len() > MAX_COLUMNS
         || cfg.hidden.len() > MAX_COLUMNS
         || cfg.fixed.len() > MAX_COLUMNS
@@ -59,7 +58,8 @@ fn validate(body: Value) -> Result<TableConfig, AppError> {
     if too_many {
         return Err(AppError::field("config", "Quá nhiều cột"));
     }
-    let ids_ok = cfg.order.iter().chain(&cfg.hidden).chain(cfg.fixed.keys()).chain(cfg.widths.keys()).all(|c| valid_col(c));
+    let ids_ok =
+        cfg.order.iter().chain(&cfg.hidden).chain(cfg.fixed.keys()).chain(cfg.widths.keys()).all(|c| valid_col(c));
     if !ids_ok {
         return Err(AppError::field("config", "Mã cột không hợp lệ"));
     }
@@ -77,14 +77,20 @@ fn validate(body: Value) -> Result<TableConfig, AppError> {
 
 /// Mọi cài đặt bảng của người dùng: `{ khoá bảng: cấu hình }`.
 async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
-    let rows: Vec<(String, Value)> = sqlx::query_as("SELECT table_key, config FROM user_table_settings WHERE user_id = ?")
-        .bind(user.id)
-        .fetch_all(&state.db)
-        .await?;
+    let rows: Vec<(String, Value)> =
+        sqlx::query_as("SELECT table_key, config FROM user_table_settings WHERE user_id = ?")
+            .bind(user.id)
+            .fetch_all(&state.db)
+            .await?;
     Ok(Json(Value::Object(rows.into_iter().collect::<Map<String, Value>>())))
 }
 
-async fn save(State(state): State<AppState>, user: AuthUser, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+async fn save(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
     if !valid_key(&key) {
         return Err(AppError::BadRequest("Khoá bảng không hợp lệ".into()).into());
     }

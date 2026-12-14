@@ -4,10 +4,7 @@ use unicode_normalization::UnicodeNormalization;
 /// gộp khoảng trắng. Dùng cho cột `search_text`.
 pub fn normalize_search(input: &str) -> String {
     let lowered = input.to_lowercase().replace('đ', "d");
-    let stripped: String = lowered
-        .nfd()
-        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
-        .collect();
+    let stripped: String = lowered.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect();
     stripped.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -16,7 +13,11 @@ pub fn normalize_search(input: &str) -> String {
 pub fn normalize_phone(input: &str) -> Option<String> {
     let digits: String = input.chars().filter(|c| c.is_ascii_digit()).collect();
     let local = if let Some(rest) = digits.strip_prefix("84") {
-        if digits.len() == 11 { format!("0{rest}") } else { digits.clone() }
+        if digits.len() == 11 {
+            format!("0{rest}")
+        } else {
+            digits.clone()
+        }
     } else {
         digits
     };

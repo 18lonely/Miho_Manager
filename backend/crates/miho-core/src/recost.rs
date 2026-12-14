@@ -293,7 +293,15 @@ mod tests {
     }
 
     fn layer(id: u64, date: u32, qty_in: i64, remaining: i64, unit: i64) -> Layer {
-        Layer { id, lot_id: None, date: day(date), qty_in: d(qty_in), remaining: d(remaining), unit_purchase: d(unit), unit_landed: Decimal::ZERO }
+        Layer {
+            id,
+            lot_id: None,
+            date: day(date),
+            qty_in: d(qty_in),
+            remaining: d(remaining),
+            unit_purchase: d(unit),
+            unit_landed: Decimal::ZERO,
+        }
     }
 
     fn ev(line_id: u64, qty: i64, stored: i64, effect: Vec<(u64, i64)>, kind: Kind) -> Event {
@@ -337,10 +345,7 @@ mod tests {
     fn backdated_issue_shifts_later_issue() {
         let layers = vec![layer(1, 1, 10, 0, 100), layer(2, 1, 10, 7, 130)];
         let avg = AvgState { qty: d(7), purchase_value: d(910), landed_value: Decimal::ZERO };
-        let events = vec![
-            ev(30, 5, 590, vec![(1, -2), (2, -3)], free()),
-            ev(10, 8, 800, vec![(1, -8)], free()),
-        ];
+        let events = vec![ev(30, 5, 590, vec![(1, -2), (2, -3)], free()), ev(10, 8, 800, vec![(1, -8)], free())];
         let out = replay(&layers, avg, &events).unwrap();
         assert_eq!(out.lines[&30].total(), d(500));
         assert_eq!(out.lines[&10].total(), d(890));
@@ -353,7 +358,15 @@ mod tests {
     #[test]
     fn fifo_issue_all_takes_remaining_value() {
         let unit = Decimal::new(3_333_333, 4);
-        let layers = vec![Layer { id: 1, lot_id: None, date: day(1), qty_in: d(300), remaining: d(0), unit_purchase: unit, unit_landed: Decimal::ZERO }];
+        let layers = vec![Layer {
+            id: 1,
+            lot_id: None,
+            date: day(1),
+            qty_in: d(300),
+            remaining: d(0),
+            unit_purchase: unit,
+            unit_landed: Decimal::ZERO,
+        }];
         let events = vec![ev(10, 300, 100_000, vec![(1, -300)], free())];
         let out = replay(&layers, AvgState::default(), &events).unwrap();
         assert_eq!(out.lines[&10].purchase, d(100_000));

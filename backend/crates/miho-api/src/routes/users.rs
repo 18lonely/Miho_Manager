@@ -61,7 +61,8 @@ impl UserRow {
     }
 }
 
-const USER_SELECT: &str = "SELECT u.id, u.username, u.full_name, u.email, u.phone, u.department_id, d.name AS department_name,
+const USER_SELECT: &str =
+    "SELECT u.id, u.username, u.full_name, u.email, u.phone, u.department_id, d.name AS department_name,
         u.status, u.must_change_password, u.locked_until, u.last_login_at, u.created_at, u.version,
         (SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', ') FROM user_roles ur JOIN roles r ON r.id = ur.role_id
           WHERE ur.user_id = u.id) AS role_names, u.avatar_file_id
@@ -87,24 +88,34 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
     qb.push(" WHERE 1 = 1");
     if let Some(s) = non_empty(q.q.as_deref()) {
         let p = like_pattern(s);
-        qb.push(" AND (u.username LIKE ").push_bind(p.clone())
-            .push(" OR u.full_name LIKE ").push_bind(p.clone())
-            .push(" OR u.email LIKE ").push_bind(p.clone())
-            .push(" OR u.phone LIKE ").push_bind(p)
+        qb.push(" AND (u.username LIKE ")
+            .push_bind(p.clone())
+            .push(" OR u.full_name LIKE ")
+            .push_bind(p.clone())
+            .push(" OR u.email LIKE ")
+            .push_bind(p.clone())
+            .push(" OR u.phone LIKE ")
+            .push_bind(p)
             .push(")");
     }
     if let Some(s) = non_empty(q.status.as_deref()) {
         qb.push(" AND u.status = ").push_bind(s.to_string());
     }
     if let Some(r) = q.role_id {
-        qb.push(" AND EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.role_id = ").push_bind(r).push(")");
+        qb.push(" AND EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.role_id = ")
+            .push_bind(r)
+            .push(")");
     }
     if let Some(d) = q.department_id {
         qb.push(" AND u.department_id = ").push_bind(d);
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<UserRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<UserRow>>> {
     user.require("admin.user.view")?;
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM users u");
     push_filters(&mut c, &q);
@@ -132,9 +143,17 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<UserDetail> {
         .await?
         .ok_or_else(|| AppError::NotFound("Không tìm thấy người dùng".into()))?
         .with_avatar(state);
-    let role_ids: Vec<(u64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
-    let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
-    Ok(UserDetail { user, role_ids: role_ids.into_iter().map(|x| x.0).collect(), warehouse_ids: wh.into_iter().map(|x| x.0).collect() })
+    let role_ids: Vec<(u64,)> =
+        sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(id).fetch_all(&state.db).await?;
+    let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?")
+        .bind(id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(UserDetail {
+        user,
+        role_ids: role_ids.into_iter().map(|x| x.0).collect(),
+        warehouse_ids: wh.into_iter().map(|x| x.0).collect(),
+    })
 }
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<UserDetail>> {
@@ -148,7 +167,8 @@ fn is_admin(user: &AuthUser) -> bool {
 
 /// Tên đăng nhập theo id lấy từ đường dẫn (không có thì 404).
 async fn username_of(state: &AppState, id: u64) -> ApiResult<String> {
-    let row: Option<(String,)> = sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    let row: Option<(String,)> =
+        sqlx::query_as("SELECT username FROM users WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
     Ok(row.ok_or_else(|| AppError::NotFound("Không tìm thấy người dùng".into()))?.0)
 }
 
@@ -223,10 +243,16 @@ async fn guard_admin_target(state: &AppState, actor: &AuthUser, target: u64) -> 
         return Ok(());
     }
     if target_is_admin(state, target).await? {
-        return Err(AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được thao tác với tài khoản quản trị").into());
+        return Err(
+            AppError::business("ADMIN_ONLY", "Chỉ Quản trị hệ thống được thao tác với tài khoản quản trị").into()
+        );
     }
-    let roles: Vec<(u64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(target).fetch_all(&state.db).await?;
-    let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?").bind(target).fetch_all(&state.db).await?;
+    let roles: Vec<(u64,)> =
+        sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = ?").bind(target).fetch_all(&state.db).await?;
+    let wh: Vec<(u64,)> = sqlx::query_as("SELECT warehouse_id FROM user_warehouses WHERE user_id = ?")
+        .bind(target)
+        .fetch_all(&state.db)
+        .await?;
     let roles: Vec<u64> = roles.into_iter().map(|(r,)| r).collect();
     let wh: Vec<u64> = wh.into_iter().map(|(w,)| w).collect();
     ensure_within(state, actor, &roles, &wh).await
@@ -242,7 +268,11 @@ async fn ensure_other_active_admin(tx: &mut Transaction<'_, MySql>, except_user:
     .fetch_one(&mut **tx)
     .await?;
     if n == 0 {
-        return Err(AppError::business("LAST_ADMIN", "Phải còn ít nhất một tài khoản Quản trị hệ thống đang hoạt động").into());
+        return Err(AppError::business(
+            "LAST_ADMIN",
+            "Phải còn ít nhất một tài khoản Quản trị hệ thống đang hoạt động",
+        )
+        .into());
     }
     Ok(())
 }
@@ -292,23 +322,37 @@ fn clean(req: &UserReq) -> Result<Clean, AppError> {
     if req.role_ids.is_empty() {
         errors.entry("role_ids".into()).or_default().push("Chọn ít nhất một vai trò".into());
     }
-    if errors.is_empty() { Ok(Clean { full_name, email, phone }) } else { Err(AppError::Validation(errors)) }
+    if errors.is_empty() {
+        Ok(Clean { full_name, email, phone })
+    } else {
+        Err(AppError::Validation(errors))
+    }
 }
 
 /// Ảnh đại diện phải là file ảnh đã tải lên.
 async fn check_avatar(state: &AppState, avatar_file_id: Option<u64>) -> ApiResult<()> {
     let Some(id) = avatar_file_id else { return Ok(()) };
-    let mime: Option<(String,)> = sqlx::query_as("SELECT mime_type FROM files WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    let mime: Option<(String,)> =
+        sqlx::query_as("SELECT mime_type FROM files WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
     if !mime.is_some_and(|(m,)| m.starts_with("image/")) {
         return Err(AppError::field("avatar_file_id", "Ảnh đại diện phải là file ảnh đã tải lên").into());
     }
     Ok(())
 }
 
-async fn set_links(tx: &mut Transaction<'_, MySql>, user_id: u64, role_ids: &[u64], warehouse_ids: &[u64]) -> ApiResult<()> {
+async fn set_links(
+    tx: &mut Transaction<'_, MySql>,
+    user_id: u64,
+    role_ids: &[u64],
+    warehouse_ids: &[u64],
+) -> ApiResult<()> {
     sqlx::query("DELETE FROM user_roles WHERE user_id = ?").bind(user_id).execute(&mut **tx).await?;
     for r in role_ids {
-        sqlx::query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(user_id).bind(r).execute(&mut **tx).await?;
+        sqlx::query("INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)")
+            .bind(user_id)
+            .bind(r)
+            .execute(&mut **tx)
+            .await?;
     }
     sqlx::query("DELETE FROM user_warehouses WHERE user_id = ?").bind(user_id).execute(&mut **tx).await?;
     for w in warehouse_ids {
@@ -321,7 +365,11 @@ async fn set_links(tx: &mut Transaction<'_, MySql>, user_id: u64, role_ids: &[u6
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<UserReq>) -> ApiResult<Json<UserDetail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<UserReq>,
+) -> ApiResult<Json<UserDetail>> {
     user.require("admin.user.create")?;
     let c = clean(&req)?;
     let username = non_empty(req.username.as_deref()).unwrap_or_default().to_lowercase();
@@ -329,7 +377,11 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
         || username.len() > 64
         || !username.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-'))
     {
-        return Err(AppError::field("username", "Tên đăng nhập 3–64 ký tự, chỉ gồm chữ không dấu, số, '.', '_' hoặc '-'").into());
+        return Err(AppError::field(
+            "username",
+            "Tên đăng nhập 3–64 ký tự, chỉ gồm chữ không dấu, số, '.', '_' hoặc '-'",
+        )
+        .into());
     }
     let password = req.password.as_deref().unwrap_or_default();
     settings::password_policy(&state).await?.check("password", password)?;
@@ -357,10 +409,20 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<U
     .await?
     .last_insert_id();
     set_links(&mut tx, id, &req.role_ids, &req.warehouse_ids).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "admin", "user", id, Some(&username), None,
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CREATE",
+        "admin",
+        "user",
+        id,
+        Some(&username),
+        None,
         Some(json!({ "username": username, "full_name": c.full_name, "email": c.email, "phone": c.phone,
             "department_id": req.department_id, "avatar_file_id": req.avatar_file_id, "role_ids": req.role_ids,
-            "warehouse_ids": req.warehouse_ids }))).await?;
+            "warehouse_ids": req.warehouse_ids })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -410,12 +472,21 @@ async fn update(
         return Err(AppError::Conflict("Người dùng đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     set_links(&mut tx, id, &req.role_ids, &req.warehouse_ids).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "admin", "user", id, Some(&before.user.username),
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "admin",
+        "user",
+        id,
+        Some(&before.user.username),
         Some(json!({ "full_name": before.user.full_name, "email": before.user.email, "phone": before.user.phone,
             "department_id": before.user.department_id, "avatar_file_id": before.user.avatar_file_id,
             "role_ids": before.role_ids, "warehouse_ids": before.warehouse_ids })),
         Some(json!({ "full_name": c.full_name, "email": c.email, "phone": c.phone, "department_id": req.department_id,
-            "avatar_file_id": req.avatar_file_id, "role_ids": req.role_ids, "warehouse_ids": req.warehouse_ids }))).await?;
+            "avatar_file_id": req.avatar_file_id, "role_ids": req.role_ids, "warehouse_ids": req.warehouse_ids })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -451,7 +522,18 @@ async fn set_status(state: &AppState, user: &AuthUser, id: u64, lock: bool) -> A
         .execute(&mut *tx)
         .await?;
     }
-    log_change(&mut *tx, &user.actor, if lock { "LOCK" } else { "UNLOCK" }, "admin", "user", id, Some(&username), None, None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        if lock { "LOCK" } else { "UNLOCK" },
+        "admin",
+        "user",
+        id,
+        Some(&username),
+        None,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -511,7 +593,11 @@ struct SessionRow {
 
 /// Phiên đang hoạt động = refresh token chưa thu hồi, chưa hết hạn. Refresh token xoay vòng
 /// mỗi lần làm mới, nên `created_at` là lần làm mới gần nhất của phiên đó.
-async fn sessions(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Vec<SessionRow>>> {
+async fn sessions(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+) -> ApiResult<Json<Vec<SessionRow>>> {
     user.require("admin.user.view")?;
     let rows = sqlx::query_as::<_, SessionRow>(
         "SELECT id, ip, user_agent, created_at, expires_at FROM refresh_tokens
@@ -534,13 +620,24 @@ async fn logout_all(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let revoked = sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    log_change(&mut *tx, &user.actor, "FORCE_LOGOUT", "admin", "user", id, Some(&username), None,
-        Some(json!({ "revoked_sessions": revoked }))).await?;
+    let revoked =
+        sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "FORCE_LOGOUT",
+        "admin",
+        "user",
+        id,
+        Some(&username),
+        None,
+        Some(json!({ "revoked_sessions": revoked })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true, "revoked_sessions": revoked })))
 }

@@ -1,0 +1,3 @@
+# Dòng kết quả `sqlx::query_as` viết bằng tuple các cột (quy ước chung của dự án); mặc định 250 báo
+# "very complex type" cho tuple 4+ cột có Option / DateTime. 450 vừa đủ cho tuple dài nhất hiện có (10 cột, lookups.rs).
+type-complexity-threshold = 450

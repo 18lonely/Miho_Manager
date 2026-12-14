@@ -1,0 +1,3 @@
+# Code viết dòng tới ~120 ký tự; "Max" giữ chuỗi gọi ngắn / struct literal trên một dòng khi còn vừa.
+max_width = 120
+use_small_heuristics = "Max"

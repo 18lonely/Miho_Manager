@@ -99,7 +99,10 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
            LEFT JOIN users au ON au.id = e.approved_by"
     ));
     push_filter(&mut qb, &q);
-    qb.push(" ORDER BY e.entry_date DESC, e.id DESC LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
+    qb.push(" ORDER BY e.entry_date DESC, e.id DESC LIMIT ")
+        .push_bind(paging.size())
+        .push(" OFFSET ")
+        .push_bind(paging.offset());
     let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &paging)))
 }
@@ -236,8 +239,10 @@ pub(crate) async fn check_lines(tx: &mut Tx<'_>, lines: &mut [LineReq]) -> ApiRe
             l.partner_id = None;
         }
         if let Some(p) = l.partner_id {
-            let (ok,): (bool,) =
-                sqlx::query_as("SELECT EXISTS(SELECT 1 FROM partners WHERE id = ?)").bind(p).fetch_one(&mut **tx).await?;
+            let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM partners WHERE id = ?)")
+                .bind(p)
+                .fetch_one(&mut **tx)
+                .await?;
             if !ok {
                 return Err(lines_error(format!("Dòng {n}: không tìm thấy đối tượng")).into());
             }
@@ -268,15 +273,26 @@ async fn write(tx: &mut Tx<'_>, id: u64, period_id: u64, req: &EntryReq) -> ApiR
         .execute(&mut **tx)
         .await?;
     sqlx::query("DELETE FROM journal_lines WHERE entry_id = ?").bind(id).execute(&mut **tx).await?;
-    let mut qb = QueryBuilder::<MySql>::new("INSERT INTO journal_lines (entry_id, gl_account_id, debit, credit, partner_id, description) ");
+    let mut qb = QueryBuilder::<MySql>::new(
+        "INSERT INTO journal_lines (entry_id, gl_account_id, debit, credit, partner_id, description) ",
+    );
     qb.push_values(&req.lines, |mut b, l| {
-        b.push_bind(id).push_bind(l.account_id).push_bind(l.debit).push_bind(l.credit).push_bind(l.partner_id).push_bind(&l.description);
+        b.push_bind(id)
+            .push_bind(l.account_id)
+            .push_bind(l.debit)
+            .push_bind(l.credit)
+            .push_bind(l.partner_id)
+            .push_bind(&l.description);
     });
     qb.build().execute(&mut **tx).await?;
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<EntryReq>) -> ApiResult<Json<Detail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(mut req): Json<EntryReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("accounting.journal.create")?;
     let mut tx = state.db.begin().await?;
     let period_id = validate(&mut tx, &mut req).await?;
@@ -298,7 +314,8 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     .last_insert_id();
     sqlx::query("UPDATE journal_entries SET source_id = id WHERE id = ?").bind(id).execute(&mut *tx).await?;
     write(&mut tx, id, period_id, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "manual_entry", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "manual_entry", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -338,7 +355,12 @@ fn check_version(req: Option<u32>, x: &Locked) -> ApiResult<()> {
     Ok(())
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<EntryReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<EntryReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("accounting.journal.create")?;
     let mut tx = state.db.begin().await?;
     let x = lock(&mut tx, id, &["DRAFT", "REJECTED"]).await?;
@@ -346,7 +368,18 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let period_id = validate(&mut tx, &mut req).await?;
     write(&mut tx, id, period_id, &req).await?;
     sqlx::query("UPDATE journal_entries SET version = version + 1 WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "accounting", "manual_entry", id, Some(&x.code), None, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "accounting",
+        "manual_entry",
+        id,
+        Some(&x.code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -373,7 +406,13 @@ async fn recheck(tx: &mut Tx<'_>, id: u64) -> ApiResult<()> {
             .await?;
     let mut lines: Vec<LineReq> = rows
         .into_iter()
-        .map(|(account_id, debit, credit, partner_id, description)| LineReq { account_id, debit, credit, partner_id, description })
+        .map(|(account_id, debit, credit, partner_id, description)| LineReq {
+            account_id,
+            debit,
+            credit,
+            partner_id,
+            description,
+        })
         .collect();
     check_lines(tx, &mut lines).await
 }
@@ -404,18 +443,31 @@ async fn submit(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         body: Some(x.description.clone()),
         link: link(id),
     };
-    let notified = notify::to_permission(&mut tx, "accounting.journal.approve", Scope::Company, true, Some(user.id), &note).await?;
+    let notified =
+        notify::to_permission(&mut tx, "accounting.journal.approve", Scope::Company, true, Some(user.id), &note)
+            .await?;
     tx.commit().await?;
     notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, id).await?))
 }
 
 /// Báo người gửi duyệt (không có thì người lập) kết quả duyệt.
-async fn notify_requester(tx: &mut Tx<'_>, user: &AuthUser, id: u64, x: &Locked, approved: bool, reason: Option<&str>) -> ApiResult<Vec<u64>> {
+async fn notify_requester(
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    id: u64,
+    x: &Locked,
+    approved: bool,
+    reason: Option<&str>,
+) -> ApiResult<Vec<u64>> {
     let Some(to) = x.submitted_by.or(x.created_by).filter(|&u| u != user.id) else { return Ok(Vec::new()) };
     let note = Note {
         kind: if approved { "JOURNAL_APPROVED" } else { "JOURNAL_REJECTED" },
-        title: format!("Bút toán tay {} {}", x.code, if approved { "đã được duyệt, ghi sổ" } else { "bị từ chối duyệt" }),
+        title: format!(
+            "Bút toán tay {} {}",
+            x.code,
+            if approved { "đã được duyệt, ghi sổ" } else { "bị từ chối duyệt" }
+        ),
         body: reason.map(str::to_string),
         link: link(id),
     };
@@ -429,7 +481,11 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     // Tách người lập / người duyệt: người lập hoặc người gửi duyệt không tự duyệt (trừ ADMIN, cho công ty chỉ có một quản trị).
     let is_admin = user.authz.roles.iter().any(|r| r == "ADMIN");
     if !is_admin && (x.created_by == Some(user.id) || x.submitted_by == Some(user.id)) {
-        return Err(AppError::business("SELF_APPROVAL", format!("Không được tự duyệt bút toán {} do mình lập hoặc gửi duyệt", x.code)).into());
+        return Err(AppError::business(
+            "SELF_APPROVAL",
+            format!("Không được tự duyệt bút toán {} do mình lập hoặc gửi duyệt", x.code),
+        )
+        .into());
     }
     recheck(&mut tx, id).await?;
     let (period_id, _) = open_period(&mut tx, x.entry_date).await?;
@@ -455,7 +511,12 @@ struct ReasonReq {
     reason: Option<String>,
 }
 
-async fn reject(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn reject(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("accounting.journal.approve")?;
     let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do từ chối"))?;
     let reason: String = reason.chars().take(512).collect();
@@ -466,8 +527,18 @@ async fn reject(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "REJECT", "accounting", "manual_entry", id, Some(&x.code), None, Some(json!({ "reason": reason })))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "REJECT",
+        "accounting",
+        "manual_entry",
+        id,
+        Some(&x.code),
+        None,
+        Some(json!({ "reason": reason })),
+    )
+    .await?;
     let notified = notify_requester(&mut tx, &user, id, &x, false, Some(&reason)).await?;
     tx.commit().await?;
     notify::publish(&state, &notified).await;
@@ -475,7 +546,12 @@ async fn reject(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
 }
 
 /// Huỷ bút toán tay đã ghi sổ: bút toán đảo ngày hôm nay (kỳ hiện tại phải đang mở).
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("accounting.journal.cancel")?;
     let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?;
     let reason: String = reason.chars().take(512).collect();
@@ -483,13 +559,25 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let x = lock(&mut tx, id, &["POSTED"]).await?;
     let today = vn_date(Utc::now());
     reverse_manual(&mut tx, id, &x.code, today, format!("Huỷ bút toán {}: {reason}", x.code), Some(user.id)).await?;
-    sqlx::query("UPDATE journal_entries SET cancelled_at = NOW(3), cancel_reason = ?, version = version + 1 WHERE id = ?")
-        .bind(&reason)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "accounting", "manual_entry", id, Some(&x.code), None, Some(json!({ "reason": reason })))
-        .await?;
+    sqlx::query(
+        "UPDATE journal_entries SET cancelled_at = NOW(3), cancel_reason = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(&reason)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL",
+        "accounting",
+        "manual_entry",
+        id,
+        Some(&x.code),
+        None,
+        Some(json!({ "reason": reason })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }

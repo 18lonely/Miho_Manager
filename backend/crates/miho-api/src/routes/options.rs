@@ -4,8 +4,8 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::Utc;
-use miho_core::text::normalize_search;
 use miho_core::stock::vn_date;
+use miho_core::text::normalize_search;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -54,17 +54,32 @@ struct PartnerQ {
 async fn partners(State(state): State<AppState>, _user: AuthUser, Query(p): Query<PartnerQ>) -> ApiResult<Json<Value>> {
     let mut qb = QueryBuilder::<MySql>::new("SELECT id, code, name FROM partners WHERE status = 'ACTIVE'");
     match p.kind.as_deref() {
-        Some("customer") => { qb.push(" AND is_customer = 1"); }
-        Some("supplier") => { qb.push(" AND is_supplier = 1"); }
-        Some("carrier") => { qb.push(" AND is_carrier = 1"); }
-        Some("marketplace") => { qb.push(" AND is_marketplace = 1"); }
-        Some("receivable") => { qb.push(" AND (is_carrier = 1 OR is_marketplace = 1)"); }
+        Some("customer") => {
+            qb.push(" AND is_customer = 1");
+        }
+        Some("supplier") => {
+            qb.push(" AND is_supplier = 1");
+        }
+        Some("carrier") => {
+            qb.push(" AND is_carrier = 1");
+        }
+        Some("marketplace") => {
+            qb.push(" AND is_marketplace = 1");
+        }
+        Some("receivable") => {
+            qb.push(" AND (is_carrier = 1 OR is_marketplace = 1)");
+        }
         _ => {}
     }
     if let Some(s) = non_empty(p.q.as_deref()) {
         let pat = like_pattern(s);
-        qb.push(" AND (code LIKE ").push_bind(pat.clone()).push(" OR name LIKE ").push_bind(pat.clone())
-            .push(" OR phone LIKE ").push_bind(pat).push(")");
+        qb.push(" AND (code LIKE ")
+            .push_bind(pat.clone())
+            .push(" OR name LIKE ")
+            .push_bind(pat.clone())
+            .push(" OR phone LIKE ")
+            .push_bind(pat)
+            .push(")");
     }
     qb.push(" ORDER BY name LIMIT 50");
     let rows: Vec<Opt> = qb.build_query_as().fetch_all(&state.db).await?;
@@ -115,8 +130,11 @@ async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
           WHERE (v.is_active = 1 AND p.is_active = 1",
     );
     if let Some(s) = non_empty(p.q.as_deref()) {
-        qb.push(" AND (v.search_text LIKE ").push_bind(like_pattern(&normalize_search(s)))
-            .push(" OR v.barcode = ").push_bind(s.trim().to_string()).push(")");
+        qb.push(" AND (v.search_text LIKE ")
+            .push_bind(like_pattern(&normalize_search(s)))
+            .push(" OR v.barcode = ")
+            .push_bind(s.trim().to_string())
+            .push(")");
     }
     qb.push(")");
     let ids: Vec<u64> =
@@ -247,27 +265,34 @@ fn push_variant_picker_filters(qb: &mut QueryBuilder<'_, MySql>, q: &VariantPick
     qb.push(" WHERE v.is_active = 1 AND p.is_active = 1");
     if let Some(s) = non_empty(q.q.as_deref()) {
         let trimmed = s.trim().to_string();
-        qb.push(" AND (v.search_text LIKE ").push_bind(like_pattern(&normalize_search(s)))
-            .push(" OR v.barcode = ").push_bind(trimmed.clone())
+        qb.push(" AND (v.search_text LIKE ")
+            .push_bind(like_pattern(&normalize_search(s)))
+            .push(" OR v.barcode = ")
+            .push_bind(trimmed.clone())
             .push(" OR EXISTS (SELECT 1 FROM product_units pu WHERE pu.product_id = p.id AND pu.barcode = ")
-            .push_bind(trimmed).push("))");
+            .push_bind(trimmed)
+            .push("))");
     }
     if let Some(c) = q.category_id {
         qb.push(" AND p.category_id IN (WITH RECURSIVE c AS (SELECT id FROM product_categories WHERE id = ")
             .push_bind(c)
-            .push(" UNION ALL SELECT pc.id FROM product_categories pc JOIN c ON pc.parent_id = c.id) SELECT id FROM c)");
+            .push(
+                " UNION ALL SELECT pc.id FROM product_categories pc JOIN c ON pc.parent_id = c.id) SELECT id FROM c)",
+            );
     }
     if let Some(b) = q.brand_id {
         qb.push(" AND p.brand_id = ").push_bind(b);
     }
     if let (Some(true), Some(wh)) = (q.in_stock_only, q.warehouse_id) {
-        qb.push(" AND (SELECT COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)
+        qb.push(
+            " AND (SELECT COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)
                          FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
-                        WHERE b.variant_id = v.id AND b.warehouse_id = ")
-            .push_bind(wh)
-            .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
-            .push_bind(today)
-            .push(")) > 0");
+                        WHERE b.variant_id = v.id AND b.warehouse_id = ",
+        )
+        .push_bind(wh)
+        .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
+        .push_bind(today)
+        .push(")) > 0");
     }
 }
 
@@ -280,7 +305,8 @@ async fn variants_picker(
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let today = vn_date(Utc::now());
 
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM product_variants v JOIN products p ON p.id = v.product_id");
+    let mut c =
+        QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM product_variants v JOIN products p ON p.id = v.product_id");
     push_variant_picker_filters(&mut c, &q, today);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
@@ -294,13 +320,15 @@ async fn variants_picker(
                 ) AS image_file_id, ",
     );
     if let Some(wh) = q.warehouse_id {
-        qb.push("(SELECT COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)
+        qb.push(
+            "(SELECT COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)
                     FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
-                   WHERE b.variant_id = v.id AND b.warehouse_id = ")
-            .push_bind(wh)
-            .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
-            .push_bind(today)
-            .push(")) AS available_qty, ");
+                   WHERE b.variant_id = v.id AND b.warehouse_id = ",
+        )
+        .push_bind(wh)
+        .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
+        .push_bind(today)
+        .push(")) AS available_qty, ");
     } else {
         qb.push("CAST(NULL AS DECIMAL(18, 4)) AS available_qty, ");
     }

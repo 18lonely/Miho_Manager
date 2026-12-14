@@ -101,7 +101,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     user.require("inventory.damage.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM damage_reports r");
@@ -255,10 +259,11 @@ async fn validate(tx: &mut Tx<'_>, user: &AuthUser, req: &mut ReportReq) -> ApiR
     if !warehouse_allowed(user, req.warehouse_id) {
         add("warehouse_id".into(), "Bạn không được thao tác trên kho này");
     }
-    let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
-        .bind(req.warehouse_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let ok: Option<(u64,)> =
+        sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
+            .bind(req.warehouse_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     if ok.is_none() {
         add("warehouse_id".into(), "Kho không hợp lệ");
     }
@@ -312,39 +317,49 @@ async fn save_lines(tx: &mut Tx<'_>, id: u64, req: &ReportReq) -> ApiResult<()> 
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<ReportReq>) -> ApiResult<Json<Detail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(mut req): Json<ReportReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.damage.create")?;
     let mut tx = state.db.begin().await?;
     let disp = validate(&mut tx, &user, &mut req).await?;
     let code = next_number(&mut tx, "DAMAGE_REPORT").await?;
-    let id = sqlx::query("INSERT INTO damage_reports (code, warehouse_id, disposition, note, created_by) VALUES (?, ?, ?, ?, ?)")
-        .bind(&code)
-        .bind(req.warehouse_id)
-        .bind(disp.code())
-        .bind(non_empty(req.note.as_deref()))
-        .bind(user.id)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
+    let id = sqlx::query(
+        "INSERT INTO damage_reports (code, warehouse_id, disposition, note, created_by) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&code)
+    .bind(req.warehouse_id)
+    .bind(disp.code())
+    .bind(non_empty(req.note.as_deref()))
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_id();
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "damage_report", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "damage_report", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
 /// Khoá phiếu để thao tác (kiểm phạm vi kho): (số, cách xử lý, trạng thái, kho, version).
 async fn lock(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResult<(String, Disposition, String, u64, u32)> {
-    let row: Option<(String, String, String, u64, u32)> =
-        sqlx::query_as("SELECT code, disposition, status, warehouse_id, version FROM damage_reports WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let (code, disp, status, wh, version) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu hàng lỗi".into()))?;
+    let row: Option<(String, String, String, u64, u32)> = sqlx::query_as(
+        "SELECT code, disposition, status, warehouse_id, version FROM damage_reports WHERE id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (code, disp, status, wh, version) =
+        row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu hàng lỗi".into()))?;
     if !warehouse_allowed(user, wh) {
         return Err(AppError::Forbidden.into());
     }
-    let disp = Disposition::parse(&disp)
-        .ok_or_else(|| AppError::business("DAMAGE_UNSUPPORTED", format!("Cách xử lý {disp} của phiếu {code} chưa được hỗ trợ")))?;
+    let disp = Disposition::parse(&disp).ok_or_else(|| {
+        AppError::business("DAMAGE_UNSUPPORTED", format!("Cách xử lý {disp} của phiếu {code} chưa được hỗ trợ"))
+    })?;
     Ok((code, disp, status, wh, version))
 }
 
@@ -365,15 +380,28 @@ async fn update(
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     let disp = validate(&mut tx, &user, &mut req).await?;
-    sqlx::query("UPDATE damage_reports SET warehouse_id = ?, disposition = ?, note = ?, version = version + 1 WHERE id = ?")
-        .bind(req.warehouse_id)
-        .bind(disp.code())
-        .bind(non_empty(req.note.as_deref()))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE damage_reports SET warehouse_id = ?, disposition = ?, note = ?, version = version + 1 WHERE id = ?",
+    )
+    .bind(req.warehouse_id)
+    .bind(disp.code())
+    .bind(non_empty(req.note.as_deref()))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "inventory", "damage_report", id, Some(&code), Some(json!(before)), Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "inventory",
+        "damage_report",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -387,7 +415,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict(format!("Phiếu {code} không còn ở trạng thái nháp")).into());
     }
     sqlx::query("DELETE FROM damage_reports WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "inventory", "damage_report", id, Some(&code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "inventory",
+        "damage_report",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -400,7 +439,14 @@ struct ReasonReq {
 }
 
 /// Chuyển trạng thái đơn giản (gửi duyệt, duyệt, trả về, huỷ) theo quy tắc `next_status`.
-async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, perm: &str, body: ReasonReq) -> ApiResult<Detail> {
+async fn transition(
+    state: &AppState,
+    user: &AuthUser,
+    id: u64,
+    action: Action,
+    perm: &str,
+    body: ReasonReq,
+) -> ApiResult<Detail> {
     user.require(perm)?;
     let mut tx = state.db.begin().await?;
     let (code, disp, status, wh, _) = lock(&mut tx, user, id).await?;
@@ -424,8 +470,18 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
         Action::Cancel => "CANCEL",
         Action::Process => "PROCESS",
     };
-    log_change(&mut *tx, &user.actor, verb, "inventory", "damage_report", id, Some(&code), Some(json!({ "status": status })),
-        Some(json!({ "status": next, "reason": non_empty(body.reason.as_deref()) }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        verb,
+        "inventory",
+        "damage_report",
+        id,
+        Some(&code),
+        Some(json!({ "status": status })),
+        Some(json!({ "status": next, "reason": non_empty(body.reason.as_deref()) })),
+    )
+    .await?;
     let notified = if action == Action::Submit {
         let note = Note {
             kind: "DAMAGE_PENDING_APPROVAL",
@@ -433,7 +489,8 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
             body: None,
             link: Some(format!("/inventory/damages?open={id}")),
         };
-        notify::to_permission(&mut tx, "inventory.damage.approve", Scope::Warehouse(wh), true, Some(user.id), &note).await?
+        notify::to_permission(&mut tx, "inventory.damage.approve", Scope::Warehouse(wh), true, Some(user.id), &note)
+            .await?
     } else {
         Vec::new()
     };
@@ -450,14 +507,24 @@ async fn approve(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     Ok(Json(transition(&state, &user, id, Action::Approve, "inventory.damage.approve", ReasonReq::default()).await?))
 }
 
-async fn reject(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn reject(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     if non_empty(body.reason.as_deref()).is_none() {
         return Err(AppError::field("reason", "Nhập lý do trả về").into());
     }
     Ok(Json(transition(&state, &user, id, Action::Reject, "inventory.damage.approve", body).await?))
 }
 
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     if non_empty(body.reason.as_deref()).is_none() {
         return Err(AppError::field("reason", "Nhập lý do huỷ").into());
     }
@@ -501,7 +568,11 @@ async fn process(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
         .collect();
 
     let (doc_type, sequence, note) = match disp.to_status() {
-        Some(_) => ("STATUS_CHANGE", "STOCK_ADJUST", format!("{} {code}", if disp == Disposition::Repair { "Sửa xong hàng lỗi" } else { "Ghi nhận hàng lỗi" })),
+        Some(_) => (
+            "STATUS_CHANGE",
+            "STOCK_ADJUST",
+            format!("{} {code}", if disp == Disposition::Repair { "Sửa xong hàng lỗi" } else { "Ghi nhận hàng lỗi" }),
+        ),
         None => ("DAMAGE", sequence_for(Direction::Out), format!("Xuất huỷ hàng lỗi {code}")),
     };
     let doc_code = next_number(&mut tx, sequence).await?;
@@ -527,14 +598,26 @@ async fn process(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
         Some(to) => post_status_change(&mut tx, doc_id, from, to, Some(user.id)).await?,
         None => post_document(&mut tx, doc_id, Some(user.id)).await?,
     }
-    sqlx::query("UPDATE damage_reports SET status = ?, document_id = ?, done_at = NOW(3), version = version + 1 WHERE id = ?")
-        .bind(next)
-        .bind(doc_id)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    log_change(&mut *tx, &user.actor, "PROCESS", "inventory", "damage_report", id, Some(&code), Some(json!({ "status": status })),
-        Some(json!({ "status": next, "document_id": doc_id, "document_code": doc_code }))).await?;
+    sqlx::query(
+        "UPDATE damage_reports SET status = ?, document_id = ?, done_at = NOW(3), version = version + 1 WHERE id = ?",
+    )
+    .bind(next)
+    .bind(doc_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "PROCESS",
+        "inventory",
+        "damage_report",
+        id,
+        Some(&code),
+        Some(json!({ "status": status })),
+        Some(json!({ "status": next, "document_id": doc_id, "document_code": doc_code })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

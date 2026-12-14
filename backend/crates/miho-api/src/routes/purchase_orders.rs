@@ -47,7 +47,11 @@ fn can_view(user: &AuthUser) -> bool {
 }
 
 fn require_view(user: &AuthUser) -> ApiResult<()> {
-    if can_view(user) { Ok(()) } else { Err(AppError::Forbidden.into()) }
+    if can_view(user) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden.into())
+    }
 }
 
 // ---------------------------------------------------------------- danh sách
@@ -94,7 +98,15 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(v) = q.warehouse_id {
         qb.push(" AND po.warehouse_id = ").push_bind(v);
     }
-    let statuses: Vec<String> = q.status.as_deref().unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+    let statuses: Vec<String> = q
+        .status
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
     if !statuses.is_empty() {
         qb.push(" AND po.status IN (");
         let mut sep = qb.separated(", ");
@@ -111,10 +123,15 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     require_view(&user)?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let from = " FROM purchase_orders po JOIN partners s ON s.id = po.supplier_id JOIN warehouses w ON w.id = po.warehouse_id
+    let from =
+        " FROM purchase_orders po JOIN partners s ON s.id = po.supplier_id JOIN warehouses w ON w.id = po.warehouse_id
                  LEFT JOIN users u ON u.id = po.buyer_user_id";
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
     push_filters(&mut c, &q, &user);
@@ -126,7 +143,10 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
                 (SELECT SUM(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS received_qty{from}"
     ));
     push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY po.order_date DESC, po.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(" ORDER BY po.order_date DESC, po.id DESC LIMIT ")
+        .push_bind(pq.size())
+        .push(" OFFSET ")
+        .push_bind(pq.offset());
     let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &pq)))
 }
@@ -336,15 +356,20 @@ fn validate(req: &mut PoReq) -> Result<(), AppError> {
         }
         l.note = non_empty(l.note.as_deref()).map(str::to_string);
     }
-    if e.is_empty() { Ok(()) } else { Err(AppError::Validation(e)) }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::Validation(e))
+    }
 }
 
 /// Kiểm NCC, ĐVT, thuế suất; tính tiền theo §5.1.3 rồi ghi tổng PO và các dòng.
 async fn save_lines(tx: &mut Transaction<'_, MySql>, po_id: u64, req: &PoReq) -> ApiResult<()> {
-    let sup: Option<(bool,)> = sqlx::query_as("SELECT is_supplier = 1 FROM partners WHERE id = ? AND status = 'ACTIVE'")
-        .bind(req.supplier_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let sup: Option<(bool,)> =
+        sqlx::query_as("SELECT is_supplier = 1 FROM partners WHERE id = ? AND status = 'ACTIVE'")
+            .bind(req.supplier_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     if !sup.is_some_and(|(s,)| s) {
         return Err(AppError::field("supplier_id", "Nhà cung cấp không hợp lệ").into());
     }
@@ -359,10 +384,12 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, po_id: u64, req: &PoReq) ->
         .bind(l.variant_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let (factor,) = factor.ok_or_else(|| AppError::field(&format!("lines[{i}].unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
+        let (factor,) = factor
+            .ok_or_else(|| AppError::field(&format!("lines[{i}].unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
         let rate = match l.tax_rate_id {
             Some(t) => {
-                let r: Option<(Decimal,)> = sqlx::query_as("SELECT rate FROM tax_rates WHERE id = ?").bind(t).fetch_optional(&mut **tx).await?;
+                let r: Option<(Decimal,)> =
+                    sqlx::query_as("SELECT rate FROM tax_rates WHERE id = ?").bind(t).fetch_optional(&mut **tx).await?;
                 r.ok_or_else(|| AppError::field(&format!("lines[{i}].tax_rate_id"), "Thuế suất không hợp lệ"))?.0
             }
             None => Decimal::ZERO,
@@ -371,8 +398,13 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, po_id: u64, req: &PoReq) ->
         meta.push((factor, rate));
     }
     let (calc, totals) = calculate(&inputs, req.discount_amount).map_err(|e| match e {
-        CalcError::LineDiscount(i) => AppError::field(&format!("lines[{i}].discount_amount"), "Chiết khấu dòng không hợp lệ (âm hoặc lớn hơn thành tiền)"),
-        CalcError::OrderDiscount => AppError::field("discount_amount", "Chiết khấu toàn đơn không hợp lệ (âm hoặc lớn hơn tạm tính)"),
+        CalcError::LineDiscount(i) => AppError::field(
+            &format!("lines[{i}].discount_amount"),
+            "Chiết khấu dòng không hợp lệ (âm hoặc lớn hơn thành tiền)",
+        ),
+        CalcError::OrderDiscount => {
+            AppError::field("discount_amount", "Chiết khấu toàn đơn không hợp lệ (âm hoặc lớn hơn tạm tính)")
+        }
     })?;
 
     sqlx::query("DELETE FROM purchase_order_lines WHERE po_id = ?").bind(po_id).execute(&mut **tx).await?;
@@ -399,14 +431,16 @@ async fn save_lines(tx: &mut Transaction<'_, MySql>, po_id: u64, req: &PoReq) ->
         .execute(&mut **tx)
         .await?;
     }
-    sqlx::query("UPDATE purchase_orders SET subtotal = ?, discount_amount = ?, vat_amount = ?, total_amount = ? WHERE id = ?")
-        .bind(totals.subtotal)
-        .bind(totals.order_discount)
-        .bind(totals.tax)
-        .bind(totals.total)
-        .bind(po_id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "UPDATE purchase_orders SET subtotal = ?, discount_amount = ?, vat_amount = ?, total_amount = ? WHERE id = ?",
+    )
+    .bind(totals.subtotal)
+    .bind(totals.order_discount)
+    .bind(totals.tax)
+    .bind(totals.total)
+    .bind(po_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -437,13 +471,19 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
     .await?
     .last_insert_id();
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "purchase", "purchase_order", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "purchase", "purchase_order", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
 /// Sửa khi còn Nháp / Chờ duyệt; sửa đơn đang chờ duyệt đưa về Nháp để gửi duyệt lại.
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<PoReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<PoReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("purchase.order.update")?;
     validate(&mut req)?;
     let before = load_detail(&state, &user, id).await?;
@@ -477,8 +517,18 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict("Đơn đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "purchase", "purchase_order", id, Some(&before.header.code),
-        Some(json!(before)), Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "purchase",
+        "purchase_order",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -487,12 +537,26 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     user.require("purchase.order.delete")?;
     let before = load_detail(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
-    let n = sqlx::query("DELETE FROM purchase_orders WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
+    let n = sqlx::query("DELETE FROM purchase_orders WHERE id = ? AND status = 'DRAFT'")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     if n == 0 {
         return Err(AppError::Conflict("Chỉ xoá được đơn mua ở trạng thái Nháp".into()).into());
     }
-    log_change(&mut *tx, &user.actor, "DELETE", "purchase", "purchase_order", id, Some(&before.header.code), Some(json!(before)), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "purchase",
+        "purchase_order",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -512,7 +576,11 @@ async fn transition(
     user.require(perm)?;
     let before = load_detail(state, user, id).await?;
     if !from.contains(&before.header.status.as_str()) {
-        return Err(AppError::Conflict(format!("Đơn {} đang ở trạng thái không cho phép thao tác này", before.header.code)).into());
+        return Err(AppError::Conflict(format!(
+            "Đơn {} đang ở trạng thái không cho phép thao tác này",
+            before.header.code
+        ))
+        .into());
     }
     if to == "CANCELLED" && before.lines.iter().any(|l| l.received_qty > Decimal::ZERO) {
         return Err(AppError::business("PO_HAS_RECEIPTS", "Đơn đã nhập kho, không huỷ được; hãy đóng đơn").into());
@@ -527,8 +595,18 @@ async fn transition(
     if qb.build().execute(&mut *tx).await?.rows_affected() == 0 {
         return Err(AppError::Conflict("Đơn đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
-    log_change(&mut *tx, &user.actor, action, "purchase", "purchase_order", id, Some(&before.header.code),
-        Some(json!({ "status": before.header.status })), Some(json!({ "status": to }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        action,
+        "purchase",
+        "purchase_order",
+        id,
+        Some(&before.header.code),
+        Some(json!({ "status": before.header.status })),
+        Some(json!({ "status": to })),
+    )
+    .await?;
     let notified = if to == "PENDING_APPROVAL" {
         let note = Note {
             kind: "PO_PENDING_APPROVAL",
@@ -536,8 +614,15 @@ async fn transition(
             body: None,
             link: Some(format!("/purchase/orders?open={id}")),
         };
-        notify::to_permission(&mut tx, "purchase.order.approve", Scope::Warehouse(before.header.warehouse_id), true, Some(user.id), &note)
-            .await?
+        notify::to_permission(
+            &mut tx,
+            "purchase.order.approve",
+            Scope::Warehouse(before.header.warehouse_id),
+            true,
+            Some(user.id),
+            &note,
+        )
+        .await?
     } else {
         Vec::new()
     };
@@ -563,7 +648,16 @@ async fn close(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
 }
 
 async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
-    transition(&state, &user, id, "purchase.order.cancel", &["DRAFT", "PENDING_APPROVAL", "APPROVED"], "CANCELLED", "CANCEL").await
+    transition(
+        &state,
+        &user,
+        id,
+        "purchase.order.cancel",
+        &["DRAFT", "PENDING_APPROVAL", "APPROVED"],
+        "CANCELLED",
+        "CANCEL",
+    )
+    .await
 }
 
 // ---------------------------------------------------------------- nhập kho theo PO
@@ -610,7 +704,12 @@ impl PoLineRow {
     }
 }
 
-async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReceiveReq>) -> ApiResult<Json<Detail>> {
+async fn receive(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReceiveReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.receipt.create")?;
     user.require("inventory.receipt.post")?;
     require_view(&user)?;
@@ -625,7 +724,8 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (po_code, status, wh, supplier, term_days) = po.ok_or_else(|| AppError::NotFound("Không tìm thấy đơn mua hàng".into()))?;
+    let (po_code, status, wh, supplier, term_days) =
+        po.ok_or_else(|| AppError::NotFound("Không tìm thấy đơn mua hàng".into()))?;
     if !warehouse_allowed(&user, wh) {
         return Err(AppError::Forbidden.into());
     }
@@ -662,8 +762,18 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
             err(&mut e, &f("qty"), "Số lượng không được âm");
         }
         if let Some(allowed) = remaining_allowed(pl.qty, pl.received_qty, over).filter(|a| r.qty > *a) {
-            err(&mut e, &f("qty"), format!("SKU {} chỉ được nhận thêm tối đa {} (đặt {}, đã nhận {}, cho vượt {}%)",
-                pl.sku, allowed.normalize(), pl.qty.normalize(), pl.received_qty.normalize(), over.unwrap_or_default().normalize()));
+            err(
+                &mut e,
+                &f("qty"),
+                format!(
+                    "SKU {} chỉ được nhận thêm tối đa {} (đặt {}, đã nhận {}, cho vượt {}%)",
+                    pl.sku,
+                    allowed.normalize(),
+                    pl.qty.normalize(),
+                    pl.received_qty.normalize(),
+                    over.unwrap_or_default().normalize()
+                ),
+            );
         }
         let status = r.stock_status.clone().unwrap_or_else(|| "GOOD".into());
         if !matches!(status.as_str(), "GOOD" | "DEFECTIVE") {
@@ -735,24 +845,40 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     .await?;
     let amount: Decimal = values.iter().map(|(v, rate)| round_dong(*v) + round_dong(*v * *rate)).sum();
     let (posting_date, period_id): (NaiveDate, Option<u64>) =
-        sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?").bind(doc_id).fetch_one(&mut *tx).await?;
-    add_entry(&mut tx, NewEntry {
-        partner_id: supplier,
-        side: "AP",
-        doc_type: "STOCK_RECEIPT",
-        doc_id,
-        doc_code: &code,
-        doc_date: posting_date,
-        due_date: Some(posting_date + Duration::days(term_days.max(0).into())),
-        debit: Decimal::ZERO,
-        credit: amount,
-        description: format!("Nhập kho theo đơn mua {po_code}"),
-        period_id,
-    })
+        sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?")
+            .bind(doc_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    add_entry(
+        &mut tx,
+        NewEntry {
+            partner_id: supplier,
+            side: "AP",
+            doc_type: "STOCK_RECEIPT",
+            doc_id,
+            doc_code: &code,
+            doc_date: posting_date,
+            due_date: Some(posting_date + Duration::days(term_days.max(0).into())),
+            debit: Decimal::ZERO,
+            credit: amount,
+            description: format!("Nhập kho theo đơn mua {po_code}"),
+            period_id,
+        },
+    )
     .await?;
 
-    log_change(&mut *tx, &user.actor, "RECEIVE", "purchase", "purchase_order", id, Some(&po_code), None,
-        Some(json!({ "receipt_id": doc_id, "receipt_code": code, "payable": amount, "request": req }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "RECEIVE",
+        "purchase",
+        "purchase_order",
+        id,
+        Some(&po_code),
+        None,
+        Some(json!({ "receipt_id": doc_id, "receipt_code": code, "payable": amount, "request": req })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -760,7 +886,10 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
 /// Cập nhật trạng thái PO theo số đã nhận (không đụng tới đơn đã đóng / huỷ).
 async fn refresh_status(tx: &mut Transaction<'_, MySql>, id: u64, user_id: u64) -> ApiResult<()> {
     let rows: Vec<(Decimal, Decimal)> =
-        sqlx::query_as("SELECT qty, received_qty FROM purchase_order_lines WHERE po_id = ?").bind(id).fetch_all(&mut **tx).await?;
+        sqlx::query_as("SELECT qty, received_qty FROM purchase_order_lines WHERE po_id = ?")
+            .bind(id)
+            .fetch_all(&mut **tx)
+            .await?;
     sqlx::query(
         "UPDATE purchase_orders SET status = ?, updated_by = ?, version = version + 1
           WHERE id = ? AND status IN ('APPROVED', 'PARTIAL', 'RECEIVED')",
@@ -812,13 +941,20 @@ async fn cancel_receipt(
     .await?;
     if let Some((_, _, credit, open)) = debt {
         if open < credit {
-            return Err(AppError::business("DEBT_SETTLED", "Công nợ của phiếu nhập đã được trả / cấn trừ, không huỷ được phiếu").into());
+            return Err(AppError::business(
+                "DEBT_SETTLED",
+                "Công nợ của phiếu nhập đã được trả / cấn trừ, không huỷ được phiếu",
+            )
+            .into());
         }
     }
 
     let (rev_id, rev_code) = reverse_document(&mut tx, doc_id, Some(user.id)).await?;
     let received: Vec<(Option<u64>, Decimal)> =
-        sqlx::query_as("SELECT source_line_id, qty FROM stock_document_lines WHERE document_id = ?").bind(doc_id).fetch_all(&mut *tx).await?;
+        sqlx::query_as("SELECT source_line_id, qty FROM stock_document_lines WHERE document_id = ?")
+            .bind(doc_id)
+            .fetch_all(&mut *tx)
+            .await?;
     for (line, qty) in received {
         sqlx::query("UPDATE purchase_order_lines SET received_qty = received_qty - ? WHERE id = ? AND po_id = ?")
             .bind(qty)
@@ -831,26 +967,42 @@ async fn cancel_receipt(
 
     if let Some((debt_id, partner, credit, _)) = debt {
         let (posting_date, period_id): (NaiveDate, Option<u64>) =
-            sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?").bind(rev_id).fetch_one(&mut *tx).await?;
+            sqlx::query_as("SELECT posting_date, period_id FROM stock_documents WHERE id = ?")
+                .bind(rev_id)
+                .fetch_one(&mut *tx)
+                .await?;
         // Dòng đảo bên Nợ cấn trừ hết dòng phải trả gốc (đã kiểm chưa trả / cấn trừ gì).
-        let rev_debt = add_entry(&mut tx, NewEntry {
-            partner_id: partner,
-            side: "AP",
-            doc_type: "STOCK_RECEIPT",
-            doc_id: rev_id,
-            doc_code: &rev_code,
-            doc_date: posting_date,
-            due_date: Some(posting_date),
-            debit: credit,
-            credit: Decimal::ZERO,
-            description: format!("Huỷ phiếu nhập {doc_code}"),
-            period_id,
-        })
+        let rev_debt = add_entry(
+            &mut tx,
+            NewEntry {
+                partner_id: partner,
+                side: "AP",
+                doc_type: "STOCK_RECEIPT",
+                doc_id: rev_id,
+                doc_code: &rev_code,
+                doc_date: posting_date,
+                due_date: Some(posting_date),
+                debit: credit,
+                credit: Decimal::ZERO,
+                description: format!("Huỷ phiếu nhập {doc_code}"),
+                period_id,
+            },
+        )
         .await?;
         settle(&mut tx, rev_debt, debt_id, credit, posting_date).await?;
     }
-    log_change(&mut *tx, &user.actor, "CANCEL_RECEIPT", "purchase", "purchase_order", id, Some(&po_code), None,
-        Some(json!({ "receipt_code": doc_code, "reversal_code": rev_code }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL_RECEIPT",
+        "purchase",
+        "purchase_order",
+        id,
+        Some(&po_code),
+        None,
+        Some(json!({ "receipt_code": doc_code, "reversal_code": rev_code })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

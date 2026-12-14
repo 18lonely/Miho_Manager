@@ -118,7 +118,8 @@ mod tests {
     #[test]
     fn order_discount_allocated_by_net_with_remainder_on_biggest() {
         // 100 chia theo 3 dòng bằng nhau: 33 + 33 + 33 = 99, lệch 1 dồn vào dòng lớn nhất (dòng đầu).
-        let (lines, t) = calculate(&[line(1, 1000, 0, 10), line(1, 1000, 0, 10), line(1, 1000, 0, 10)], d(100)).unwrap();
+        let (lines, t) =
+            calculate(&[line(1, 1000, 0, 10), line(1, 1000, 0, 10), line(1, 1000, 0, 10)], d(100)).unwrap();
         let alloc: Vec<_> = lines.iter().map(|l| l.order_discount).collect();
         assert_eq!(alloc, vec![d(34), d(33), d(33)]);
         assert_eq!(lines[0].taxable, d(966));
@@ -137,11 +138,17 @@ mod tests {
 
     #[test]
     fn rounds_each_line_to_dong() {
-        let (lines, _) = calculate(&[LineInput { qty: Decimal::new(15, 1), unit_price: d(333), discount: d(0), tax_rate: Decimal::new(8, 2) }], d(0)).unwrap();
+        let (lines, _) = calculate(
+            &[LineInput { qty: Decimal::new(15, 1), unit_price: d(333), discount: d(0), tax_rate: Decimal::new(8, 2) }],
+            d(0),
+        )
+        .unwrap();
         assert_eq!(lines[0].gross, d(500)); // 499,5 → 500
         assert_eq!(lines[0].tax, d(40));
         // 2,5 đồng → 3 (không làm tròn chẵn về 2)
-        let (lines, _) = calculate(&[LineInput { qty: d(5), unit_price: Decimal::new(5, 1), discount: d(0), tax_rate: d(0) }], d(0)).unwrap();
+        let (lines, _) =
+            calculate(&[LineInput { qty: d(5), unit_price: Decimal::new(5, 1), discount: d(0), tax_rate: d(0) }], d(0))
+                .unwrap();
         assert_eq!(lines[0].gross, d(3));
     }
 }

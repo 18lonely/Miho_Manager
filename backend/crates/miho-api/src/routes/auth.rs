@@ -216,23 +216,43 @@ async fn login(
                 .await?;
         }
         let a = Actor { user_id: Some(user.id), ..actor.clone() };
-        audit::log(&state.db, &a, ActivityEntry {
-            action: "LOGIN_FAILED", module: "auth", entity_type: Some("user"), entity_id: Some(user.id),
-            entity_code: Some(&user.username), before: None, after: Some(json!({ "failures": failures })),
-        })
+        audit::log(
+            &state.db,
+            &a,
+            ActivityEntry {
+                action: "LOGIN_FAILED",
+                module: "auth",
+                entity_type: Some("user"),
+                entity_id: Some(user.id),
+                entity_code: Some(&user.username),
+                before: None,
+                after: Some(json!({ "failures": failures })),
+            },
+        )
         .await?;
         return Err(AppError::BadRequest(LOGIN_FAILED.into()).into());
     }
 
-    sqlx::query("UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = UTC_TIMESTAMP(3) WHERE id = ?")
-        .bind(user.id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = UTC_TIMESTAMP(3) WHERE id = ?",
+    )
+    .bind(user.id)
+    .execute(&state.db)
+    .await?;
     let a = Actor { user_id: Some(user.id), ..actor.clone() };
-    audit::log(&state.db, &a, ActivityEntry {
-        action: "LOGIN", module: "auth", entity_type: Some("user"), entity_id: Some(user.id),
-        entity_code: Some(&user.username), before: None, after: None,
-    })
+    audit::log(
+        &state.db,
+        &a,
+        ActivityEntry {
+            action: "LOGIN",
+            module: "auth",
+            entity_type: Some("user"),
+            entity_id: Some(user.id),
+            entity_code: Some(&user.username),
+            before: None,
+            after: None,
+        },
+    )
     .await?;
     issue_tokens(&state, jar, &user, &a).await
 }
@@ -272,11 +292,12 @@ async fn refresh(
         return Err(AppError::Unauthorized.into());
     }
     // Thu hồi có điều kiện: hai request cùng token chạy song song thì chỉ một bên được cấp token mới.
-    let claimed = sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ? AND revoked_at IS NULL")
-        .bind(token_id)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
+    let claimed =
+        sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ? AND revoked_at IS NULL")
+            .bind(token_id)
+            .execute(&state.db)
+            .await?
+            .rows_affected();
     if claimed == 0 {
         return Err(AppError::Unauthorized.into());
     }
@@ -346,10 +367,19 @@ async fn forgot_password(
     };
     let sent = notify::send(&mut tx, users, &note_msg).await?;
     let a = Actor { user_id: Some(user.id), ..actor };
-    audit::log(&mut *tx, &a, ActivityEntry {
-        action: "FORGOT_PASSWORD", module: "auth", entity_type: Some("user"), entity_id: Some(user.id),
-        entity_code: Some(&user.username), before: None, after: Some(json!({ "note": note, "notified": sent.len() })),
-    })
+    audit::log(
+        &mut *tx,
+        &a,
+        ActivityEntry {
+            action: "FORGOT_PASSWORD",
+            module: "auth",
+            entity_type: Some("user"),
+            entity_id: Some(user.id),
+            entity_code: Some(&user.username),
+            before: None,
+            after: Some(json!({ "note": note, "notified": sent.len() })),
+        },
+    )
     .await?;
     tx.commit().await?;
     notify::publish(&state, &sent).await;
@@ -368,16 +398,27 @@ async fn logout(
             .bind(sha256_hex(c.value()))
             .fetch_optional(&state.db)
             .await?;
-        sqlx::query("UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE token_hash = ? AND revoked_at IS NULL")
-            .bind(sha256_hex(c.value()))
-            .execute(&state.db)
-            .await?;
+        sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE token_hash = ? AND revoked_at IS NULL",
+        )
+        .bind(sha256_hex(c.value()))
+        .execute(&state.db)
+        .await?;
         if let Some((uid,)) = row {
             let a = Actor { user_id: Some(uid), ..actor };
-            audit::log(&state.db, &a, ActivityEntry {
-                action: "LOGOUT", module: "auth", entity_type: Some("user"), entity_id: Some(uid),
-                entity_code: None, before: None, after: None,
-            })
+            audit::log(
+                &state.db,
+                &a,
+                ActivityEntry {
+                    action: "LOGOUT",
+                    module: "auth",
+                    entity_type: Some("user"),
+                    entity_id: Some(uid),
+                    entity_code: None,
+                    before: None,
+                    after: None,
+                },
+            )
             .await?;
         }
     }
@@ -387,10 +428,11 @@ async fn logout(
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<UserInfo>> {
-    let row: (String, bool, Option<u64>) = sqlx::query_as("SELECT full_name, must_change_password, avatar_file_id FROM users WHERE id = ?")
-        .bind(user.id)
-        .fetch_one(&state.db)
-        .await?;
+    let row: (String, bool, Option<u64>) =
+        sqlx::query_as("SELECT full_name, must_change_password, avatar_file_id FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_one(&state.db)
+            .await?;
     let mut permissions: Vec<String> = user.authz.permissions.iter().cloned().collect();
     permissions.sort();
     Ok(Json(UserInfo {
@@ -439,10 +481,19 @@ async fn change_password(
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
-    audit::log(&mut *tx, &user.actor, ActivityEntry {
-        action: "CHANGE_PASSWORD", module: "auth", entity_type: Some("user"), entity_id: Some(user.id),
-        entity_code: Some(&user.username), before: None, after: None,
-    })
+    audit::log(
+        &mut *tx,
+        &user.actor,
+        ActivityEntry {
+            action: "CHANGE_PASSWORD",
+            module: "auth",
+            entity_type: Some("user"),
+            entity_id: Some(user.id),
+            entity_code: Some(&user.username),
+            before: None,
+            after: None,
+        },
+    )
     .await?;
     tx.commit().await?;
 

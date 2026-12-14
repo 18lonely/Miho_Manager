@@ -39,7 +39,13 @@ pub enum Scope {
 
 /// Người dùng đang hoạt động có quyền `perm` trong phạm vi `scope`, trừ `except` (người thao tác).
 /// `admin` = có gửi cho vai trò ADMIN (tự có mọi quyền) hay không, để tránh làm phiền với thông báo tác nghiệp.
-pub async fn recipients(conn: &mut MySqlConnection, perm: &str, scope: Scope, admin: bool, except: Option<u64>) -> sqlx::Result<Vec<u64>> {
+pub async fn recipients(
+    conn: &mut MySqlConnection,
+    perm: &str,
+    scope: Scope,
+    admin: bool,
+    except: Option<u64>,
+) -> sqlx::Result<Vec<u64>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT u.id FROM users u WHERE u.status = 'ACTIVE' AND (EXISTS (
              SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id
@@ -61,7 +67,9 @@ pub async fn recipients(conn: &mut MySqlConnection, perm: &str, scope: Scope, ad
         }
         // Phạm vi rộng nhất là WAREHOUSE (có vai trò WAREHOUSE, không có ALL) thì phải được gán kho.
         Scope::Warehouse(wh) => {
-            qb.push(has_scope("ALL")).push(" OR NOT ").push(has_scope("WAREHOUSE"))
+            qb.push(has_scope("ALL"))
+                .push(" OR NOT ")
+                .push(has_scope("WAREHOUSE"))
                 .push(" OR EXISTS (SELECT 1 FROM user_warehouses uw WHERE uw.user_id = u.id AND uw.warehouse_id = ")
                 .push_bind(wh)
                 .push(")");
@@ -202,7 +210,10 @@ async fn daily_alerts(state: &AppState) -> anyhow::Result<()> {
             let note = Note {
                 kind: "DEBT_OVERDUE",
                 title: format!("Công nợ {label} quá hạn: {} đ", money(amount)),
-                body: Some(format!("{partners} đối tác có công nợ {label} quá hạn tính đến {}", today.format("%d/%m/%Y"))),
+                body: Some(format!(
+                    "{partners} đối tác có công nợ {label} quá hạn tính đến {}",
+                    today.format("%d/%m/%Y")
+                )),
                 link: Some(link.into()),
             };
             sent.extend(to_permission(&mut tx, perm, Scope::Company, true, None, &note).await?);
@@ -231,10 +242,12 @@ async fn daily_alerts(state: &AppState) -> anyhow::Result<()> {
     .bind(today)
     .fetch_all(&mut *tx)
     .await?;
-    let warehouses: Vec<(u64, String)> = sqlx::query_as("SELECT id, name FROM warehouses ORDER BY id").fetch_all(&mut *tx).await?;
+    let warehouses: Vec<(u64, String)> =
+        sqlx::query_as("SELECT id, name FROM warehouses ORDER BY id").fetch_all(&mut *tx).await?;
     for (wh, name) in warehouses {
         let low = low.iter().find(|r| r.0 == wh).map_or(0, |r| r.1);
-        let (expiring, expired) = lots.iter().find(|r| r.0 == wh).map_or((Decimal::ZERO, Decimal::ZERO), |r| (r.1, r.2));
+        let (expiring, expired) =
+            lots.iter().find(|r| r.0 == wh).map_or((Decimal::ZERO, Decimal::ZERO), |r| (r.1, r.2));
         let mut parts = Vec::new();
         if low > 0 {
             parts.push(format!("{low} SKU dưới tồn tối thiểu"));

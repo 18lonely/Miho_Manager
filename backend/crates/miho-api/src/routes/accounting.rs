@@ -122,7 +122,11 @@ fn check_account(req: &mut AccountReq, e: &mut BTreeMap<String, Vec<String>>) {
     }
 }
 
-async fn create_account(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<AccountReq>) -> ApiResult<Json<Account>> {
+async fn create_account(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(mut req): Json<AccountReq>,
+) -> ApiResult<Json<Account>> {
     user.require("accounting.account.create")?;
     let mut e = BTreeMap::new();
     req.code = req.code.trim().to_string();
@@ -178,7 +182,18 @@ async fn create_account(State(state): State<AppState>, user: AuthUser, Json(mut 
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "gl_account", id, Some(&req.code), None, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CREATE",
+        "accounting",
+        "gl_account",
+        id,
+        Some(&req.code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     let row = load_account(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(row))
@@ -208,7 +223,11 @@ async fn update_account(
         .fetch_one(&mut *tx)
         .await?;
         if n > 0 {
-            return Err(AppError::business("ACCOUNT_IN_USE", format!("TK {} đang dùng trong ánh xạ tài khoản", before.code)).into());
+            return Err(AppError::business(
+                "ACCOUNT_IN_USE",
+                format!("TK {} đang dùng trong ánh xạ tài khoản", before.code),
+            )
+            .into());
         }
     }
     sqlx::query("UPDATE gl_accounts SET name = ?, nature = ?, track_partner = ?, is_active = ? WHERE id = ?")
@@ -219,8 +238,18 @@ async fn update_account(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "accounting", "gl_account", id, Some(&before.code), Some(json!(before)), Some(json!(req)))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "accounting",
+        "gl_account",
+        id,
+        Some(&before.code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     let row = load_account(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(row))
@@ -232,11 +261,18 @@ async fn remove_account(State(state): State<AppState>, user: AuthUser, Path(id):
     let mut tx = state.db.begin().await?;
     let a = load_account(&mut tx, id).await?;
     if a.is_system {
-        return Err(AppError::business("ACCOUNT_SYSTEM", "TK mẫu của hệ thống không xoá được, chỉ ngừng sử dụng").into());
+        return Err(
+            AppError::business("ACCOUNT_SYSTEM", "TK mẫu của hệ thống không xoá được, chỉ ngừng sử dụng").into()
+        );
     }
-    let (children,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM gl_accounts WHERE parent_id = ?").bind(id).fetch_one(&mut *tx).await?;
+    let (children,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM gl_accounts WHERE parent_id = ?").bind(id).fetch_one(&mut *tx).await?;
     if children > 0 || account_used(&mut tx, id).await? {
-        return Err(AppError::business("ACCOUNT_IN_USE", format!("TK {} có TK con hoặc đã được dùng, chỉ ngừng sử dụng", a.code)).into());
+        return Err(AppError::business(
+            "ACCOUNT_IN_USE",
+            format!("TK {} có TK con hoặc đã được dùng, chỉ ngừng sử dụng", a.code),
+        )
+        .into());
     }
     sqlx::query("DELETE FROM gl_accounts WHERE id = ?").bind(id).execute(&mut *tx).await?;
     if let Some(p) = a.parent_id {
@@ -248,7 +284,8 @@ async fn remove_account(State(state): State<AppState>, user: AuthUser, Path(id):
         .execute(&mut *tx)
         .await?;
     }
-    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "gl_account", id, Some(&a.code), Some(json!(a)), None).await?;
+    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "gl_account", id, Some(&a.code), Some(json!(a)), None)
+        .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -277,8 +314,9 @@ const MAPPING_SQL: &str = "SELECT m.id, m.event_code, m.description, m.condition
 
 async fn list_mappings(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require("accounting.mapping.view")?;
-    let rows: Vec<MappingRow> =
-        sqlx::query_as(&format!("{MAPPING_SQL} ORDER BY m.event_code, m.priority DESC, m.id")).fetch_all(&state.db).await?;
+    let rows: Vec<MappingRow> = sqlx::query_as(&format!("{MAPPING_SQL} ORDER BY m.event_code, m.priority DESC, m.id"))
+        .fetch_all(&state.db)
+        .await?;
     let events: Vec<Value> = EVENTS.iter().map(|(code, label)| json!({ "code": code, "label": label })).collect();
     Ok(Json(json!({ "events": events, "condition_keys": CONDITION_KEYS, "items": rows })))
 }
@@ -312,10 +350,11 @@ async fn check_mapping(tx: &mut Tx<'_>, req: &MappingReq) -> ApiResult<Option<Va
         cond.insert(k.clone(), v.clone());
     }
     for (field, id) in [("debit_account_id", req.debit_account_id), ("credit_account_id", req.credit_account_id)] {
-        let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM gl_accounts WHERE id = ? AND is_postable = 1 AND is_active = 1")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
+        let ok: Option<(u64,)> =
+            sqlx::query_as("SELECT id FROM gl_accounts WHERE id = ? AND is_postable = 1 AND is_active = 1")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await?;
         if ok.is_none() {
             invalid(&mut e, field, "Chọn TK chi tiết đang sử dụng");
         }
@@ -359,7 +398,11 @@ async fn load_mapping(tx: &mut Tx<'_>, id: u64) -> ApiResult<MappingRow> {
         .ok_or_else(|| AppError::NotFound("Không tìm thấy quy tắc ánh xạ".into()).into())
 }
 
-async fn create_mapping(State(state): State<AppState>, user: AuthUser, Json(req): Json<MappingReq>) -> ApiResult<Json<MappingRow>> {
+async fn create_mapping(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<MappingReq>,
+) -> ApiResult<Json<MappingRow>> {
     user.require("accounting.mapping.update")?;
     if !EVENTS.iter().any(|(c, _)| *c == req.event_code) {
         return Err(AppError::field("event_code", "Chọn nghiệp vụ").into());
@@ -380,7 +423,18 @@ async fn create_mapping(State(state): State<AppState>, user: AuthUser, Json(req)
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    log_change(&mut *tx, &user.actor, "CREATE", "accounting", "account_mapping", id, Some(&req.event_code), None, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CREATE",
+        "accounting",
+        "account_mapping",
+        id,
+        Some(&req.event_code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     let row = load_mapping(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(row))
@@ -411,8 +465,18 @@ async fn update_mapping(
     .execute(&mut *tx)
     .await?;
     require_default(&mut tx, &before.event_code).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "accounting", "account_mapping", id, Some(&before.event_code), Some(json!(before)),
-        Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "accounting",
+        "account_mapping",
+        id,
+        Some(&before.event_code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     let row = load_mapping(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(row))
@@ -424,8 +488,18 @@ async fn remove_mapping(State(state): State<AppState>, user: AuthUser, Path(id):
     let before = load_mapping(&mut tx, id).await?;
     sqlx::query("DELETE FROM account_mappings WHERE id = ?").bind(id).execute(&mut *tx).await?;
     require_default(&mut tx, &before.event_code).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "account_mapping", id, Some(&before.event_code), Some(json!(before)), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "accounting",
+        "account_mapping",
+        id,
+        Some(&before.event_code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -494,10 +568,12 @@ fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
     qb.push(" AND e.entry_date <= ").push_bind(q.to);
     if let Some(a) = q.account_id {
         // TK đã chọn hoặc TK con của nó.
-        qb.push(" AND EXISTS (SELECT 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
-                               JOIN gl_accounts sel ON sel.id = ")
-            .push_bind(a)
-            .push(" WHERE fl.entry_id = e.id AND fa.code LIKE CONCAT(sel.code, '%'))");
+        qb.push(
+            " AND EXISTS (SELECT 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
+                               JOIN gl_accounts sel ON sel.id = ",
+        )
+        .push_bind(a)
+        .push(" WHERE fl.entry_id = e.id AND fa.code LIKE CONCAT(sel.code, '%'))");
     }
     if let Some(text) = non_empty(q.q.as_deref()) {
         // Số bút toán / số chứng từ tìm theo tiền tố; diễn giải vẫn tìm một phần, gói trong khoảng ngày.
@@ -508,7 +584,11 @@ fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
 }
 
 /// Sổ nhật ký chung: bút toán theo ngày, mỗi bút toán kèm các dòng Nợ / Có; tổng phát sinh theo bộ lọc.
-async fn journal(State(state): State<AppState>, user: AuthUser, Query(q): Query<JournalQuery>) -> ApiResult<Json<Value>> {
+async fn journal(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<JournalQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("accounting.journal.view")?;
     check_range(q.from, q.to)?;
     let paging = PageQuery { page: q.page, page_size: q.page_size };
@@ -609,7 +689,11 @@ struct TbRow {
 }
 
 /// Bảng cân đối phát sinh: mọi TK có số dư hoặc phát sinh, TK cha cộng dồn TK con; dòng tổng cộng TK cấp 1.
-async fn trial_balance(State(state): State<AppState>, user: AuthUser, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
+async fn trial_balance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<RangeQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("report.ledger.view")?;
     check_range(q.from, q.to)?;
     let accounts: Vec<(u64, String, String, i8, Option<u64>, bool)> =
@@ -645,9 +729,23 @@ async fn trial_balance(State(state): State<AppState>, user: AuthUser, Query(q): 
         }
         let (opening_debit, opening_credit) = split_balance(t.opening);
         let (closing_debit, closing_credit) = split_balance(t.closing());
-        let row = TbRow { id, code, name, level, is_postable, opening_debit, opening_credit, debit: t.debit, credit: t.credit, closing_debit, closing_credit };
+        let row = TbRow {
+            id,
+            code,
+            name,
+            level,
+            is_postable,
+            opening_debit,
+            opening_credit,
+            debit: t.debit,
+            credit: t.credit,
+            closing_debit,
+            closing_credit,
+        };
         if parent_id.is_none() {
-            for (s, v) in sum.iter_mut().zip([opening_debit, opening_credit, t.debit, t.credit, closing_debit, closing_credit]) {
+            for (s, v) in
+                sum.iter_mut().zip([opening_debit, opening_credit, t.debit, t.credit, closing_debit, closing_credit])
+            {
                 *s += v;
             }
         }
@@ -716,7 +814,9 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
             .bind(&prefix)
             .fetch_optional(&state.db)
             .await?;
-            let (date, entry) = row.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ cái"))?;
+            let (date, entry) = row.ok_or_else(|| {
+                AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại sổ cái")
+            })?;
             Some((date, entry, after))
         }
         None => None,

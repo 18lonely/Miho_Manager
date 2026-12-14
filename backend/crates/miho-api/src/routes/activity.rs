@@ -77,12 +77,17 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
         qb.push(" AND a.created_at >= ").push_bind(d.and_hms_opt(0, 0, 0).map(|t| t - chrono::Duration::hours(7)));
     }
     if let Some(d) = q.to {
-        qb.push(" AND a.created_at < ").push_bind(d.succ_opt().and_then(|n| n.and_hms_opt(0, 0, 0)).map(|t| t - chrono::Duration::hours(7)));
+        qb.push(" AND a.created_at < ")
+            .push_bind(d.succ_opt().and_then(|n| n.and_hms_opt(0, 0, 0)).map(|t| t - chrono::Duration::hours(7)));
     }
 }
 
 /// Phân trang keyset theo id (id tăng theo thời gian ghi), không đếm tổng: bảng nhật ký lớn nhanh nhất hệ thống.
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<CursorPage<Row>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<CursorPage<Row>>> {
     user.require("monitor.activity.view")?;
     let size = PageQuery { page: None, page_size: q.page_size }.size();
     let mut qb = QueryBuilder::<MySql>::new(

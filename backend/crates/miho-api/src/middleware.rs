@@ -16,17 +16,11 @@ use crate::state::AppState;
 pub struct ClientIp(pub IpAddr);
 
 pub fn resolve_client_ip(state: &AppState, req: &Request) -> IpAddr {
-    let peer = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| c.0.ip())
-        .unwrap_or(IpAddr::from([0, 0, 0, 0]));
+    let peer =
+        req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
     if state.trusted_proxy.contains(&peer) {
-        if let Some(ip) = req
-            .headers()
-            .get("x-real-ip")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        if let Some(ip) =
+            req.headers().get("x-real-ip").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<IpAddr>().ok())
         {
             return ip;
         }
@@ -117,10 +111,7 @@ pub fn parse_cidr(s: &str) -> Option<IpNet> {
 
 /// Quy tắc áp cho `ip`: dải cụ thể nhất (prefix dài nhất) chứa IP thắng; cùng độ dài thì theo `rank`.
 pub fn effective_rule(ip: IpAddr, rules: &[IpRule]) -> Option<&IpRule> {
-    rules
-        .iter()
-        .filter(|r| r.net.contains(&ip))
-        .min_by_key(|r| (std::cmp::Reverse(r.net.prefix_len()), r.kind.rank()))
+    rules.iter().filter(|r| r.net.contains(&ip)).min_by_key(|r| (std::cmp::Reverse(r.net.prefix_len()), r.kind.rank()))
 }
 
 /// 403 theo RFC 7807, mã `IP_BLOCKED`.
@@ -212,7 +203,11 @@ mod tests {
 
     #[test]
     fn same_prefix_blacklist_first() {
-        let rules = vec![rule("1.2.3.0/24", IpRuleKind::Trusted), rule("1.2.3.0/24", IpRuleKind::Whitelist), rule("1.2.3.0/24", IpRuleKind::Blacklist)];
+        let rules = vec![
+            rule("1.2.3.0/24", IpRuleKind::Trusted),
+            rule("1.2.3.0/24", IpRuleKind::Whitelist),
+            rule("1.2.3.0/24", IpRuleKind::Blacklist),
+        ];
         assert_eq!(effective_rule("1.2.3.9".parse().unwrap(), &rules).unwrap().kind, IpRuleKind::Blacklist);
         let rules = &rules[..2];
         assert_eq!(effective_rule("1.2.3.9".parse().unwrap(), rules).unwrap().kind, IpRuleKind::Whitelist);

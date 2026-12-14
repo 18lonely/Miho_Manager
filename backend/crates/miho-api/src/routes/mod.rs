@@ -8,8 +8,8 @@ use crate::state::AppState;
 
 pub mod accounting;
 pub mod activity;
-pub mod backups;
 pub mod auth;
+pub mod backups;
 pub mod cash_accounts;
 pub mod cash_vouchers;
 pub mod catalogs;

@@ -72,11 +72,13 @@ struct Period {
 }
 
 async fn load(tx: &mut Tx<'_>, id: u64) -> ApiResult<Period> {
-    sqlx::query_as("SELECT id, code, start_date, end_date, status, cost_method FROM fiscal_periods WHERE id = ? FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Không tìm thấy kỳ kế toán".into()).into())
+    sqlx::query_as(
+        "SELECT id, code, start_date, end_date, status, cost_method FROM fiscal_periods WHERE id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("Không tìm thấy kỳ kế toán".into()).into())
 }
 
 /// Một mục checklist đóng kỳ. `blocking` = không đạt thì không đóng được.
@@ -257,14 +259,26 @@ async fn close(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
         return Err(AppError::business("PERIOD_CHECKLIST", format!("{}: {}", c.label, c.detail)).into());
     }
     let profit = post_period_close(&mut tx, p.id, &p.code, p.end_date, Some(user.id)).await?;
-    sqlx::query("UPDATE fiscal_periods SET status = 'CLOSED', closed_by = ?, closed_at = CURRENT_TIMESTAMP(3) WHERE id = ?")
-        .bind(user.id)
-        .bind(p.id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE fiscal_periods SET status = 'CLOSED', closed_by = ?, closed_at = CURRENT_TIMESTAMP(3) WHERE id = ?",
+    )
+    .bind(user.id)
+    .bind(p.id)
+    .execute(&mut *tx)
+    .await?;
     let result = json!({ "profit": profit });
-    log_change(&mut *tx, &user.actor, "CLOSE", "accounting", "fiscal_period", p.id, Some(&p.code), Some(json!({ "status": "OPEN" })),
-        Some(json!({ "status": "CLOSED", "profit": profit }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CLOSE",
+        "accounting",
+        "fiscal_period",
+        p.id,
+        Some(&p.code),
+        Some(json!({ "status": "OPEN" })),
+        Some(json!({ "status": "CLOSED", "profit": profit })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(result))
 }
@@ -275,7 +289,12 @@ struct ReopenReq {
     reason: String,
 }
 
-async fn reopen(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReopenReq>) -> ApiResult<Json<Value>> {
+async fn reopen(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReopenReq>,
+) -> ApiResult<Json<Value>> {
     user.require("accounting.period.reopen")?;
     let reason = req.reason.trim();
     if reason.is_empty() {
@@ -301,8 +320,18 @@ async fn reopen(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .bind(p.id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "REOPEN", "accounting", "fiscal_period", p.id, Some(&p.code), Some(json!({ "status": "CLOSED" })),
-        Some(json!({ "status": "OPEN", "reason": reason, "removed_entries": removed }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "REOPEN",
+        "accounting",
+        "fiscal_period",
+        p.id,
+        Some(&p.code),
+        Some(json!({ "status": "CLOSED" })),
+        Some(json!({ "status": "OPEN", "reason": reason, "removed_entries": removed })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

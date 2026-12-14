@@ -145,7 +145,11 @@ impl FromRequestParts<AppState> for AuthUser {
         if must_change {
             let path = parts.extensions.get::<OriginalUri>().map(|u| u.0.path().to_string()).unwrap_or_default();
             if !path.starts_with("/api/v1/auth/") {
-                return Err(AppError::business("PASSWORD_CHANGE_REQUIRED", "Bạn cần đổi mật khẩu trước khi sử dụng hệ thống").into());
+                return Err(AppError::business(
+                    "PASSWORD_CHANGE_REQUIRED",
+                    "Bạn cần đổi mật khẩu trước khi sử dụng hệ thống",
+                )
+                .into());
             }
         }
 

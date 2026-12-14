@@ -35,7 +35,11 @@ pub struct ApprovalFacts {
 
 /// % chiết khấu trên cơ sở (0 khi cơ sở bằng 0).
 pub fn discount_percent(discount: Decimal, base: Decimal) -> Decimal {
-    if base.is_zero() { Decimal::ZERO } else { (discount * Decimal::ONE_HUNDRED / base).round_dp(2) }
+    if base.is_zero() {
+        Decimal::ZERO
+    } else {
+        (discount * Decimal::ONE_HUNDRED / base).round_dp(2)
+    }
 }
 
 /// Các quy tắc bị vi phạm: (mã quy tắc như `approval_rules.rule_type`, diễn giải). Rỗng = không cần duyệt.
@@ -43,16 +47,24 @@ pub fn approval_reasons(cfg: &ApprovalConfig, f: &ApprovalFacts) -> Vec<(&'stati
     let mut out = Vec::new();
     if let Some(max) = cfg.max_discount_percent {
         if f.max_discount_percent > max {
-            out.push(("DISCOUNT_PERCENT", format!("Chiết khấu {}% vượt ngưỡng {}%", f.max_discount_percent.normalize(), max.normalize())));
+            out.push((
+                "DISCOUNT_PERCENT",
+                format!("Chiết khấu {}% vượt ngưỡng {}%", f.max_discount_percent.normalize(), max.normalize()),
+            ));
         }
     }
     if cfg.check_credit_limit {
         if let Some((limit, outstanding)) = f.credit {
             if outstanding + f.total > limit {
-                out.push(("CREDIT_LIMIT", format!(
-                    "Dư nợ {} + đơn {} vượt hạn mức nợ {}",
-                    outstanding.normalize(), f.total.normalize(), limit.normalize()
-                )));
+                out.push((
+                    "CREDIT_LIMIT",
+                    format!(
+                        "Dư nợ {} + đơn {} vượt hạn mức nợ {}",
+                        outstanding.normalize(),
+                        f.total.normalize(),
+                        limit.normalize()
+                    ),
+                ));
             }
         }
     }
@@ -80,7 +92,14 @@ pub struct OrderProfit {
 
 impl OrderProfit {
     /// `goods` = tạm tính − CK toàn đơn (tổng giá tính thuế các dòng).
-    pub fn new(goods: Decimal, shipping_fee: Decimal, returned_revenue: Decimal, cogs: Decimal, returned_cogs: Decimal, direct_cost: Decimal) -> Self {
+    pub fn new(
+        goods: Decimal,
+        shipping_fee: Decimal,
+        returned_revenue: Decimal,
+        cogs: Decimal,
+        returned_cogs: Decimal,
+        direct_cost: Decimal,
+    ) -> Self {
         let net_revenue = goods + shipping_fee - returned_revenue;
         let cogs = cogs - returned_cogs;
         let gross_profit = net_revenue - cogs;
@@ -129,7 +148,12 @@ mod tests {
             check_credit_limit: true,
             check_below_cost: true,
         };
-        let ok = ApprovalFacts { max_discount_percent: d(10), total: d(50_000_000), credit: Some((d(60_000_000), d(10_000_000))), below_cost_skus: vec![] };
+        let ok = ApprovalFacts {
+            max_discount_percent: d(10),
+            total: d(50_000_000),
+            credit: Some((d(60_000_000), d(10_000_000))),
+            below_cost_skus: vec![],
+        };
         assert!(approval_reasons(&cfg, &ok).is_empty());
 
         let bad = ApprovalFacts {

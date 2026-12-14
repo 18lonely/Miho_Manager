@@ -96,11 +96,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
             .push("))");
     }
     if let Some(c) = q.category_id {
-        qb.push(
-            " AND p.category_id IN (WITH RECURSIVE c AS (SELECT id FROM product_categories WHERE id = ",
-        )
-        .push_bind(c)
-        .push(" UNION ALL SELECT pc.id FROM product_categories pc JOIN c ON pc.parent_id = c.id) SELECT id FROM c)");
+        qb.push(" AND p.category_id IN (WITH RECURSIVE c AS (SELECT id FROM product_categories WHERE id = ")
+            .push_bind(c)
+            .push(
+                " UNION ALL SELECT pc.id FROM product_categories pc JOIN c ON pc.parent_id = c.id) SELECT id FROM c)",
+            );
     }
     if let Some(b) = q.brand_id {
         qb.push(" AND p.brand_id = ").push_bind(b);
@@ -122,7 +122,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListItem>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListItem>>> {
     user.require("product.product.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM products p");
@@ -303,8 +307,10 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
             .await?;
 
     for v in &mut variants {
-        v.values =
-            attr_order.iter().map(|a| by_variant.get(&v.id).and_then(|m| m.get(a)).cloned().unwrap_or_default()).collect();
+        v.values = attr_order
+            .iter()
+            .map(|a| by_variant.get(&v.id).and_then(|m| m.get(a)).cloned().unwrap_or_default())
+            .collect();
     }
 
     Ok(Detail {
@@ -320,7 +326,12 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
             .collect(),
         images: images
             .into_iter()
-            .map(|(file_id, is_primary)| ImageOut { file_id, is_primary, url: signed_url(state, file_id), thumb_url: thumb_url(state, file_id) })
+            .map(|(file_id, is_primary)| ImageOut {
+                file_id,
+                is_primary,
+                url: signed_url(state, file_id),
+                thumb_url: thumb_url(state, file_id),
+            })
             .collect(),
     })
 }
@@ -499,17 +510,26 @@ pub(crate) fn validate(req: &mut ProductReq) -> Result<u64, AppError> {
             err(&mut e, &format!("variants[{i}].image_file_id"), "Ảnh không có trong danh sách ảnh sản phẩm");
         }
     }
-    if e.is_empty() { Ok(base) } else { Err(AppError::Validation(e)) }
+    if e.is_empty() {
+        Ok(base)
+    } else {
+        Err(AppError::Validation(e))
+    }
 }
 
 /// Lấy id thuộc tính và id giá trị theo tên, chưa có thì thêm (bảng dùng chung cho mọi SP).
-async fn attribute_value_ids(tx: &mut Transaction<'_, MySql>, attrs: &[AttrReq]) -> ApiResult<(Vec<u64>, Vec<Vec<(u64, String)>>)> {
+async fn attribute_value_ids(
+    tx: &mut Transaction<'_, MySql>,
+    attrs: &[AttrReq],
+) -> ApiResult<(Vec<u64>, Vec<Vec<(u64, String)>>)> {
     let mut ids = Vec::with_capacity(attrs.len());
     let mut out = Vec::with_capacity(attrs.len());
     for a in attrs {
         sqlx::query("INSERT IGNORE INTO product_attributes (name) VALUES (?)").bind(&a.name).execute(&mut **tx).await?;
-        let (aid,): (u64,) =
-            sqlx::query_as("SELECT id FROM product_attributes WHERE name = ?").bind(&a.name).fetch_one(&mut **tx).await?;
+        let (aid,): (u64,) = sqlx::query_as("SELECT id FROM product_attributes WHERE name = ?")
+            .bind(&a.name)
+            .fetch_one(&mut **tx)
+            .await?;
         let mut vals = Vec::with_capacity(a.values.len());
         for v in &a.values {
             sqlx::query("INSERT IGNORE INTO product_attribute_values (attribute_id, value) VALUES (?, ?)")
@@ -517,11 +537,12 @@ async fn attribute_value_ids(tx: &mut Transaction<'_, MySql>, attrs: &[AttrReq])
                 .bind(v)
                 .execute(&mut **tx)
                 .await?;
-            let (vid,): (u64,) = sqlx::query_as("SELECT id FROM product_attribute_values WHERE attribute_id = ? AND value = ?")
-                .bind(aid)
-                .bind(v)
-                .fetch_one(&mut **tx)
-                .await?;
+            let (vid,): (u64,) =
+                sqlx::query_as("SELECT id FROM product_attribute_values WHERE attribute_id = ? AND value = ?")
+                    .bind(aid)
+                    .bind(v)
+                    .fetch_one(&mut **tx)
+                    .await?;
             vals.push((vid, v.clone()));
         }
         ids.push(aid);
@@ -531,7 +552,13 @@ async fn attribute_value_ids(tx: &mut Transaction<'_, MySql>, attrs: &[AttrReq])
 }
 
 /// Ghi toàn bộ phần con của SP (ĐVT, biến thể, ảnh) trong giao dịch.
-async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &str, base: u64, req: &ProductReq) -> ApiResult<()> {
+async fn save_children(
+    tx: &mut Transaction<'_, MySql>,
+    product_id: u64,
+    code: &str,
+    base: u64,
+    req: &ProductReq,
+) -> ApiResult<()> {
     // ĐVT: dòng cơ sở (hệ số 1) + các ĐVT quy đổi. ĐVT cơ sở là mặc định khi không chọn ĐVT khác.
     sqlx::query("DELETE FROM product_units WHERE product_id = ?").bind(product_id).execute(&mut **tx).await?;
     sqlx::query(
@@ -569,10 +596,14 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
     let mut wanted: HashMap<Vec<u64>, &VariantReq> = HashMap::new();
     for (i, v) in req.variants.iter().enumerate() {
         if v.values.len() != attr_vals.len() {
-            return Err(AppError::field(&format!("variants[{i}].values"), "Biến thể không khớp danh sách thuộc tính").into());
+            return Err(
+                AppError::field(&format!("variants[{i}].values"), "Biến thể không khớp danh sách thuộc tính").into()
+            );
         }
         let key: Option<Vec<u64>> = v.values.iter().enumerate().map(|(j, x)| value_id(j, x)).collect();
-        let key = key.ok_or_else(|| AppError::field(&format!("variants[{i}].values"), "Giá trị thuộc tính không có trong danh sách"))?;
+        let key = key.ok_or_else(|| {
+            AppError::field(&format!("variants[{i}].values"), "Giá trị thuộc tính không có trong danh sách")
+        })?;
         wanted.insert(key, v);
     }
 
@@ -597,7 +628,8 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
     let mut existing: HashMap<Vec<u64>, u64> = HashMap::new();
     let mut stale: Vec<u64> = Vec::new();
     for (vid, m) in existing_vals {
-        let key: Option<Vec<u64>> = if m.len() == attr_ids.len() { attr_ids.iter().map(|a| m.get(a).copied()).collect() } else { None };
+        let key: Option<Vec<u64>> =
+            if m.len() == attr_ids.len() { attr_ids.iter().map(|a| m.get(a).copied()).collect() } else { None };
         match key {
             Some(k) => {
                 existing.insert(k, vid);
@@ -612,9 +644,10 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
     for vid in stale {
         sqlx::query("DELETE FROM product_variants WHERE id = ?").bind(vid).execute(&mut **tx).await.map_err(|e| {
             match AppError::from(e) {
-                AppError::Conflict(_) => {
-                    AppError::business("VARIANT_IN_USE", "Không xoá được biến thể đã phát sinh chứng từ / bảng giá; hãy chuyển sang Ngừng bán")
-                }
+                AppError::Conflict(_) => AppError::business(
+                    "VARIANT_IN_USE",
+                    "Không xoá được biến thể đã phát sinh chứng từ / bảng giá; hãy chuyển sang Ngừng bán",
+                ),
                 other => other,
             }
         })?;
@@ -629,10 +662,11 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
         let sku = r.and_then(|r| r.sku.clone()).unwrap_or_else(|| default_sku(code, &values));
         let barcode = r.and_then(|r| r.barcode.clone());
         let name = variant_name(&req.name, &values);
-        let search: String = normalize_search(&format!("{code} {} {sku} {} {name}", req.name, barcode.as_deref().unwrap_or("")))
-            .chars()
-            .take(1024)
-            .collect();
+        let search: String =
+            normalize_search(&format!("{code} {} {sku} {} {name}", req.name, barcode.as_deref().unwrap_or("")))
+                .chars()
+                .take(1024)
+                .collect();
         let price = r.map(|r| r.list_price).unwrap_or_default();
         let active = r.is_none_or(|r| r.is_active);
         let vid = match existing.get(&key) {
@@ -708,7 +742,11 @@ async fn save_children(tx: &mut Transaction<'_, MySql>, product_id: u64, code: &
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<ProductReq>) -> ApiResult<Json<Detail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(mut req): Json<ProductReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("product.product.create")?;
     let base = validate(&mut req)?;
     let mut tx = state.db.begin().await?;
@@ -718,7 +756,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
 }
 
 /// Ghi một SP mới đã qua `validate` (cấp mã nếu chưa nhập) cùng ĐVT / biến thể / ảnh và nhật ký; dùng cho thêm mới và import.
-pub(crate) async fn insert(tx: &mut Transaction<'_, MySql>, user: &AuthUser, base: u64, mut req: ProductReq) -> ApiResult<u64> {
+pub(crate) async fn insert(
+    tx: &mut Transaction<'_, MySql>,
+    user: &AuthUser,
+    base: u64,
+    mut req: ProductReq,
+) -> ApiResult<u64> {
     let code = match &req.code {
         Some(c) => c.clone(),
         None => next_number(tx, "PRODUCT").await?,
@@ -763,7 +806,9 @@ async fn update(
         return Err(AppError::Conflict("Sản phẩm đã được người khác cập nhật, vui lòng tải lại".into()).into());
     }
     // Đổi ĐVT cơ sở / kiểu theo dõi sau khi có chứng từ kho sẽ làm sai số lượng và lô/serial đã ghi.
-    if base != before.product.base_unit_id || req.tracking_type.as_deref() != Some(before.product.tracking_type.as_str()) {
+    if base != before.product.base_unit_id
+        || req.tracking_type.as_deref() != Some(before.product.tracking_type.as_str())
+    {
         let (used,): (i64,) = sqlx::query_as(
             "SELECT COUNT(*) FROM stock_document_lines l JOIN product_variants v ON v.id = l.variant_id WHERE v.product_id = ?",
         )
@@ -809,8 +854,18 @@ async fn update(
     }
     save_children(&mut tx, id, &code, base, &req).await?;
     req.code = Some(code.clone());
-    log_change(&mut *tx, &user.actor, "UPDATE", "product", "product", id, Some(&code), Some(json!(before)), Some(json!(req)))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "product",
+        "product",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -822,8 +877,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM product_variants WHERE product_id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM products WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "product", "product", id, Some(&before.product.code), Some(json!(before)), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "product",
+        "product",
+        id,
+        Some(&before.product.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -837,7 +902,10 @@ struct StockSetting {
     min_qty: Option<Decimal>,
 }
 
-async fn read_stock_settings<'e, E: sqlx::MySqlExecutor<'e>>(exec: E, variant_id: u64) -> sqlx::Result<Vec<StockSetting>> {
+async fn read_stock_settings<'e, E: sqlx::MySqlExecutor<'e>>(
+    exec: E,
+    variant_id: u64,
+) -> sqlx::Result<Vec<StockSetting>> {
     sqlx::query_as(
         "SELECT w.id AS warehouse_id, l.location_id, m.min_qty
            FROM warehouses w
@@ -852,7 +920,11 @@ async fn read_stock_settings<'e, E: sqlx::MySqlExecutor<'e>>(exec: E, variant_id
     .await
 }
 
-async fn get_stock_settings(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
+async fn get_stock_settings(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+) -> ApiResult<Json<Value>> {
     user.require("product.product.view")?;
     Ok(Json(json!({ "items": read_stock_settings(&state.db, id).await? })))
 }
@@ -884,13 +956,16 @@ async fn put_stock_settings(
             return Err(AppError::field(&format!("items[{i}].min_qty"), "Tồn tối thiểu không được âm").into());
         }
         if let Some(loc) = s.location_id {
-            let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM warehouse_locations WHERE id = ? AND warehouse_id = ?")
-                .bind(loc)
-                .bind(s.warehouse_id)
-                .fetch_optional(&state.db)
-                .await?;
+            let ok: Option<(u64,)> =
+                sqlx::query_as("SELECT id FROM warehouse_locations WHERE id = ? AND warehouse_id = ?")
+                    .bind(loc)
+                    .bind(s.warehouse_id)
+                    .fetch_optional(&state.db)
+                    .await?;
             if ok.is_none() {
-                return Err(AppError::field(&format!("items[{i}].location_id"), "Vị trí không thuộc kho đã chọn").into());
+                return Err(
+                    AppError::field(&format!("items[{i}].location_id"), "Vị trí không thuộc kho đã chọn").into()
+                );
             }
         }
     }
@@ -916,8 +991,18 @@ async fn put_stock_settings(
                 .await?;
         }
     }
-    log_change(&mut *tx, &user.actor, "UPDATE", "product", "variant_stock_settings", id, Some(&sku), Some(json!(before)),
-        Some(json!(req.items))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "product",
+        "variant_stock_settings",
+        id,
+        Some(&sku),
+        Some(json!(before)),
+        Some(json!(req.items)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

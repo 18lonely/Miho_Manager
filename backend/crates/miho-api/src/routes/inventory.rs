@@ -97,9 +97,13 @@ fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "b.warehouse_id");
     if let Some(s) = non_empty(q.q.as_deref()) {
-        qb.push(" AND (v.search_text LIKE ").push_bind(like_pattern(&normalize_search(s)))
-            .push(" OR v.barcode = ").push_bind(s.trim().to_string())
-            .push(" OR lo.lot_no = ").push_bind(s.trim().to_string()).push(")");
+        qb.push(" AND (v.search_text LIKE ")
+            .push_bind(like_pattern(&normalize_search(s)))
+            .push(" OR v.barcode = ")
+            .push_bind(s.trim().to_string())
+            .push(" OR lo.lot_no = ")
+            .push_bind(s.trim().to_string())
+            .push(")");
     }
     if let Some(w) = q.warehouse_id {
         qb.push(" AND b.warehouse_id = ").push_bind(w);
@@ -109,11 +113,15 @@ fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user
     }
     match q.alert.as_deref() {
         Some("low") => {
-            qb.push(format!(" AND b.stock_status = 'GOOD' AND ms.min_qty IS NOT NULL AND COALESCE({WH_GOOD}, 0) < ms.min_qty"));
+            qb.push(format!(
+                " AND b.stock_status = 'GOOD' AND ms.min_qty IS NOT NULL AND COALESCE({WH_GOOD}, 0) < ms.min_qty"
+            ));
         }
         Some("expiring") => {
-            qb.push(" AND b.qty_on_hand > 0 AND lo.exp_date >= ").push_bind(today)
-                .push(" AND lo.exp_date <= DATE_ADD(").push_bind(today)
+            qb.push(" AND b.qty_on_hand > 0 AND lo.exp_date >= ")
+                .push_bind(today)
+                .push(" AND lo.exp_date <= DATE_ADD(")
+                .push_bind(today)
                 .push(", INTERVAL COALESCE(p.expiry_warning_days, 0) DAY)");
         }
         Some("expired") => {
@@ -146,7 +154,11 @@ const BALANCE_FROM: &str = " FROM stock_balances b
     LEFT JOIN warehouse_locations loc ON loc.id = vl.location_id
     LEFT JOIN variant_min_stocks ms ON ms.variant_id = b.variant_id AND ms.warehouse_id = b.warehouse_id";
 
-async fn balances(State(state): State<AppState>, user: AuthUser, Query(q): Query<BalanceQuery>) -> ApiResult<Json<Page<BalanceItem>>> {
+async fn balances(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<BalanceQuery>,
+) -> ApiResult<Json<Page<BalanceItem>>> {
     user.require("inventory.stock.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let today = vn_date(Utc::now());
@@ -167,7 +179,10 @@ async fn balances(State(state): State<AppState>, user: AuthUser, Query(q): Query
                 CAST({cost_expr} AS DECIMAL(19,4)) AS unit_cost{BALANCE_FROM}"
     ));
     push_balance_filters(&mut qb, &q, &user, today);
-    qb.push(" ORDER BY v.sku, w.code, lo.exp_date, b.id LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(" ORDER BY v.sku, w.code, lo.exp_date, b.id LIMIT ")
+        .push_bind(pq.size())
+        .push(" OFFSET ")
+        .push_bind(pq.offset());
     let rows = qb.build_query_as::<BalanceRow>().fetch_all(&state.db).await?;
     let items = rows
         .into_iter()
@@ -255,7 +270,11 @@ fn push_card_filters(qb: &mut QueryBuilder<'_, MySql>, q: &CardQuery, user: &Aut
 
 /// Thẻ kho phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước, `LIMIT n + 1`, không đếm tổng.
 /// Tồn luỹ kế đầu trang = tổng phát sinh tới hết dòng con trỏ (tồn đầu kỳ + phát sinh trong kỳ trước con trỏ).
-async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Query<CardQuery>) -> ApiResult<Json<Value>> {
+async fn stock_card(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<CardQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("inventory.stock.view")?;
     if q.warehouse_id.is_some_and(|w| !warehouse_allowed(&user, w)) {
         return Err(AppError::Forbidden.into());
@@ -279,7 +298,9 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
                     .bind(q.variant_id)
                     .fetch_optional(&state.db)
                     .await?;
-            let date = date.ok_or_else(|| AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại thẻ kho"))?;
+            let date = date.ok_or_else(|| {
+                AppError::business("CURSOR_INVALID", "Con trỏ trang không hợp lệ, hãy tải lại thẻ kho")
+            })?;
             Some((date, id))
         }
         None => None,
@@ -365,7 +386,13 @@ async fn stock_card(State(state): State<AppState>, user: AuthUser, Query(q): Que
 // ---------------------------------------------------------------- lô / serial cho phiếu xuất
 
 fn require_pick(user: &AuthUser) -> ApiResult<()> {
-    let perms = ["inventory.stock.view", "inventory.issue.create", "inventory.issue.update", "inventory.damage.create", "inventory.damage.update"];
+    let perms = [
+        "inventory.stock.view",
+        "inventory.issue.create",
+        "inventory.issue.update",
+        "inventory.damage.create",
+        "inventory.damage.update",
+    ];
     if perms.iter().any(|p| user.can(p)) {
         Ok(())
     } else {
@@ -428,7 +455,11 @@ async fn serials(State(state): State<AppState>, user: AuthUser, Query(q): Query<
     }
     let status = if q.stock_status.as_deref() == Some("DEFECTIVE") { "DEFECTIVE" } else { "IN_STOCK" };
     let mut qb = QueryBuilder::<MySql>::new("SELECT id, serial_no FROM serials WHERE status = ");
-    qb.push_bind(status).push(" AND variant_id = ").push_bind(q.variant_id).push(" AND warehouse_id = ").push_bind(q.warehouse_id);
+    qb.push_bind(status)
+        .push(" AND variant_id = ")
+        .push_bind(q.variant_id)
+        .push(" AND warehouse_id = ")
+        .push_bind(q.warehouse_id);
     if let Some(l) = q.lot_id {
         qb.push(" AND lot_id = ").push_bind(l);
     }

@@ -167,9 +167,10 @@ async fn overview(State(state): State<AppState>, user: AuthUser) -> ApiResult<Js
 async fn run_now(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require("monitor.backup.run")?;
     let mut tx = state.db.begin().await?;
-    let busy: Option<(u64,)> = sqlx::query_as("SELECT id FROM backup_runs WHERE status IN ('QUEUED', 'RUNNING') LIMIT 1 FOR UPDATE")
-        .fetch_optional(&mut *tx)
-        .await?;
+    let busy: Option<(u64,)> =
+        sqlx::query_as("SELECT id FROM backup_runs WHERE status IN ('QUEUED', 'RUNNING') LIMIT 1 FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
     if busy.is_some() {
         return Err(AppError::business("BACKUP_BUSY", "Đang có lượt sao lưu chờ chạy hoặc đang chạy").into());
     }
@@ -184,7 +185,18 @@ async fn run_now(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
     .execute(&mut *tx)
     .await?
     .last_insert_id();
-    log_change(&mut *tx, &user.actor, "RUN", "monitor", "backup_run", id, None, None, Some(json!({ "status": "QUEUED" }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "RUN",
+        "monitor",
+        "backup_run",
+        id,
+        None,
+        None,
+        Some(json!({ "status": "QUEUED" })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id })))
 }
@@ -192,27 +204,44 @@ async fn run_now(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
 async fn restore_check(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Value>> {
     user.require("monitor.backup.restore")?;
     let mut tx = state.db.begin().await?;
-    let run: (String, Option<String>) = sqlx::query_as("SELECT status, location FROM backup_runs WHERE id = ? FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Không tìm thấy lượt sao lưu".into()))?;
+    let run: (String, Option<String>) =
+        sqlx::query_as("SELECT status, location FROM backup_runs WHERE id = ? FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Không tìm thấy lượt sao lưu".into()))?;
     if run.0 != "SUCCESS" || !file_exists(run.1.as_deref()).await {
-        return Err(AppError::business("BACKUP_NOT_RESTORABLE", "Chỉ kiểm tra được bản sao lưu thành công còn file trên máy chủ").into());
+        return Err(AppError::business(
+            "BACKUP_NOT_RESTORABLE",
+            "Chỉ kiểm tra được bản sao lưu thành công còn file trên máy chủ",
+        )
+        .into());
     }
     let busy: Option<(u64,)> =
         sqlx::query_as("SELECT id FROM backup_runs WHERE restore_status IN ('QUEUED', 'RUNNING') LIMIT 1 FOR UPDATE")
             .fetch_optional(&mut *tx)
             .await?;
     if busy.is_some() {
-        return Err(AppError::business("BACKUP_BUSY", "Đang có một lượt kiểm tra khôi phục chờ chạy hoặc đang chạy").into());
+        return Err(
+            AppError::business("BACKUP_BUSY", "Đang có một lượt kiểm tra khôi phục chờ chạy hoặc đang chạy").into()
+        );
     }
     sqlx::query("UPDATE backup_runs SET restore_status = 'QUEUED', restore_note = NULL WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "RESTORE_CHECK", "monitor", "backup_run", id, None, None, Some(json!({ "restore_status": "QUEUED" })))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "RESTORE_CHECK",
+        "monitor",
+        "backup_run",
+        id,
+        None,
+        None,
+        Some(json!({ "restore_status": "QUEUED" })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id })))
 }
@@ -220,11 +249,12 @@ async fn restore_check(State(state): State<AppState>, user: AuthUser, Path(id): 
 async fn download(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Response> {
     user.require("monitor.backup.download")?;
     let gone = || AppError::NotFound("File sao lưu không còn trên máy chủ (đã xoá theo hạn lưu giữ)".into());
-    let (loc,): (Option<String>,) = sqlx::query_as("SELECT location FROM backup_runs WHERE id = ? AND status = 'SUCCESS'")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Không tìm thấy bản sao lưu".into()))?;
+    let (loc,): (Option<String>,) =
+        sqlx::query_as("SELECT location FROM backup_runs WHERE id = ? AND status = 'SUCCESS'")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Không tìm thấy bản sao lưu".into()))?;
     let loc = loc.ok_or_else(gone)?;
     let name = safe_location(&loc).ok_or_else(gone)?.to_string();
     let file = tokio::fs::File::open(&loc).await.map_err(|_| gone())?;
@@ -297,7 +327,12 @@ async fn alerts(state: &AppState) -> anyhow::Result<()> {
     for (id, status, error, restore_note) in failed {
         sqlx::query("UPDATE backup_runs SET alerted = 1 WHERE id = ?").bind(id).execute(&mut *tx).await?;
         let note = if status == "FAILED" {
-            Note { kind: "BACKUP_FAILED", title: format!("Sao lưu #{id} lỗi"), body: short(error), link: Some("/monitor/backups".into()) }
+            Note {
+                kind: "BACKUP_FAILED",
+                title: format!("Sao lưu #{id} lỗi"),
+                body: short(error),
+                link: Some("/monitor/backups".into()),
+            }
         } else {
             Note {
                 kind: "BACKUP_FAILED",
@@ -319,7 +354,10 @@ async fn alerts(state: &AppState) -> anyhow::Result<()> {
     let stale = last_ok.is_none_or(|t| Utc::now() - t > chrono::Duration::hours(STALE_HOURS));
     if active > 0 && stale && once_today(state, "backup-stale").await {
         let body = match last_ok {
-            Some(t) => format!("Bản sao lưu thành công gần nhất lúc {}", t.with_timezone(&miho_core::sequence::vn_offset()).format("%H:%M %d/%m/%Y")),
+            Some(t) => format!(
+                "Bản sao lưu thành công gần nhất lúc {}",
+                t.with_timezone(&miho_core::sequence::vn_offset()).format("%H:%M %d/%m/%Y")
+            ),
             None => "Chưa có bản sao lưu thành công nào. Kiểm tra dịch vụ backup".into(),
         };
         let note = Note {
@@ -373,7 +411,10 @@ mod tests {
 
     #[test]
     fn only_serves_files_in_backup_dir() {
-        assert_eq!(safe_location("/backups/db/miho-20261208-010000.sql.gz.enc"), Some("miho-20261208-010000.sql.gz.enc"));
+        assert_eq!(
+            safe_location("/backups/db/miho-20261208-010000.sql.gz.enc"),
+            Some("miho-20261208-010000.sql.gz.enc")
+        );
         assert_eq!(safe_location("/backups/db/../../etc/passwd"), None);
         assert_eq!(safe_location("/backups/db/sub/x"), None);
         assert_eq!(safe_location("/etc/passwd"), None);

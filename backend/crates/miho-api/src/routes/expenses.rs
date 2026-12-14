@@ -140,10 +140,14 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
            FROM expenses x JOIN expense_categories c ON c.id = x.category_id LEFT JOIN partners p ON p.id = x.partner_id",
     );
     push_filter(&mut qb, &q);
-    let (total, sum_amount, sum_vat, sum_total): (i64, Decimal, Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
+    let (total, sum_amount, sum_vat, sum_total): (i64, Decimal, Decimal, Decimal) =
+        qb.build_query_as().fetch_one(&state.db).await?;
     let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
     push_filter(&mut qb, &q);
-    qb.push(" ORDER BY x.expense_date DESC, x.id DESC LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
+    qb.push(" ORDER BY x.expense_date DESC, x.id DESC LIMIT ")
+        .push_bind(paging.size())
+        .push(" OFFSET ")
+        .push_bind(paging.offset());
     let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(ListOut { page: Page::new(rows, total, &paging), sum_amount, sum_vat, sum_total }))
 }
@@ -285,7 +289,13 @@ async fn validate(tx: &mut Tx<'_>, req: &mut ExpReq) -> ApiResult<()> {
         _ => {}
     }
     if let Some(d) = req.department_id {
-        if !exists(tx, "SELECT EXISTS(SELECT 1 FROM departments WHERE id = ? AND is_active = 1 AND deleted_at IS NULL)", d).await? {
+        if !exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM departments WHERE id = ? AND is_active = 1 AND deleted_at IS NULL)",
+            d,
+        )
+        .await?
+        {
             err(&mut e, "department_id", "Không tìm thấy bộ phận đang dùng");
         }
     }
@@ -300,7 +310,8 @@ async fn validate(tx: &mut Tx<'_>, req: &mut ExpReq) -> ApiResult<()> {
             match req.partner_id {
                 None => err(&mut e, "partner_id", "Ghi nợ phải trả: chọn nhà cung cấp"),
                 Some(p) => {
-                    let sql = "SELECT EXISTS(SELECT 1 FROM partners WHERE id = ? AND status = 'ACTIVE' AND is_supplier = 1)";
+                    let sql =
+                        "SELECT EXISTS(SELECT 1 FROM partners WHERE id = ? AND status = 'ACTIVE' AND is_supplier = 1)";
                     if !exists(tx, sql, p).await? {
                         err(&mut e, "partner_id", "Không tìm thấy nhà cung cấp đang hoạt động");
                     }
@@ -314,14 +325,17 @@ async fn validate(tx: &mut Tx<'_>, req: &mut ExpReq) -> ApiResult<()> {
                 }
             }
             if req.cash_account_id.is_none() {
-                let row: Option<(u64,)> =
-                    sqlx::query_as("SELECT id FROM cash_accounts WHERE is_active = 1 AND is_default = 1 ORDER BY id LIMIT 1")
-                        .fetch_optional(&mut **tx)
-                        .await?;
+                let row: Option<(u64,)> = sqlx::query_as(
+                    "SELECT id FROM cash_accounts WHERE is_active = 1 AND is_default = 1 ORDER BY id LIMIT 1",
+                )
+                .fetch_optional(&mut **tx)
+                .await?;
                 req.cash_account_id = row.map(|(a,)| a);
             }
             let ok = match req.cash_account_id {
-                Some(a) => exists(tx, "SELECT EXISTS(SELECT 1 FROM cash_accounts WHERE id = ? AND is_active = 1)", a).await?,
+                Some(a) => {
+                    exists(tx, "SELECT EXISTS(SELECT 1 FROM cash_accounts WHERE id = ? AND is_active = 1)", a).await?
+                }
                 None => false,
             };
             if !ok {
@@ -402,7 +416,20 @@ struct Locked {
 }
 
 async fn lock(tx: &mut Tx<'_>, id: u64, allowed: &str) -> ApiResult<Locked> {
-    type LockRow = (String, NaiveDate, u64, Option<u64>, Option<u64>, String, Decimal, String, Option<u64>, Option<u64>, String, u32);
+    type LockRow = (
+        String,
+        NaiveDate,
+        u64,
+        Option<u64>,
+        Option<u64>,
+        String,
+        Decimal,
+        String,
+        Option<u64>,
+        Option<u64>,
+        String,
+        u32,
+    );
     let row: Option<LockRow> = sqlx::query_as(
         "SELECT code, expense_date, category_id, employee_id, partner_id, description, total_amount, settle_mode, cash_account_id,
                 cash_voucher_id, status, version
@@ -411,8 +438,20 @@ async fn lock(tx: &mut Tx<'_>, id: u64, allowed: &str) -> ApiResult<Locked> {
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
-    let (code, expense_date, category_id, employee_id, partner_id, description, total_amount, settle_mode, cash_account_id, cash_voucher_id, status, version) =
-        row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu chi phí".into()))?;
+    let (
+        code,
+        expense_date,
+        category_id,
+        employee_id,
+        partner_id,
+        description,
+        total_amount,
+        settle_mode,
+        cash_account_id,
+        cash_voucher_id,
+        status,
+        version,
+    ) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu chi phí".into()))?;
     if status != allowed {
         return Err(AppError::Conflict(format!("Phiếu {code} đang ở trạng thái không cho phép thao tác này")).into());
     }
@@ -431,7 +470,12 @@ async fn lock(tx: &mut Tx<'_>, id: u64, allowed: &str) -> ApiResult<Locked> {
     })
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<ExpReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<ExpReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("expense.expense.update")?;
     let mut tx = state.db.begin().await?;
     let x = lock(&mut tx, id, "DRAFT").await?;
@@ -441,7 +485,8 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     validate(&mut tx, &mut req).await?;
     write(&mut tx, id, &req).await?;
     sqlx::query("UPDATE expenses SET version = version + 1 WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "expense", "expense", id, Some(&x.code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "UPDATE", "expense", "expense", id, Some(&x.code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -466,14 +511,17 @@ async fn post_expense(State(state): State<AppState>, user: AuthUser, Path(id): P
     // Kiểm TK chi phí trước khi lập phiếu chi / công nợ.
     let account = journal::expense_account(&mut tx, x.category_id).await?;
     let voucher = if x.settle_mode == "PAY_NOW" {
-        let cash_account_id = x.cash_account_id.ok_or_else(|| AppError::field("cash_account_id", "Chi ngay: chọn quỹ chi tiền"))?;
+        let cash_account_id =
+            x.cash_account_id.ok_or_else(|| AppError::field("cash_account_id", "Chi ngay: chọn quỹ chi tiền"))?;
         let (category,): (u64,) = sqlx::query_as(
             "SELECT v.id FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id WHERE t.code = 'CASH_OUT_TYPE' AND v.code = 'EXPENSE'",
         )
         .fetch_one(&mut *tx)
         .await?;
         let receiver: Option<(String,)> = match x.partner_id {
-            Some(p) => sqlx::query_as("SELECT name FROM partners WHERE id = ?").bind(p).fetch_optional(&mut *tx).await?,
+            Some(p) => {
+                sqlx::query_as("SELECT name FROM partners WHERE id = ?").bind(p).fetch_optional(&mut *tx).await?
+            }
             None => None,
         };
         let (object_type, employee_id) = match (x.employee_id, &receiver) {
@@ -481,39 +529,49 @@ async fn post_expense(State(state): State<AppState>, user: AuthUser, Path(id): P
             _ => ("OTHER", None),
         };
         Some(
-            create_in_tx(&mut tx, &user, VoucherReq {
-                voucher_type: "PAYMENT".into(),
-                cash_account_id,
-                category_id: Some(category),
-                doc_date: Some(x.expense_date),
-                object_type: Some(object_type.into()),
-                employee_id,
-                payer_receiver_name: receiver.map(|(n,)| n),
-                reason: format!("Chi phí {}: {}", x.code, x.description).chars().take(500).collect(),
-                amount: x.total_amount,
-                counter_account_id: Some(account),
-                post: true,
-                ..Default::default()
-            })
+            create_in_tx(
+                &mut tx,
+                &user,
+                VoucherReq {
+                    voucher_type: "PAYMENT".into(),
+                    cash_account_id,
+                    category_id: Some(category),
+                    doc_date: Some(x.expense_date),
+                    object_type: Some(object_type.into()),
+                    employee_id,
+                    payer_receiver_name: receiver.map(|(n,)| n),
+                    reason: format!("Chi phí {}: {}", x.code, x.description).chars().take(500).collect(),
+                    amount: x.total_amount,
+                    counter_account_id: Some(account),
+                    post: true,
+                    ..Default::default()
+                },
+            )
             .await?,
         )
     } else {
-        let partner = x.partner_id.ok_or_else(|| AppError::field("partner_id", "Ghi nợ phải trả: chọn nhà cung cấp"))?;
-        let (days,): (i32,) =
-            sqlx::query_as("SELECT supplier_payment_term_days FROM partners WHERE id = ?").bind(partner).fetch_one(&mut *tx).await?;
-        add_entry(&mut tx, NewEntry {
-            partner_id: partner,
-            side: "AP",
-            doc_type: "EXPENSE",
-            doc_id: id,
-            doc_code: &x.code,
-            doc_date: x.expense_date,
-            due_date: Some(x.expense_date + Duration::days(days.max(0).into())),
-            debit: Decimal::ZERO,
-            credit: x.total_amount,
-            description: format!("Chi phí {}: {}", x.code, x.description),
-            period_id: Some(period_id),
-        })
+        let partner =
+            x.partner_id.ok_or_else(|| AppError::field("partner_id", "Ghi nợ phải trả: chọn nhà cung cấp"))?;
+        let (days,): (i32,) = sqlx::query_as("SELECT supplier_payment_term_days FROM partners WHERE id = ?")
+            .bind(partner)
+            .fetch_one(&mut *tx)
+            .await?;
+        add_entry(
+            &mut tx,
+            NewEntry {
+                partner_id: partner,
+                side: "AP",
+                doc_type: "EXPENSE",
+                doc_id: id,
+                doc_code: &x.code,
+                doc_date: x.expense_date,
+                due_date: Some(x.expense_date + Duration::days(days.max(0).into())),
+                debit: Decimal::ZERO,
+                credit: x.total_amount,
+                description: format!("Chi phí {}: {}", x.code, x.description),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
         None
     };
@@ -539,9 +597,15 @@ struct CancelReq {
     reason: Option<String>,
 }
 
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<CancelReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("expense.expense.cancel")?;
-    let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
+    let reason =
+        non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
     let mut tx = state.db.begin().await?;
     let x = lock(&mut tx, id, "POSTED").await?;
     let debts: Vec<(u64, u64, Decimal, Decimal)> = sqlx::query_as(
@@ -557,19 +621,22 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let today = vn_date(Utc::now());
     let (period_id, _) = open_period(&mut tx, today).await?;
     for (entry, partner, credit, _) in debts {
-        let rev = add_entry(&mut tx, NewEntry {
-            partner_id: partner,
-            side: "AP",
-            doc_type: "EXPENSE",
-            doc_id: id,
-            doc_code: &x.code,
-            doc_date: today,
-            due_date: None,
-            debit: credit,
-            credit: Decimal::ZERO,
-            description: format!("Huỷ chi phí {}", x.code),
-            period_id: Some(period_id),
-        })
+        let rev = add_entry(
+            &mut tx,
+            NewEntry {
+                partner_id: partner,
+                side: "AP",
+                doc_type: "EXPENSE",
+                doc_id: id,
+                doc_code: &x.code,
+                doc_date: today,
+                due_date: None,
+                debit: credit,
+                credit: Decimal::ZERO,
+                description: format!("Huỷ chi phí {}", x.code),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
         settle(&mut tx, rev, entry, credit, today).await?;
     }
@@ -584,7 +651,18 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     .execute(&mut *tx)
     .await?;
     journal::cancel_expense(&mut tx, id, today, Some(user.id)).await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "expense", "expense", id, Some(&x.code), None, Some(json!({ "reason": reason }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL",
+        "expense",
+        "expense",
+        id,
+        Some(&x.code),
+        None,
+        Some(json!({ "reason": reason })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }

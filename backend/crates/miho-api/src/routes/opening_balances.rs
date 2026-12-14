@@ -91,19 +91,22 @@ struct SaveReq {
 
 /// Bút toán số dư đầu hiện có (khoá để sửa): (id, số, ngày).
 async fn lock_existing(tx: &mut Tx<'_>) -> ApiResult<Option<(u64, String, NaiveDate)>> {
-    Ok(sqlx::query_as("SELECT id, code, entry_date FROM journal_entries WHERE source_type = ? ORDER BY id LIMIT 1 FOR UPDATE")
-        .bind(SRC_OPENING)
-        .fetch_optional(&mut **tx)
-        .await?)
+    Ok(sqlx::query_as(
+        "SELECT id, code, entry_date FROM journal_entries WHERE source_type = ? ORDER BY id LIMIT 1 FOR UPDATE",
+    )
+    .bind(SRC_OPENING)
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 /// Dòng hiện có, để ghi nhật ký trước / sau.
 async fn current_lines(tx: &mut Tx<'_>, id: u64) -> ApiResult<Value> {
-    let rows: Vec<(u64, Decimal, Decimal, Option<u64>)> =
-        sqlx::query_as("SELECT gl_account_id, debit, credit, partner_id FROM journal_lines WHERE entry_id = ? ORDER BY id")
-            .bind(id)
-            .fetch_all(&mut **tx)
-            .await?;
+    let rows: Vec<(u64, Decimal, Decimal, Option<u64>)> = sqlx::query_as(
+        "SELECT gl_account_id, debit, credit, partner_id FROM journal_lines WHERE entry_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
     Ok(json!(rows
         .into_iter()
         .map(|(a, d, c, p)| json!({ "account_id": a, "debit": d, "credit": c, "partner_id": p }))
@@ -115,7 +118,8 @@ async fn save(State(state): State<AppState>, user: AuthUser, Json(mut req): Json
     let mut tx = state.db.begin().await?;
     check_lines(&mut tx, &mut req.lines).await?;
     for (i, l) in req.lines.iter().enumerate() {
-        let (code,): (String,) = sqlx::query_as("SELECT code FROM gl_accounts WHERE id = ?").bind(l.account_id).fetch_one(&mut *tx).await?;
+        let (code,): (String,) =
+            sqlx::query_as("SELECT code FROM gl_accounts WHERE id = ?").bind(l.account_id).fetch_one(&mut *tx).await?;
         if !is_balance_sheet_account(&code) {
             return Err(AppError::business(
                 "OPENING_ACCOUNT",
@@ -164,13 +168,31 @@ async fn save(State(state): State<AppState>, user: AuthUser, Json(mut req): Json
             (id, code, None)
         }
     };
-    let mut qb = QueryBuilder::<MySql>::new("INSERT INTO journal_lines (entry_id, gl_account_id, debit, credit, partner_id, description) ");
+    let mut qb = QueryBuilder::<MySql>::new(
+        "INSERT INTO journal_lines (entry_id, gl_account_id, debit, credit, partner_id, description) ",
+    );
     qb.push_values(&req.lines, |mut b, l| {
-        b.push_bind(id).push_bind(l.account_id).push_bind(l.debit).push_bind(l.credit).push_bind(l.partner_id).push_bind(&l.description);
+        b.push_bind(id)
+            .push_bind(l.account_id)
+            .push_bind(l.debit)
+            .push_bind(l.credit)
+            .push_bind(l.partner_id)
+            .push_bind(&l.description);
     });
     qb.build().execute(&mut *tx).await?;
     let action = if before.is_some() { "UPDATE" } else { "CREATE" };
-    log_change(&mut *tx, &user.actor, action, "accounting", "opening_balance", id, Some(&code), before, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        action,
+        "accounting",
+        "opening_balance",
+        id,
+        Some(&code),
+        before,
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     get_opening(State(state), user).await
 }
@@ -185,18 +207,20 @@ async fn remove(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
     let before = json!({ "entry_date": date, "lines": current_lines(&mut tx, id).await? });
     // Dòng bút toán xoá theo ON DELETE CASCADE.
     sqlx::query("DELETE FROM journal_entries WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "opening_balance", id, Some(&code), Some(before), None).await?;
+    log_change(&mut *tx, &user.actor, "DELETE", "accounting", "opening_balance", id, Some(&code), Some(before), None)
+        .await?;
     tx.commit().await?;
     Ok(Json(json!({ "deleted": true })))
 }
 
 /// TK chi tiết đang dùng đầu tiên theo số hiệu bắt đầu bằng `prefix` (vd 131 hoặc TK con của 131).
 async fn first_postable(db: &sqlx::MySqlPool, prefix: &str) -> ApiResult<Option<u64>> {
-    let row: Option<(u64,)> =
-        sqlx::query_as("SELECT id FROM gl_accounts WHERE code LIKE ? AND is_postable = 1 AND is_active = 1 ORDER BY code LIMIT 1")
-            .bind(format!("{prefix}%"))
-            .fetch_optional(db)
-            .await?;
+    let row: Option<(u64,)> = sqlx::query_as(
+        "SELECT id FROM gl_accounts WHERE code LIKE ? AND is_postable = 1 AND is_active = 1 ORDER BY code LIMIT 1",
+    )
+    .bind(format!("{prefix}%"))
+    .fetch_optional(db)
+    .await?;
     Ok(row.map(|r| r.0))
 }
 
@@ -225,15 +249,17 @@ async fn suggest(State(state): State<AppState>, user: AuthUser) -> ApiResult<Jso
             if rows.is_empty() {
                 continue;
             }
-            let account = first_postable(db, prefix)
-                .await?
-                .ok_or_else(|| AppError::business("OPENING_ACCOUNT", format!("Chưa có TK {prefix} chi tiết đang dùng")))?;
+            let account = first_postable(db, prefix).await?.ok_or_else(|| {
+                AppError::business("OPENING_ACCOUNT", format!("Chưa có TK {prefix} chi tiết đang dùng"))
+            })?;
             balances.extend(rows.into_iter().map(|d| (account, Some(d.1), d.2)));
         }
     }
     let lines: Vec<Value> = opening_lines(&balances)
         .into_iter()
-        .map(|l| json!({ "account_id": l.account_id, "debit": l.debit, "credit": l.credit, "partner_id": l.partner_id }))
+        .map(
+            |l| json!({ "account_id": l.account_id, "debit": l.debit, "credit": l.credit, "partner_id": l.partner_id }),
+        )
         .collect();
     Ok(Json(json!({ "lines": lines })))
 }

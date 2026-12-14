@@ -76,7 +76,8 @@ struct PnlQuery {
 /// Lãi lỗ 12 tháng của một năm (năm tài chính bắt đầu tháng 1) kèm cột cả năm.
 async fn pnl(State(state): State<AppState>, user: AuthUser, Query(q): Query<PnlQuery>) -> ApiResult<Json<Value>> {
     user.require("report.profit.view")?;
-    let (Some(from), Some(to)) = (NaiveDate::from_ymd_opt(q.year, 1, 1), NaiveDate::from_ymd_opt(q.year, 12, 31)) else {
+    let (Some(from), Some(to)) = (NaiveDate::from_ymd_opt(q.year, 1, 1), NaiveDate::from_ymd_opt(q.year, 12, 31))
+    else {
         return Err(AppError::field("year", "Năm không hợp lệ").into());
     };
     let cells = pnl_cells(&state.db, from, to, true).await?;
@@ -111,7 +112,8 @@ fn push_order_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
 
 /// Số dư và phần quá hạn của công nợ phải thu (AR) / phải trả (AP); Sales (OWN) chỉ KH mình phụ trách.
 async fn debt_totals(state: &AppState, user: &AuthUser, side: &str, today: NaiveDate) -> ApiResult<Value> {
-    let (due_col, balance) = if side == "AR" { ("debit", "e.debit - e.credit") } else { ("credit", "e.credit - e.debit") };
+    let (due_col, balance) =
+        if side == "AR" { ("debit", "e.debit - e.credit") } else { ("credit", "e.credit - e.debit") };
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT COALESCE(SUM({balance}), 0),
                 COALESCE(SUM(CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
@@ -120,18 +122,26 @@ async fn debt_totals(state: &AppState, user: &AuthUser, side: &str, today: Naive
         " THEN e.open_amount ELSE 0 END), 0),
                 COUNT(DISTINCT CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
     ));
-    qb.push_bind(today).push(" THEN e.partner_id END)
-           FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = ")
+    qb.push_bind(today)
+        .push(
+            " THEN e.partner_id END)
+           FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = ",
+        )
         .push_bind(side.to_string());
     if side == "AR" && user.authz.data_scope == DataScope::Own {
         qb.push(" AND p.owner_user_id = ").push_bind(user.id);
     }
-    let (balance, overdue, overdue_partners): (Decimal, Decimal, i64) = qb.build_query_as().fetch_one(&state.db).await?;
+    let (balance, overdue, overdue_partners): (Decimal, Decimal, i64) =
+        qb.build_query_as().fetch_one(&state.db).await?;
     Ok(json!({ "balance": balance, "overdue": overdue, "overdue_partners": overdue_partners }))
 }
 
 /// Tổng quan trong khoảng ngày: doanh thu thuần, lãi gộp, đơn hàng; tiền quỹ, công nợ, giá trị tồn và các cảnh báo hiện tại.
-async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query<OverviewQuery>) -> ApiResult<Json<Value>> {
+async fn overview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<OverviewQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("report.dashboard.view")?;
     check_range(q.from, q.to)?;
     let today = vn_date(Utc::now());
@@ -142,13 +152,16 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query
         let rows = build_pnl(&pnl_accounts(&state.db).await?, &pnl_cells(&state.db, q.from, q.to, false).await?, 1);
         let net_revenue = total_of(&rows, "net_revenue");
         let gross_profit = total_of(&rows, "gross_profit");
-        out.insert("profit".into(), json!({
-            "net_revenue": net_revenue,
-            "cogs": total_of(&rows, "cogs"),
-            "gross_profit": gross_profit,
-            "gross_margin": percent(gross_profit, net_revenue),
-            "profit_before_tax": total_of(&rows, "profit_before_tax"),
-        }));
+        out.insert(
+            "profit".into(),
+            json!({
+                "net_revenue": net_revenue,
+                "cogs": total_of(&rows, "cogs"),
+                "gross_profit": gross_profit,
+                "gross_margin": percent(gross_profit, net_revenue),
+                "profit_before_tax": total_of(&rows, "profit_before_tax"),
+            }),
+        );
     }
 
     // Đơn bán theo ngày đơn (không tính đơn giao đổi).
@@ -163,20 +176,26 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query
                            AND r.return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND r.status = 'COMPLETED')), 0)
                FROM sales_orders so WHERE so.source_return_id IS NULL AND so.order_date >= ",
         );
-        qb.push_bind(vn_day_start(q.from)).push(" AND so.order_date < ").push_bind(vn_day_start(q.to + Duration::days(1)));
+        qb.push_bind(vn_day_start(q.from))
+            .push(" AND so.order_date < ")
+            .push_bind(vn_day_start(q.to + Duration::days(1)));
         push_order_scope(&mut qb, &user);
         let (orders, value, cancelled, all, returned): (Decimal, Decimal, Decimal, Decimal, Decimal) =
             qb.build_query_as().fetch_one(&state.db).await?;
-        out.insert("orders".into(), json!({
-            "count": orders,
-            "value": value,
-            "aov": (!orders.is_zero()).then(|| (value / orders).round_dp(0)),
-            "cancelled": cancelled,
-            "cancel_rate": percent(cancelled, all),
-            "returned": returned,
-            "return_rate": percent(returned, orders),
-        }));
-        let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM sales_orders so WHERE so.status = 'PENDING_APPROVAL'");
+        out.insert(
+            "orders".into(),
+            json!({
+                "count": orders,
+                "value": value,
+                "aov": (!orders.is_zero()).then(|| (value / orders).round_dp(0)),
+                "cancelled": cancelled,
+                "cancel_rate": percent(cancelled, all),
+                "returned": returned,
+                "return_rate": percent(returned, orders),
+            }),
+        );
+        let mut qb =
+            QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM sales_orders so WHERE so.status = 'PENDING_APPROVAL'");
         push_order_scope(&mut qb, &user);
         let (pending,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
         out.insert("pending_approval".into(), json!(pending));
@@ -192,7 +211,8 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query
         .fetch_all(&state.db)
         .await?;
         let total: Decimal = rows.iter().map(|r| r.2).sum();
-        let accounts: Vec<Value> = rows.into_iter().map(|(id, name, balance)| json!({ "id": id, "name": name, "balance": balance })).collect();
+        let accounts: Vec<Value> =
+            rows.into_iter().map(|(id, name, balance)| json!({ "id": id, "name": name, "balance": balance })).collect();
         out.insert("cash".into(), json!({ "total": total, "accounts": accounts }));
     }
 
@@ -222,11 +242,16 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Query(q): Query
         push_warehouse_scope(&mut qb, &user, "b.warehouse_id");
         let (low,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
         let mut qb = QueryBuilder::<MySql>::new("SELECT COALESCE(SUM(lo.exp_date >= ");
-        qb.push_bind(today).push(" AND lo.exp_date <= DATE_ADD(").push_bind(today)
-            .push(", INTERVAL COALESCE(p.expiry_warning_days, 0) DAY)), 0), COALESCE(SUM(lo.exp_date < ").push_bind(today)
-            .push("), 0) FROM stock_balances b JOIN lots lo ON lo.id = b.lot_id
+        qb.push_bind(today)
+            .push(" AND lo.exp_date <= DATE_ADD(")
+            .push_bind(today)
+            .push(", INTERVAL COALESCE(p.expiry_warning_days, 0) DAY)), 0), COALESCE(SUM(lo.exp_date < ")
+            .push_bind(today)
+            .push(
+                "), 0) FROM stock_balances b JOIN lots lo ON lo.id = b.lot_id
                JOIN product_variants v ON v.id = b.variant_id JOIN products p ON p.id = v.product_id
-              WHERE b.qty_on_hand > 0");
+              WHERE b.qty_on_hand > 0",
+            );
         push_warehouse_scope(&mut qb, &user, "b.warehouse_id");
         let (expiring, expired): (Decimal, Decimal) = qb.build_query_as().fetch_one(&state.db).await?;
         out.insert("stock_alerts".into(), json!({ "low": low, "expiring": expiring, "expired": expired }));
@@ -243,11 +268,13 @@ const POSTED_LINES: &str = "FROM journal_lines l JOIN journal_entries e ON e.id 
 
 /// Số dư Nợ − Có của TK (gồm TK con) trên mọi bút toán đã ghi sổ, kèm id TK.
 async fn gl_balance(db: &MySqlPool, code: &str) -> ApiResult<(Option<u64>, Decimal)> {
-    let (balance,): (Decimal,) = sqlx::query_as(&format!("SELECT COALESCE(SUM(l.debit - l.credit), 0) {POSTED_LINES} AND a.code LIKE ?"))
-        .bind(format!("{code}%"))
-        .fetch_one(db)
-        .await?;
-    let id: Option<(u64,)> = sqlx::query_as("SELECT id FROM gl_accounts WHERE code = ?").bind(code).fetch_optional(db).await?;
+    let (balance,): (Decimal,) =
+        sqlx::query_as(&format!("SELECT COALESCE(SUM(l.debit - l.credit), 0) {POSTED_LINES} AND a.code LIKE ?"))
+            .bind(format!("{code}%"))
+            .fetch_one(db)
+            .await?;
+    let id: Option<(u64,)> =
+        sqlx::query_as("SELECT id FROM gl_accounts WHERE code = ?").bind(code).fetch_optional(db).await?;
     Ok((id.map(|r| r.0), balance))
 }
 
@@ -255,7 +282,11 @@ async fn gl_balance(db: &MySqlPool, code: &str) -> ApiResult<(Option<u64>, Decim
 /// Số dư theo chiều tự nhiên: phải thu Nợ − Có, phải trả Có − Nợ. Công nợ đầu kỳ tách riêng khi chưa nhập số dư đầu kỳ TK
 /// (`has_opening` = false); đã nhập thì coi như đã có bút toán.
 async fn recon_debt(db: &MySqlPool, side: &str, has_opening: bool) -> ApiResult<Value> {
-    let (code, label, sign) = if side == "AR" { ("131", "Phải thu khách hàng", Decimal::ONE) } else { ("331", "Phải trả người bán", -Decimal::ONE) };
+    let (code, label, sign) = if side == "AR" {
+        ("131", "Phải thu khách hàng", Decimal::ONE)
+    } else {
+        ("331", "Phải trả người bán", -Decimal::ONE)
+    };
     let book: Vec<(u64, Decimal, Decimal)> = sqlx::query_as(
         "SELECT partner_id, SUM(debit - credit), SUM(CASE WHEN doc_type = 'OPENING' THEN debit - credit ELSE 0 END)
            FROM debt_entries WHERE side = ? GROUP BY partner_id",
@@ -264,7 +295,8 @@ async fn recon_debt(db: &MySqlPool, side: &str, has_opening: bool) -> ApiResult<
     .fetch_all(db)
     .await?;
     let unposted_sign = if has_opening { Decimal::ZERO } else { sign };
-    let book: Vec<(u64, Decimal, Decimal)> = book.into_iter().map(|(p, b, u)| (p, b * sign, u * unposted_sign)).collect();
+    let book: Vec<(u64, Decimal, Decimal)> =
+        book.into_iter().map(|(p, b, u)| (p, b * sign, u * unposted_sign)).collect();
     let gl: Vec<(u64, Decimal)> = sqlx::query_as(&format!(
         "SELECT CAST(COALESCE(l.partner_id, 0) AS UNSIGNED), SUM(l.debit - l.credit) {POSTED_LINES} AND a.code LIKE ? GROUP BY 1"
     ))
@@ -296,7 +328,13 @@ async fn recon_debt(db: &MySqlPool, side: &str, has_opening: bool) -> ApiResult<
         names.extend(rows.into_iter().map(|(id, c, n)| (id, format!("{c} - {n}"))));
     }
     let partners = recon_by_key(&book, &gl, |id| {
-        names.get(&id).cloned().unwrap_or_else(|| if id == 0 { "(Không có đối tượng)".into() } else { format!("Đối tượng #{id}") })
+        names.get(&id).cloned().unwrap_or_else(|| {
+            if id == 0 {
+                "(Không có đối tượng)".into()
+            } else {
+                format!("Đối tượng #{id}")
+            }
+        })
     });
     Ok(json!({ "total": total, "partners": partners }))
 }
@@ -306,10 +344,11 @@ async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiRes
     user.require("report.ledger.view")?;
     let db = &state.db;
     // Đã nhập số dư đầu kỳ TK: số dư đầu quỹ và công nợ đầu kỳ coi như đã vào sổ cái (lệch thì hiện ở chênh lệch).
-    let (has_opening,): (bool,) =
-        sqlx::query_as("SELECT EXISTS(SELECT 1 FROM journal_entries WHERE source_type = 'OPENING' AND status <> 'DRAFT')")
-            .fetch_one(db)
-            .await?;
+    let (has_opening,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM journal_entries WHERE source_type = 'OPENING' AND status <> 'DRAFT')",
+    )
+    .fetch_one(db)
+    .await?;
 
     // Giá trị tồn theo sổ kho: avg_costs giữ phần giá mua (1561) và chi phí mua (1562) của hàng còn tồn ở mọi phương pháp
     // (gồm hàng lỗi, hàng đang chuyển kho).
@@ -351,13 +390,18 @@ async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiRes
         }
     }
     for (id, code, name, balance) in gl_cash {
-        cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)).5 += balance;
+        cash.entry(id).or_insert_with(|| (code, name, vec![], Decimal::ZERO, Decimal::ZERO, Decimal::ZERO)).5 +=
+            balance;
     }
     let mut cash: Vec<ReconLine> = cash
         .into_iter()
         .filter(|(_, e)| !e.2.is_empty() || !e.5.is_zero())
         .map(|(id, (code, name, funds, book, opening, gl))| {
-            let label = if funds.is_empty() { format!("{code} - {name} (không gắn quỹ)") } else { format!("{code} - {name} ({})", funds.join(", ")) };
+            let label = if funds.is_empty() {
+                format!("{code} - {name} (không gắn quỹ)")
+            } else {
+                format!("{code} - {name} ({})", funds.join(", "))
+            };
             ReconLine::new(code, label, Some(id), book, gl, opening)
         })
         .collect();

@@ -36,7 +36,12 @@ pub fn expected_qty(system_qty: Decimal, moves_after: Decimal) -> Decimal {
 }
 
 /// Chênh lệch (dương = thừa, âm = thiếu) và giá trị theo đơn giá.
-pub fn difference(counted: Decimal, system_qty: Decimal, moves_after: Decimal, unit_cost: Decimal) -> (Decimal, Decimal) {
+pub fn difference(
+    counted: Decimal,
+    system_qty: Decimal,
+    moves_after: Decimal,
+    unit_cost: Decimal,
+) -> (Decimal, Decimal) {
     let diff = counted - expected_qty(system_qty, moves_after);
     (diff, money(diff * unit_cost))
 }

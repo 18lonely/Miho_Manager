@@ -96,15 +96,19 @@ pub async fn log_change<'e, E: MySqlExecutor<'e>>(
     before: Option<Value>,
     after: Option<Value>,
 ) -> sqlx::Result<()> {
-    audit::log(exec, actor, ActivityEntry {
-        action,
-        module,
-        entity_type: Some(entity_type),
-        entity_id: Some(entity_id),
-        entity_code,
-        before,
-        after,
-    })
+    audit::log(
+        exec,
+        actor,
+        ActivityEntry {
+            action,
+            module,
+            entity_type: Some(entity_type),
+            entity_id: Some(entity_id),
+            entity_code,
+            before,
+            after,
+        },
+    )
     .await
 }
 

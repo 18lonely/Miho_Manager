@@ -99,8 +99,11 @@ struct ListRow {
 /// phạm vi WAREHOUSE không lọc. Câu truy vấn chỉ cần có `v` (phiếu).
 fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     if user.authz.data_scope == DataScope::Own {
-        qb.push(" AND (v.partner_id IN (SELECT id FROM partners WHERE owner_user_id = ").push_bind(user.id)
-            .push(") OR v.created_by = ").push_bind(user.id).push(")");
+        qb.push(" AND (v.partner_id IN (SELECT id FROM partners WHERE owner_user_id = ")
+            .push_bind(user.id)
+            .push(") OR v.created_by = ")
+            .push_bind(user.id)
+            .push(")");
     }
 }
 
@@ -139,8 +142,12 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(s) = non_empty(q.q.as_deref()) {
         // Số phiếu tìm theo tiền tố; lý do (vd mã đơn bán) và người nộp / nhận vẫn tìm một phần, gói trong khoảng ngày.
         let p = like_pattern(s);
-        qb.push(" AND (v.code LIKE ").push_bind(prefix_pattern(s)).push(" OR v.reason LIKE ").push_bind(p.clone())
-            .push(" OR v.payer_receiver_name LIKE ").push_bind(p);
+        qb.push(" AND (v.code LIKE ")
+            .push_bind(prefix_pattern(s))
+            .push(" OR v.reason LIKE ")
+            .push_bind(p.clone())
+            .push(" OR v.payer_receiver_name LIKE ")
+            .push_bind(p);
         if !partners.is_empty() {
             qb.push(" OR v.partner_id IN (");
             let mut sep = qb.separated(", ");
@@ -174,15 +181,21 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     user.require("cash.voucher.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     // Tên đối tác tìm một phần trên bảng đối tác (nhỏ) rồi lọc `partner_id IN (…)`.
     let partners: Vec<u64> = match non_empty(q.q.as_deref()) {
-        Some(s) => sqlx::query_scalar("SELECT id FROM partners WHERE name LIKE ?")
-            .bind(like_pattern(s))
-            .fetch_all(&state.db)
-            .await?,
+        Some(s) => {
+            sqlx::query_scalar("SELECT id FROM partners WHERE name LIKE ?")
+                .bind(like_pattern(s))
+                .fetch_all(&state.db)
+                .await?
+        }
         None => Vec::new(),
     };
     // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `cash_vouchers` nên không join bảng tên.
@@ -198,7 +211,10 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
            FROM (SELECT v.id FROM cash_vouchers v",
     );
     push_filters(&mut qb, &q, &user, &partners);
-    qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ")
+        .push_bind(pq.size())
+        .push(" OFFSET ")
+        .push_bind(pq.offset());
     qb.push(
         ") pg JOIN cash_vouchers v ON v.id = pg.id JOIN cash_accounts a ON a.id = v.cash_account_id
            LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
@@ -439,7 +455,11 @@ fn validate(req: &mut VoucherReq) -> Result<(), AppError> {
     if total > req.amount {
         err(&mut e, "allocations", "Tổng cấn trừ lớn hơn số tiền phiếu");
     }
-    if e.is_empty() { Ok(()) } else { Err(AppError::Validation(e)) }
+    if e.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::Validation(e))
+    }
 }
 
 /// Kiểm danh mục cần CSDL, tính TK Nợ / Có, ghi thông tin phiếu và các dòng cấn trừ.
@@ -450,10 +470,11 @@ async fn write_voucher(tx: &mut Tx<'_>, id: u64, req: &VoucherReq) -> ApiResult<
         .await?;
     let (cash_gl,) = cash.ok_or_else(|| AppError::field("cash_account_id", "Quỹ không hợp lệ"))?;
     let (debit, credit) = if req.voucher_type == "TRANSFER" {
-        let to: Option<(u64,)> = sqlx::query_as("SELECT gl_account_id FROM cash_accounts WHERE id = ? AND is_active = 1")
-            .bind(req.to_cash_account_id)
-            .fetch_optional(&mut **tx)
-            .await?;
+        let to: Option<(u64,)> =
+            sqlx::query_as("SELECT gl_account_id FROM cash_accounts WHERE id = ? AND is_active = 1")
+                .bind(req.to_cash_account_id)
+                .fetch_optional(&mut **tx)
+                .await?;
         (to.ok_or_else(|| AppError::field("to_cash_account_id", "Quỹ nhận không hợp lệ"))?.0, cash_gl)
     } else {
         let type_code = if req.voucher_type == "RECEIPT" { "CASH_IN_TYPE" } else { "CASH_OUT_TYPE" };
@@ -467,17 +488,26 @@ async fn write_voucher(tx: &mut Tx<'_>, id: u64, req: &VoucherReq) -> ApiResult<
         .await?;
         let (default_code,) = cat.ok_or_else(|| AppError::field("category_id", "Loại thu / chi không hợp lệ"))?;
         let counter: Option<(u64,)> = match req.counter_account_id {
-            Some(c) => sqlx::query_as("SELECT id FROM gl_accounts WHERE id = ? AND is_postable = 1 AND is_active = 1")
-                .bind(c)
-                .fetch_optional(&mut **tx)
-                .await?,
-            None => sqlx::query_as("SELECT id FROM gl_accounts WHERE code = ? AND is_postable = 1 AND is_active = 1")
-                .bind(default_code)
-                .fetch_optional(&mut **tx)
-                .await?,
+            Some(c) => {
+                sqlx::query_as("SELECT id FROM gl_accounts WHERE id = ? AND is_postable = 1 AND is_active = 1")
+                    .bind(c)
+                    .fetch_optional(&mut **tx)
+                    .await?
+            }
+            None => {
+                sqlx::query_as("SELECT id FROM gl_accounts WHERE code = ? AND is_postable = 1 AND is_active = 1")
+                    .bind(default_code)
+                    .fetch_optional(&mut **tx)
+                    .await?
+            }
         };
-        let (counter,) = counter.ok_or_else(|| AppError::field("counter_account_id", "Chọn TK đối ứng (TK chi tiết)"))?;
-        if req.voucher_type == "RECEIPT" { (cash_gl, counter) } else { (counter, cash_gl) }
+        let (counter,) =
+            counter.ok_or_else(|| AppError::field("counter_account_id", "Chọn TK đối ứng (TK chi tiết)"))?;
+        if req.voucher_type == "RECEIPT" {
+            (cash_gl, counter)
+        } else {
+            (counter, cash_gl)
+        }
     };
     if let Some(p) = req.partner_id {
         let flag = match req.object_type.as_deref() {
@@ -572,7 +602,8 @@ pub async fn create_in_tx(tx: &mut Tx<'_>, user: &AuthUser, mut req: VoucherReq)
     .await?
     .last_insert_id();
     write_voucher(tx, id, &req).await?;
-    log_change(&mut **tx, &user.actor, "CREATE", "cash", "cash_voucher", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut **tx, &user.actor, "CREATE", "cash", "cash_voucher", id, Some(&code), None, Some(json!(req)))
+        .await?;
     if req.post {
         post_voucher(tx, user, id).await?;
     }
@@ -587,7 +618,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<V
     Ok(Json(load_detail(&state, id).await?))
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<VoucherReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<VoucherReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("cash.voucher.update")?;
     if req.post {
         user.require("cash.voucher.post")?;
@@ -597,21 +633,36 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     ensure_scope(&state, &user, id).await?;
     check_partner_scope(&state, &user, req.partner_id).await?;
     let mut tx = state.db.begin().await?;
-    let n = sqlx::query("UPDATE cash_vouchers SET version = version + 1 WHERE id = ? AND status = 'DRAFT' AND version = ?")
-        .bind(id)
-        .bind(require_version(req.version)?)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let n =
+        sqlx::query("UPDATE cash_vouchers SET version = version + 1 WHERE id = ? AND status = 'DRAFT' AND version = ?")
+            .bind(id)
+            .bind(require_version(req.version)?)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
     if n == 0 {
-        return Err(AppError::Conflict(format!("Phiếu {} đã ghi sổ hoặc được người khác cập nhật, vui lòng tải lại", before.header.code)).into());
+        return Err(AppError::Conflict(format!(
+            "Phiếu {} đã ghi sổ hoặc được người khác cập nhật, vui lòng tải lại",
+            before.header.code
+        ))
+        .into());
     }
     if before.header.voucher_type != req.voucher_type {
         return Err(AppError::field("voucher_type", "Không đổi loại phiếu sau khi tạo").into());
     }
     write_voucher(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "cash", "cash_voucher", id, Some(&before.header.code),
-        Some(json!(before)), Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "cash",
+        "cash_voucher",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     if req.post {
         post_voucher(&mut tx, &user, id).await?;
     }
@@ -624,11 +675,26 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let before = load_detail(&state, id).await?;
     ensure_scope(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
-    let n = sqlx::query("DELETE FROM cash_vouchers WHERE id = ? AND status = 'DRAFT'").bind(id).execute(&mut *tx).await?.rows_affected();
+    let n = sqlx::query("DELETE FROM cash_vouchers WHERE id = ? AND status = 'DRAFT'")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     if n == 0 {
         return Err(AppError::Conflict("Chỉ xoá được phiếu nháp".into()).into());
     }
-    log_change(&mut *tx, &user.actor, "DELETE", "cash", "cash_voucher", id, Some(&before.header.code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "cash",
+        "cash_voucher",
+        id,
+        Some(&before.header.code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -673,27 +739,32 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
     let mut orders = BTreeSet::new();
     let mut settlements = BTreeSet::new();
     if let Some(side) = side {
-        let partner = v.partner_id.ok_or_else(|| AppError::field("partner_id", "Phiếu ghi công nợ cần chọn đối tượng"))?;
+        let partner =
+            v.partner_id.ok_or_else(|| AppError::field("partner_id", "Phiếu ghi công nợ cần chọn đối tượng"))?;
         let receipt = v.voucher_type == "RECEIPT";
-        let entry = add_entry(tx, NewEntry {
-            partner_id: partner,
-            side,
-            doc_type: "CASH_VOUCHER",
-            doc_id: id,
-            doc_code: &v.code,
-            doc_date: v.posting_date,
-            due_date: None,
-            debit: if receipt { Decimal::ZERO } else { v.amount },
-            credit: if receipt { v.amount } else { Decimal::ZERO },
-            description: v.reason.clone(),
-            period_id: Some(period_id),
-        })
+        let entry = add_entry(
+            tx,
+            NewEntry {
+                partner_id: partner,
+                side,
+                doc_type: "CASH_VOUCHER",
+                doc_id: id,
+                doc_code: &v.code,
+                doc_date: v.posting_date,
+                due_date: None,
+                debit: if receipt { Decimal::ZERO } else { v.amount },
+                credit: if receipt { v.amount } else { Decimal::ZERO },
+                description: v.reason.clone(),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
-        let allocs: Vec<(String, u64, Decimal)> =
-            sqlx::query_as("SELECT doc_type, doc_id, amount FROM cash_voucher_allocations WHERE voucher_id = ? ORDER BY id")
-                .bind(id)
-                .fetch_all(&mut **tx)
-                .await?;
+        let allocs: Vec<(String, u64, Decimal)> = sqlx::query_as(
+            "SELECT doc_type, doc_id, amount FROM cash_voucher_allocations WHERE voucher_id = ? ORDER BY id",
+        )
+        .bind(id)
+        .fetch_all(&mut **tx)
+        .await?;
         for (doc_type, doc_id, amount) in allocs {
             // Phiếu thu cấn trừ khoản bên Nợ (khoản phải thu / trả trước cho NCC); phiếu chi cấn trừ khoản bên Có.
             let open: Vec<(u64, Decimal)> = if doc_type == "SALES_ORDER" && !receipt {
@@ -739,7 +810,10 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
             if amount > available {
                 return Err(AppError::business(
                     "DEBT_OVER_SETTLE",
-                    format!("Chứng từ {doc_type} #{doc_id} chỉ còn {} chưa cấn trừ với đối tượng này", available.normalize()),
+                    format!(
+                        "Chứng từ {doc_type} #{doc_id} chỉ còn {} chưa cấn trừ với đối tượng này",
+                        available.normalize()
+                    ),
                 )
                 .into());
             }
@@ -774,21 +848,35 @@ pub async fn post_voucher(tx: &mut Tx<'_>, user: &AuthUser, id: u64) -> ApiResul
 
 /// Đặt cọc cho đơn chưa giao: đúng khách của đơn, đơn chưa huỷ, không vượt số còn phải thu.
 async fn check_prepayment(tx: &mut Tx<'_>, order: u64, partner: u64, amount: Decimal) -> ApiResult<()> {
-    let row: Option<(String, String, u64, Decimal, Decimal)> =
-        sqlx::query_as("SELECT code, status, customer_id, total_amount, paid_amount FROM sales_orders WHERE id = ? FOR UPDATE")
-            .bind(order)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let (code, status, customer, total, paid) = row.ok_or_else(|| AppError::NotFound("Không tìm thấy đơn hàng".into()))?;
+    let row: Option<(String, String, u64, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT code, status, customer_id, total_amount, paid_amount FROM sales_orders WHERE id = ? FOR UPDATE",
+    )
+    .bind(order)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (code, status, customer, total, paid) =
+        row.ok_or_else(|| AppError::NotFound("Không tìm thấy đơn hàng".into()))?;
     if matches!(status.as_str(), "CANCELLED" | "DELIVERED" | "COMPLETED") {
-        return Err(AppError::business("ORDER_NOT_RECEIVABLE", format!("Đơn {code} không còn khoản phải thu với đối tượng này")).into());
+        return Err(AppError::business(
+            "ORDER_NOT_RECEIVABLE",
+            format!("Đơn {code} không còn khoản phải thu với đối tượng này"),
+        )
+        .into());
     }
     if customer != partner {
-        return Err(AppError::business("ORDER_NOT_RECEIVABLE", format!("Tiền đặt cọc của đơn {code} phải thu từ khách hàng của đơn")).into());
+        return Err(AppError::business(
+            "ORDER_NOT_RECEIVABLE",
+            format!("Tiền đặt cọc của đơn {code} phải thu từ khách hàng của đơn"),
+        )
+        .into());
     }
     let left = total - paid - exchange_credit(&mut **tx, order, total).await?;
     if amount > left {
-        return Err(AppError::business("DEBT_OVER_SETTLE", format!("Đơn {code} chỉ còn phải thu {}", left.normalize())).into());
+        return Err(AppError::business(
+            "DEBT_OVER_SETTLE",
+            format!("Đơn {code} chỉ còn phải thu {}", left.normalize()),
+        )
+        .into());
     }
     Ok(())
 }
@@ -808,9 +896,15 @@ struct CancelReq {
 }
 
 /// Huỷ phiếu đã ghi sổ: bỏ mọi cấn trừ, ghi dòng công nợ đảo; đơn bán liên quan tính lại số đã thu.
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<CancelReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("cash.voucher.cancel")?;
-    let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
+    let reason =
+        non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
     ensure_scope(&state, &user, id).await?;
     let mut tx = state.db.begin().await?;
     let (order,): (Option<String>,) = sqlx::query_as(
@@ -828,7 +922,10 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .into());
     }
     let (expense,): (Option<String>,) =
-        sqlx::query_as("SELECT MIN(code) FROM expenses WHERE cash_voucher_id = ? AND status = 'POSTED'").bind(id).fetch_one(&mut *tx).await?;
+        sqlx::query_as("SELECT MIN(code) FROM expenses WHERE cash_voucher_id = ? AND status = 'POSTED'")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     if let Some(code) = expense {
         return Err(AppError::business(
             "VOUCHER_FROM_EXPENSE",
@@ -872,19 +969,22 @@ pub async fn cancel_in_tx(tx: &mut Tx<'_>, user: &AuthUser, id: u64, reason: &st
             .into());
         }
         unsettle_all(tx, entry).await?;
-        let rev = add_entry(tx, NewEntry {
-            partner_id: partner,
-            side: &side,
-            doc_type: "CASH_VOUCHER_CANCEL",
-            doc_id: id,
-            doc_code: &v.code,
-            doc_date: today,
-            due_date: None,
-            debit: credit,
-            credit: debit,
-            description: format!("Huỷ phiếu {}: {reason}", v.code),
-            period_id: Some(period_id),
-        })
+        let rev = add_entry(
+            tx,
+            NewEntry {
+                partner_id: partner,
+                side: &side,
+                doc_type: "CASH_VOUCHER_CANCEL",
+                doc_id: id,
+                doc_code: &v.code,
+                doc_date: today,
+                due_date: None,
+                debit: credit,
+                credit: debit,
+                description: format!("Huỷ phiếu {}: {reason}", v.code),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
         settle(tx, entry, rev, v.amount, today).await?;
     }
@@ -896,23 +996,35 @@ pub async fn cancel_in_tx(tx: &mut Tx<'_>, user: &AuthUser, id: u64, reason: &st
     .execute(&mut **tx)
     .await?;
     journal::cancel_cash_voucher(tx, id, today, Some(user.id)).await?;
-    log_change(&mut **tx, &user.actor, "CANCEL", "cash", "cash_voucher", id, Some(&v.code), None, Some(json!({ "reason": reason }))).await?;
-    let orders: Vec<(u64,)> =
-        sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'SALES_ORDER'")
-            .bind(id)
-            .fetch_all(&mut **tx)
-            .await?;
+    log_change(
+        &mut **tx,
+        &user.actor,
+        "CANCEL",
+        "cash",
+        "cash_voucher",
+        id,
+        Some(&v.code),
+        None,
+        Some(json!({ "reason": reason })),
+    )
+    .await?;
+    let orders: Vec<(u64,)> = sqlx::query_as(
+        "SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'SALES_ORDER'",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
     for (o,) in orders {
         refresh_payment(tx, user, o).await?;
     }
-    let settlements: Vec<(u64,)> =
-        sqlx::query_as("SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'COD_SETTLEMENT'")
-            .bind(id)
-            .fetch_all(&mut **tx)
-            .await?;
+    let settlements: Vec<(u64,)> = sqlx::query_as(
+        "SELECT DISTINCT doc_id FROM cash_voucher_allocations WHERE voucher_id = ? AND doc_type = 'COD_SETTLEMENT'",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
     for (s,) in settlements {
         refresh_received(tx, user, s).await?;
     }
     Ok(())
 }
-

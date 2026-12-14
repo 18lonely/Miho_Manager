@@ -119,7 +119,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     user.require("inventory.transfer.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_transfers t");
@@ -270,10 +274,11 @@ async fn validate(tx: &mut Tx<'_>, user: &AuthUser, req: &mut TransferReq) -> Ap
         add("from_warehouse_id".into(), "Bạn không được thao tác trên kho nguồn này".into());
     }
     for (field, wh) in [("from_warehouse_id", req.from_warehouse_id), ("to_warehouse_id", req.to_warehouse_id)] {
-        let ok: Option<(u64,)> = sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
-            .bind(wh)
-            .fetch_optional(&mut **tx)
-            .await?;
+        let ok: Option<(u64,)> =
+            sqlx::query_as("SELECT id FROM warehouses WHERE id = ? AND is_active = 1 AND deleted_at IS NULL")
+                .bind(wh)
+                .fetch_optional(&mut **tx)
+                .await?;
         if ok.is_none() {
             add(field.into(), "Kho không hợp lệ".into());
         }
@@ -304,7 +309,8 @@ async fn save_lines(tx: &mut Tx<'_>, id: u64, req: &TransferReq) -> ApiResult<()
         .bind(l.variant_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let (factor,) = row.ok_or_else(|| AppError::field(&format!("lines[{i}].unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
+        let (factor,) =
+            row.ok_or_else(|| AppError::field(&format!("lines[{i}].unit_id"), "ĐVT không thuộc sản phẩm của SKU"))?;
         sqlx::query(
             "INSERT INTO stock_transfer_lines (transfer_id, variant_id, lot_id, unit_id, factor, qty_sent, serial_nos)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -322,7 +328,11 @@ async fn save_lines(tx: &mut Tx<'_>, id: u64, req: &TransferReq) -> ApiResult<()
     Ok(())
 }
 
-async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Json<TransferReq>) -> ApiResult<Json<Detail>> {
+async fn create(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(mut req): Json<TransferReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.transfer.create")?;
     let mut tx = state.db.begin().await?;
     validate(&mut tx, &user, &mut req).await?;
@@ -337,7 +347,8 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
         .await?
         .last_insert_id();
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "stock_transfer", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "inventory", "stock_transfer", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -381,7 +392,18 @@ async fn update(
         .execute(&mut *tx)
         .await?;
     save_lines(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "inventory", "stock_transfer", id, Some(&code), Some(json!(before)), Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "inventory",
+        "stock_transfer",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -398,7 +420,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Forbidden.into());
     }
     sqlx::query("DELETE FROM stock_transfers WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "inventory", "stock_transfer", id, Some(&code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "inventory",
+        "stock_transfer",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -485,23 +518,45 @@ async fn ship(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>
     let lines = transfer_lines(&mut tx, id).await?;
     let picked: Vec<(&TLine, Decimal, Vec<String>)> =
         lines.iter().map(|l| (l, l.5, l.6.as_ref().map(|j| j.0.clone()).unwrap_or_default())).collect();
-    let doc = new_doc(&mut tx, &user, "TRANSFER_OUT", Direction::Out, from, (id, &code), format!("Xuất chuyển kho {code}"), "GOOD", &picked)
-        .await?;
+    let doc = new_doc(
+        &mut tx,
+        &user,
+        "TRANSFER_OUT",
+        Direction::Out,
+        from,
+        (id, &code),
+        format!("Xuất chuyển kho {code}"),
+        "GOOD",
+        &picked,
+    )
+    .await?;
     post_transfer_out(&mut tx, doc, to, Some(user.id)).await?;
     sqlx::query("UPDATE stock_transfers SET status = 'IN_TRANSIT', out_document_id = ?, shipped_at = NOW(3), version = version + 1 WHERE id = ?")
         .bind(doc)
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_change(&mut *tx, &user.actor, "SHIP", "inventory", "stock_transfer", id, Some(&code), None, Some(json!({ "out_document_id": doc })))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "SHIP",
+        "inventory",
+        "stock_transfer",
+        id,
+        Some(&code),
+        None,
+        Some(json!({ "out_document_id": doc })),
+    )
+    .await?;
     let note = Note {
         kind: "TRANSFER_INCOMING",
         title: format!("Phiếu chuyển kho {code} đang chuyển đến"),
         body: None,
         link: Some(format!("/inventory/transfers?open={id}")),
     };
-    let notified = notify::to_permission(&mut tx, "inventory.transfer.receive", Scope::Warehouse(to), false, Some(user.id), &note).await?;
+    let notified =
+        notify::to_permission(&mut tx, "inventory.transfer.receive", Scope::Warehouse(to), false, Some(user.id), &note)
+            .await?;
     tx.commit().await?;
     notify::publish(&state, &notified).await;
     Ok(Json(load_detail(&state, &user, id).await?))
@@ -520,7 +575,12 @@ struct ReceiveReq {
 }
 
 /// Nhận hàng tại kho đích theo SL thực nhận (dòng không gửi lên = nhận đủ). Thiếu → phiếu xuất hàng thiếu, Nợ 1381.
-async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReceiveReq>) -> ApiResult<Json<Detail>> {
+async fn receive(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReceiveReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("inventory.transfer.receive")?;
     let mut tx = state.db.begin().await?;
     let (code, status, from, to, ..) = lock(&mut tx, id).await?;
@@ -551,7 +611,11 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
         if qty < l.5 {
             short.push((l, l.5 - qty, Vec::new()));
         }
-        sqlx::query("UPDATE stock_transfer_lines SET qty_received = ? WHERE id = ?").bind(qty).bind(l.0).execute(&mut *tx).await?;
+        sqlx::query("UPDATE stock_transfer_lines SET qty_received = ? WHERE id = ?")
+            .bind(qty)
+            .bind(l.0)
+            .execute(&mut *tx)
+            .await?;
     }
     if !e.is_empty() {
         return Err(AppError::Validation(e).into());
@@ -559,16 +623,35 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     let in_doc = if got.is_empty() {
         None
     } else {
-        let doc = new_doc(&mut tx, &user, "TRANSFER_IN", Direction::In, to, (id, &code), format!("Nhận chuyển kho {code}"), "IN_TRANSIT", &got)
-            .await?;
+        let doc = new_doc(
+            &mut tx,
+            &user,
+            "TRANSFER_IN",
+            Direction::In,
+            to,
+            (id, &code),
+            format!("Nhận chuyển kho {code}"),
+            "IN_TRANSIT",
+            &got,
+        )
+        .await?;
         post_transfer_in(&mut tx, doc, Some(user.id)).await?;
         Some(doc)
     };
     let short_doc = if short.is_empty() {
         None
     } else {
-        let doc = new_doc(&mut tx, &user, "ISSUE", Direction::Out, to, (id, &code), format!("Hàng thiếu khi nhận chuyển kho {code}"),
-            "IN_TRANSIT", &short)
+        let doc = new_doc(
+            &mut tx,
+            &user,
+            "ISSUE",
+            Direction::Out,
+            to,
+            (id, &code),
+            format!("Hàng thiếu khi nhận chuyển kho {code}"),
+            "IN_TRANSIT",
+            &short,
+        )
         .await?;
         post_document(&mut tx, doc, Some(user.id)).await?;
         Some(doc)
@@ -582,8 +665,18 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    log_change(&mut *tx, &user.actor, "RECEIVE", "inventory", "stock_transfer", id, Some(&code), None,
-        Some(json!({ "in_document_id": in_doc, "shortage_document_id": short_doc, "request": req }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "RECEIVE",
+        "inventory",
+        "stock_transfer",
+        id,
+        Some(&code),
+        None,
+        Some(json!({ "in_document_id": in_doc, "shortage_document_id": short_doc, "request": req })),
+    )
+    .await?;
     // Nhận thiếu: báo người xuất chuyển của kho nguồn và quản trị để xử lý hàng thiếu (Nợ 1381).
     let notified = if short.is_empty() {
         Vec::new()
@@ -594,7 +687,8 @@ async fn receive(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
             body: Some(format!("{} dòng hàng nhận thiếu, đã ghi hàng thiếu chờ xử lý", short.len())),
             link: Some(format!("/inventory/transfers?open={id}")),
         };
-        notify::to_permission(&mut tx, "inventory.transfer.ship", Scope::Warehouse(from), true, Some(user.id), &note).await?
+        notify::to_permission(&mut tx, "inventory.transfer.ship", Scope::Warehouse(from), true, Some(user.id), &note)
+            .await?
     };
     tx.commit().await?;
     notify::publish(&state, &notified).await;
@@ -614,9 +708,22 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         ("IN_TRANSIT", Some(doc)) => Some(reverse_transfer_out(&mut tx, doc, to, Some(user.id)).await?),
         _ => return Err(AppError::Conflict(format!("Phiếu {code} đã nhận hoặc đã huỷ, không huỷ được")).into()),
     };
-    sqlx::query("UPDATE stock_transfers SET status = 'CANCELLED', version = version + 1 WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "inventory", "stock_transfer", id, Some(&code), None,
-        Some(json!({ "reversal": reversal.map(|(rid, rcode)| json!({ "id": rid, "code": rcode })) }))).await?;
+    sqlx::query("UPDATE stock_transfers SET status = 'CANCELLED', version = version + 1 WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL",
+        "inventory",
+        "stock_transfer",
+        id,
+        Some(&code),
+        None,
+        Some(json!({ "reversal": reversal.map(|(rid, rcode)| json!({ "id": rid, "code": rcode })) })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }

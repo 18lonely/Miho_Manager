@@ -127,131 +127,65 @@ struct Col {
     note: &'static str,
 }
 
-const fn col(
-    key: &'static str,
-    title: &'static str,
-    required: bool,
-    text: bool,
-    note: &'static str,
-) -> Col {
-    Col {
-        key,
-        title,
-        required,
-        text,
-        note,
-    }
+const fn col(key: &'static str, title: &'static str, required: bool, text: bool, note: &'static str) -> Col {
+    Col { key, title, required, text, note }
 }
 
 const CUSTOMER_COLS: &[Col] = &[
-    col(
-        "code",
-        "Mã KH",
-        false,
-        true,
-        "Để trống để hệ thống tự cấp mã",
-    ),
+    col("code", "Mã KH", false, true, "Để trống để hệ thống tự cấp mã"),
     col("name", "Tên khách hàng", true, false, ""),
-    col(
-        "phone",
-        "Số điện thoại",
-        true,
-        true,
-        "10 số, bắt đầu bằng 0 hoặc +84; mỗi SĐT chỉ thuộc một đối tác",
-    ),
+    col("phone", "Số điện thoại", true, true, "10 số, bắt đầu bằng 0 hoặc +84; mỗi SĐT chỉ thuộc một đối tác"),
     col("email", "Email", false, false, ""),
-    col(
-        "tax_code",
-        "Mã số thuế",
-        false,
-        true,
-        "10 số hoặc 13 số (dạng 0123456789-001)",
-    ),
+    col("tax_code", "Mã số thuế", false, true, "10 số hoặc 13 số (dạng 0123456789-001)"),
     col("address", "Địa chỉ", false, false, ""),
-    col(
-        "customer_type",
-        "Loại khách hàng",
-        false,
-        false,
-        "Mã hoặc tên như ở Danh mục dùng chung → Loại khách hàng",
-    ),
-    col(
-        "owner",
-        "NV phụ trách",
-        false,
-        false,
-        "Tên đăng nhập của nhân viên; để trống là chưa gán",
-    ),
-    col(
-        "credit_limit",
-        "Hạn mức nợ",
-        false,
-        false,
-        "Số tiền; để trống là không giới hạn",
-    ),
-    col(
-        "payment_term_days",
-        "Số ngày được nợ",
-        false,
-        false,
-        "Số nguyên, để trống là 0",
-    ),
+    col("customer_type", "Loại khách hàng", false, false, "Mã hoặc tên như ở Danh mục dùng chung → Loại khách hàng"),
+    col("owner", "NV phụ trách", false, false, "Tên đăng nhập của nhân viên; để trống là chưa gán"),
+    col("credit_limit", "Hạn mức nợ", false, false, "Số tiền; để trống là không giới hạn"),
+    col("payment_term_days", "Số ngày được nợ", false, false, "Số nguyên, để trống là 0"),
     col("note", "Ghi chú", false, false, ""),
 ];
 
 const SUPPLIER_COLS: &[Col] = &[
-    col(
-        "code",
-        "Mã NCC",
-        false,
-        true,
-        "Để trống để hệ thống tự cấp mã",
-    ),
+    col("code", "Mã NCC", false, true, "Để trống để hệ thống tự cấp mã"),
     col("name", "Tên nhà cung cấp", true, false, ""),
-    col(
-        "phone",
-        "Số điện thoại",
-        false,
-        true,
-        "10 số, bắt đầu bằng 0 hoặc +84; mỗi SĐT chỉ thuộc một đối tác",
-    ),
+    col("phone", "Số điện thoại", false, true, "10 số, bắt đầu bằng 0 hoặc +84; mỗi SĐT chỉ thuộc một đối tác"),
     col("email", "Email", false, false, ""),
-    col(
-        "tax_code",
-        "Mã số thuế",
-        false,
-        true,
-        "10 số hoặc 13 số (dạng 0123456789-001)",
-    ),
+    col("tax_code", "Mã số thuế", false, true, "10 số hoặc 13 số (dạng 0123456789-001)"),
     col("address", "Địa chỉ", false, false, ""),
-    col(
-        "supplier_group",
-        "Nhóm NCC",
-        false,
-        false,
-        "Mã hoặc tên như ở Danh mục dùng chung → Nhóm nhà cung cấp",
-    ),
-    col(
-        "payment_term_days",
-        "Số ngày được nợ",
-        false,
-        false,
-        "Số nguyên, để trống là 0",
-    ),
+    col("supplier_group", "Nhóm NCC", false, false, "Mã hoặc tên như ở Danh mục dùng chung → Nhóm nhà cung cấp"),
+    col("payment_term_days", "Số ngày được nợ", false, false, "Số nguyên, để trống là 0"),
     col("bank_account_no", "Số tài khoản", false, true, ""),
     col("bank_name", "Ngân hàng", false, false, ""),
     col("note", "Ghi chú", false, false, ""),
 ];
 
 const PRODUCT_COLS: &[Col] = &[
-    col("code", "Mã SP", false, true, "Các dòng cùng mã SP là các biến thể (SKU) của một SP. Để trống thì gộp theo tên SP và hệ thống tự cấp mã"),
-    col("name", "Tên SP", true, false, "Các dòng biến thể sau của cùng SP được để trống các cột của SP (tên, danh mục, ĐVT...)"),
+    col(
+        "code",
+        "Mã SP",
+        false,
+        true,
+        "Các dòng cùng mã SP là các biến thể (SKU) của một SP. Để trống thì gộp theo tên SP và hệ thống tự cấp mã",
+    ),
+    col(
+        "name",
+        "Tên SP",
+        true,
+        false,
+        "Các dòng biến thể sau của cùng SP được để trống các cột của SP (tên, danh mục, ĐVT...)",
+    ),
     col("category", "Danh mục", false, false, "Mã hoặc tên danh mục sản phẩm"),
     col("brand", "Thương hiệu", false, false, "Mã hoặc tên như ở Danh mục dùng chung → Thương hiệu"),
     col("unit", "ĐVT cơ sở", true, false, "Mã hoặc tên đơn vị tính"),
     col("tracking", "Theo dõi", false, false, "Không / Lô / Serial; để trống là Không"),
     col("expiry_days", "Cảnh báo cận date (ngày)", false, false, "Chỉ dùng khi theo dõi Lô"),
-    col("attr1", "Thuộc tính 1", false, false, "Tên thuộc tính, vd Màu; SP không có biến thể thì để trống các cột thuộc tính"),
+    col(
+        "attr1",
+        "Thuộc tính 1",
+        false,
+        false,
+        "Tên thuộc tính, vd Màu; SP không có biến thể thì để trống các cột thuộc tính",
+    ),
     col("val1", "Giá trị 1", false, false, "Giá trị của thuộc tính 1 cho SKU của dòng này, vd Đỏ"),
     col("attr2", "Thuộc tính 2", false, false, "vd Size"),
     col("val2", "Giá trị 2", false, false, "vd XL"),
@@ -264,49 +198,13 @@ const PRODUCT_COLS: &[Col] = &[
 ];
 
 const STOCK_COLS: &[Col] = &[
-    col(
-        "sku",
-        "SKU",
-        true,
-        true,
-        "SKU đã có trong hệ thống; một SKU được nhiều dòng (vd mỗi lô một dòng)",
-    ),
-    col(
-        "unit",
-        "ĐVT",
-        false,
-        false,
-        "Mã hoặc tên một ĐVT của SP; để trống là ĐVT cơ sở",
-    ),
-    col(
-        "qty",
-        "Số lượng",
-        true,
-        false,
-        "Lớn hơn 0, theo ĐVT của dòng",
-    ),
-    col(
-        "unit_price",
-        "Đơn giá nhập",
-        true,
-        false,
-        "Giá vốn theo ĐVT của dòng, chưa VAT; hàng không có giá vốn ghi 0",
-    ),
-    col(
-        "lot_no",
-        "Số lô",
-        false,
-        true,
-        "Bắt buộc với SP theo dõi lô, bỏ trống với SP khác; lô chưa có thì tạo mới",
-    ),
+    col("sku", "SKU", true, true, "SKU đã có trong hệ thống; một SKU được nhiều dòng (vd mỗi lô một dòng)"),
+    col("unit", "ĐVT", false, false, "Mã hoặc tên một ĐVT của SP; để trống là ĐVT cơ sở"),
+    col("qty", "Số lượng", true, false, "Lớn hơn 0, theo ĐVT của dòng"),
+    col("unit_price", "Đơn giá nhập", true, false, "Giá vốn theo ĐVT của dòng, chưa VAT; hàng không có giá vốn ghi 0"),
+    col("lot_no", "Số lô", false, true, "Bắt buộc với SP theo dõi lô, bỏ trống với SP khác; lô chưa có thì tạo mới"),
     col("mfg_date", "Ngày sản xuất", false, false, "dd/mm/yyyy"),
-    col(
-        "exp_date",
-        "Hạn dùng",
-        false,
-        false,
-        "dd/mm/yyyy; lô đã có thì phải trùng hạn dùng đã lưu",
-    ),
+    col("exp_date", "Hạn dùng", false, false, "dd/mm/yyyy; lô đã có thì phải trùng hạn dùng đã lưu"),
     col(
         "serials",
         "Serial",
@@ -314,13 +212,7 @@ const STOCK_COLS: &[Col] = &[
         true,
         "SP theo dõi serial: đủ số serial bằng số lượng (theo ĐVT cơ sở), cách nhau bằng dấu phẩy",
     ),
-    col(
-        "status",
-        "Tình trạng",
-        false,
-        false,
-        "Tốt / Lỗi; để trống là Tốt",
-    ),
+    col("status", "Tình trạng", false, false, "Tốt / Lỗi; để trống là Tốt"),
     col("note", "Ghi chú", false, false, ""),
 ];
 
@@ -372,31 +264,18 @@ const PRICE_COLS: &[Col] = &[
         false,
         "Mã hoặc tên một ĐVT của SP; để trống là ĐVT cơ sở. Mỗi cặp SKU × ĐVT chỉ một dòng",
     ),
-    col(
-        "price",
-        "Giá bán",
-        true,
-        false,
-        "Giá chưa VAT theo ĐVT của dòng, không âm",
-    ),
+    col("price", "Giá bán", true, false, "Giá chưa VAT theo ĐVT của dòng, không âm"),
 ];
 
 // ---------------------------------------------------------------- file mẫu
 
 async fn template(user: AuthUser, Path(kind): Path<ImportKind>) -> ApiResult<Response> {
     user.require(kind.perm())?;
-    let bytes = build_template(kind)
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("tạo file mẫu: {e}")))?;
+    let bytes = build_template(kind).map_err(|e| AppError::Internal(anyhow::anyhow!("tạo file mẫu: {e}")))?;
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
-            ),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{}\"", kind.file_name()),
-            ),
+            (header::CONTENT_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", kind.file_name())),
         ],
         bytes,
     )
@@ -413,11 +292,7 @@ fn build_template(kind: ImportKind) -> Result<Vec<u8>, rust_xlsxwriter::XlsxErro
     ws.set_name("Dữ liệu")?;
     for (i, c) in cols.iter().enumerate() {
         let i = i as u16;
-        let title = if c.required {
-            format!("{} *", c.title)
-        } else {
-            c.title.to_string()
-        };
+        let title = if c.required { format!("{} *", c.title) } else { c.title.to_string() };
         ws.set_column_width(i, (title.chars().count() as f64 + 4.0).max(14.0))?;
         if c.text {
             ws.set_column_format(i, &text)?;
@@ -467,10 +342,7 @@ struct Row {
 
 impl Row {
     fn get<'a>(&'a self, cols: &[Col], key: &str) -> &'a str {
-        cols.iter()
-            .position(|c| c.key == key)
-            .map(|i| self.cells[i].as_str())
-            .unwrap_or("")
+        cols.iter().position(|c| c.key == key).map(|i| self.cells[i].as_str()).unwrap_or("")
     }
 }
 
@@ -495,48 +367,24 @@ fn header_key(s: &str) -> String {
 
 /// Đọc sheet đầu tiên, khớp tiêu đề với cột mẫu, bỏ dòng trống.
 fn read_rows(data: &[u8], cols: &[Col]) -> Result<Vec<Row>, AppError> {
-    let bad = || {
-        AppError::field(
-            "file",
-            "Không đọc được file, chỉ nhận file Excel .xlsx (dùng file mẫu)",
-        )
-    };
+    let bad = || AppError::field("file", "Không đọc được file, chỉ nhận file Excel .xlsx (dùng file mẫu)");
     let mut wb: Xlsx<_> = open_workbook_from_rs(Cursor::new(data)).map_err(|_| bad())?;
-    let range = wb
-        .worksheet_range_at(0)
-        .ok_or_else(bad)?
-        .map_err(|_| bad())?;
+    let range = wb.worksheet_range_at(0).ok_or_else(bad)?.map_err(|_| bad())?;
     let mut rows = range.rows();
-    let head = rows
-        .next()
-        .ok_or_else(|| AppError::field("file", "File không có dòng tiêu đề"))?;
+    let head = rows.next().ok_or_else(|| AppError::field("file", "File không có dòng tiêu đề"))?;
     // Vị trí cột trong file của từng cột mẫu.
-    let pos: Vec<Option<usize>> = cols
-        .iter()
-        .map(|c| {
-            head.iter()
-                .position(|h| header_key(&cell_text(h)) == header_key(c.title))
-        })
-        .collect();
-    let missing: Vec<&str> = cols
-        .iter()
-        .zip(&pos)
-        .filter(|(c, p)| c.required && p.is_none())
-        .map(|(c, _)| c.title)
-        .collect();
+    let pos: Vec<Option<usize>> =
+        cols.iter().map(|c| head.iter().position(|h| header_key(&cell_text(h)) == header_key(c.title))).collect();
+    let missing: Vec<&str> =
+        cols.iter().zip(&pos).filter(|(c, p)| c.required && p.is_none()).map(|(c, _)| c.title).collect();
     if !missing.is_empty() {
-        return Err(AppError::field(
-            "file",
-            format!("Thiếu cột bắt buộc: {} (dùng file mẫu)", missing.join(", ")),
-        ));
+        return Err(AppError::field("file", format!("Thiếu cột bắt buộc: {} (dùng file mẫu)", missing.join(", "))));
     }
     let start = range.start().map(|(r, _)| r).unwrap_or(0);
     let mut out = Vec::new();
     for (i, r) in rows.enumerate() {
-        let cells: Vec<String> = pos
-            .iter()
-            .map(|p| p.and_then(|p| r.get(p)).map(cell_text).unwrap_or_default())
-            .collect();
+        let cells: Vec<String> =
+            pos.iter().map(|p| p.and_then(|p| r.get(p)).map(cell_text).unwrap_or_default()).collect();
         if cells.iter().all(String::is_empty) {
             continue;
         }
@@ -547,10 +395,7 @@ fn read_rows(data: &[u8], cols: &[Col]) -> Result<Vec<Row>, AppError> {
             ));
         }
         // Dòng 1 là tiêu đề nên dòng dữ liệu đầu là dòng 2 (cộng thêm phần trống phía trên nếu có).
-        out.push(Row {
-            no: start + i as u32 + 2,
-            cells,
-        });
+        out.push(Row { no: start + i as u32 + 2, cells });
     }
     if out.is_empty() {
         return Err(AppError::field("file", "File không có dòng dữ liệu"));
@@ -561,17 +406,12 @@ fn read_rows(data: &[u8], cols: &[Col]) -> Result<Vec<Row>, AppError> {
 async fn read_file(state: &AppState, user: &AuthUser, mut mp: Multipart) -> ApiResult<Vec<u8>> {
     let limit = state.rate.read().await.upload_per_min;
     hit(state, &format!("rl:upload:{}", user.id), limit, 60_000).await?;
-    while let Some(field) = mp
-        .next_field()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Dữ liệu upload lỗi: {e}")))?
+    while let Some(field) =
+        mp.next_field().await.map_err(|e| AppError::BadRequest(format!("Dữ liệu upload lỗi: {e}")))?
     {
         if field.name() == Some("file") {
             let data = field.bytes().await.map_err(|_| {
-                AppError::BadRequest(format!(
-                    "File vượt quá {} MB",
-                    state.cfg.max_upload_bytes / 1024 / 1024
-                ))
+                AppError::BadRequest(format!("File vượt quá {} MB", state.cfg.max_upload_bytes / 1024 / 1024))
             })?;
             if data.is_empty() {
                 return Err(AppError::field("file", "File rỗng").into());
@@ -626,11 +466,7 @@ fn opt(s: &str) -> Option<String> {
 }
 
 /// Bảng tra id theo mã hoặc tên (đã chuẩn hoá); trùng giữa tên và mã thì mã thắng.
-async fn name_map(
-    db: &MySqlPool,
-    sql: &str,
-    bind: Option<&str>,
-) -> ApiResult<HashMap<String, u64>> {
+async fn name_map(db: &MySqlPool, sql: &str, bind: Option<&str>) -> ApiResult<HashMap<String, u64>> {
     let mut q = sqlx::query_as::<_, (u64, String, String)>(sql);
     if let Some(b) = bind {
         q = q.bind(b.to_string());
@@ -646,17 +482,11 @@ async fn name_map(
     Ok(m)
 }
 
-const LOOKUP_SQL: &str =
-    "SELECT v.id, v.code, v.name FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
+const LOOKUP_SQL: &str = "SELECT v.id, v.code, v.name FROM lookup_values v JOIN lookup_types t ON t.id = v.type_id
                            WHERE t.code = ? AND v.is_active = 1";
 
 /// Tra cột danh mục: trống → None, không thấy → ghi lỗi.
-fn resolve(
-    map: &HashMap<String, u64>,
-    value: &str,
-    label: &str,
-    errors: &mut Vec<String>,
-) -> Option<u64> {
+fn resolve(map: &HashMap<String, u64>, value: &str, label: &str, errors: &mut Vec<String>) -> Option<u64> {
     if value.is_empty() {
         return None;
     }
@@ -668,19 +498,13 @@ fn resolve(
 }
 
 /// Những giá trị trong `values` đã có ở cột `column` của `table`.
-async fn existing(
-    db: &MySqlPool,
-    table: &str,
-    column: &str,
-    values: &[String],
-) -> ApiResult<HashSet<String>> {
+async fn existing(db: &MySqlPool, table: &str, column: &str, values: &[String]) -> ApiResult<HashSet<String>> {
     if values.is_empty() {
         return Ok(HashSet::new());
     }
     let mut out = HashSet::new();
     for chunk in values.chunks(1000) {
-        let mut qb =
-            QueryBuilder::<MySql>::new(format!("SELECT {column} FROM {table} WHERE {column} IN ("));
+        let mut qb = QueryBuilder::<MySql>::new(format!("SELECT {column} FROM {table} WHERE {column} IN ("));
         let mut sep = qb.separated(", ");
         for v in chunk {
             sep.push_bind(v.clone());
@@ -760,13 +584,7 @@ impl Checked {
             Ready::Prices(v) => v.len(),
         };
         Preview {
-            columns: cols
-                .iter()
-                .map(|c| ColOut {
-                    key: c.key,
-                    title: c.title,
-                })
-                .collect(),
+            columns: cols.iter().map(|c| ColOut { key: c.key, title: c.title }).collect(),
             error_rows: self.errors.iter().filter(|e| !e.is_empty()).count(),
             records,
             created,
@@ -775,22 +593,13 @@ impl Checked {
                 .rows
                 .into_iter()
                 .zip(self.errors)
-                .map(|(r, errors)| RowOut {
-                    row: r.no,
-                    values: r.cells,
-                    errors,
-                })
+                .map(|(r, errors)| RowOut { row: r.no, values: r.cells, errors })
                 .collect(),
         }
     }
 }
 
-async fn check(
-    state: &AppState,
-    user: &AuthUser,
-    kind: ImportKind,
-    data: &[u8],
-) -> ApiResult<Checked> {
+async fn check(state: &AppState, user: &AuthUser, kind: ImportKind, data: &[u8]) -> ApiResult<Checked> {
     let rows = read_rows(data, kind.columns())?;
     match kind {
         ImportKind::Customer => check_partners(state, user, Kind::Customer, rows).await,
@@ -811,11 +620,7 @@ async fn validate(
 ) -> ApiResult<Json<Preview>> {
     user.require(kind.perm())?;
     let data = read_file(&state, &user, mp).await?;
-    Ok(Json(
-        check(&state, &user, kind, &data)
-            .await?
-            .preview(kind.columns(), 0),
-    ))
+    Ok(Json(check(&state, &user, kind, &data).await?.preview(kind.columns(), 0)))
 }
 
 /// Thông tin chọn trên màn hình khi xác nhận: phiếu nhập (import tồn kho) hoặc bảng giá (import bảng giá).
@@ -891,18 +696,8 @@ async fn commit(
             stock_documents::validate(&mut req, Direction::In)?;
             let (id, code) = stock_documents::insert(&mut tx, &user, Direction::In, &req).await?;
             post_document(&mut tx, id, Some(user.id)).await?;
-            log_change(
-                &mut *tx,
-                &user.actor,
-                "POST",
-                "inventory",
-                "stock_document",
-                id,
-                Some(&code),
-                None,
-                None,
-            )
-            .await?;
+            log_change(&mut *tx, &user.actor, "POST", "inventory", "stock_document", id, Some(&code), None, None)
+                .await?;
             document = Some(DocRef { id, code });
             n
         }
@@ -928,25 +723,11 @@ async fn commit(
 
 // ---------------------------------------------------------------- khách hàng / NCC
 
-async fn check_partners(
-    state: &AppState,
-    user: &AuthUser,
-    kind: Kind,
-    rows: Vec<Row>,
-) -> ApiResult<Checked> {
-    let cols = if kind == Kind::Customer {
-        CUSTOMER_COLS
-    } else {
-        SUPPLIER_COLS
-    };
+async fn check_partners(state: &AppState, user: &AuthUser, kind: Kind, rows: Vec<Row>) -> ApiResult<Checked> {
+    let cols = if kind == Kind::Customer { CUSTOMER_COLS } else { SUPPLIER_COLS };
     let types = name_map(&state.db, LOOKUP_SQL, Some("CUSTOMER_TYPE")).await?;
     let groups = name_map(&state.db, LOOKUP_SQL, Some("SUPPLIER_GROUP")).await?;
-    let users = name_map(
-        &state.db,
-        "SELECT id, username, username FROM users WHERE status = 'ACTIVE'",
-        None,
-    )
-    .await?;
+    let users = name_map(&state.db, "SELECT id, username, username FROM users WHERE status = 'ACTIVE'", None).await?;
 
     let mut errors: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
     let mut cleaned: Vec<Option<partners::Clean>> = Vec::with_capacity(rows.len());
@@ -1000,16 +781,8 @@ async fn check_partners(
     }
 
     // Trùng trong file và trùng với dữ liệu đã có.
-    let codes: Vec<String> = cleaned
-        .iter()
-        .flatten()
-        .filter_map(|c| c.code.clone())
-        .collect();
-    let phones: Vec<String> = cleaned
-        .iter()
-        .flatten()
-        .filter_map(|c| c.phone.clone())
-        .collect();
+    let codes: Vec<String> = cleaned.iter().flatten().filter_map(|c| c.code.clone()).collect();
+    let phones: Vec<String> = cleaned.iter().flatten().filter_map(|c| c.phone.clone()).collect();
     let used_codes = existing(&state.db, "partners", "code", &codes).await?;
     let used_phones = existing(&state.db, "partners", "phone", &phones).await?;
     let mut seen_code: HashMap<String, u32> = HashMap::new();
@@ -1034,28 +807,14 @@ async fn check_partners(
         }
     }
     let ready = cleaned.into_iter().flatten().collect();
-    Ok(Checked {
-        rows,
-        errors,
-        ready: Ready::Partners(kind, ready),
-    })
+    Ok(Checked { rows, errors, ready: Ready::Partners(kind, ready) })
 }
 
 // ---------------------------------------------------------------- sản phẩm
 
 /// Cột của SP cha: các dòng biến thể sau để trống hoặc phải giống dòng đầu của SP.
-const PRODUCT_LEVEL: &[&str] = &[
-    "name",
-    "category",
-    "brand",
-    "unit",
-    "tracking",
-    "expiry_days",
-    "attr1",
-    "attr2",
-    "attr3",
-    "description",
-];
+const PRODUCT_LEVEL: &[&str] =
+    &["name", "category", "brand", "unit", "tracking", "expiry_days", "attr1", "attr2", "attr3", "description"];
 
 /// Gộp dòng theo SP: cùng mã SP, hoặc cùng tên khi để trống mã. Giữ thứ tự xuất hiện.
 fn group_rows(rows: &[Row]) -> Vec<Vec<usize>> {
@@ -1081,12 +840,9 @@ fn group_rows(rows: &[Row]) -> Vec<Vec<usize>> {
 
 async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
     let cols = PRODUCT_COLS;
-    let units = name_map(
-        &state.db,
-        "SELECT id, code, name FROM units WHERE is_active = 1 AND deleted_at IS NULL",
-        None,
-    )
-    .await?;
+    let units =
+        name_map(&state.db, "SELECT id, code, name FROM units WHERE is_active = 1 AND deleted_at IS NULL", None)
+            .await?;
     let categories = name_map(
         &state.db,
         "SELECT id, code, name FROM product_categories WHERE is_active = 1 AND deleted_at IS NULL",
@@ -1116,35 +872,22 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
             for key in PRODUCT_LEVEL {
                 let v = rows[i].get(cols, key);
                 if !v.is_empty() && normalize_search(v) != normalize_search(g0(key)) {
-                    let title = cols
-                        .iter()
-                        .find(|c| c.key == *key)
-                        .map(|c| c.title)
-                        .unwrap_or(key);
+                    let title = cols.iter().find(|c| c.key == *key).map(|c| c.title).unwrap_or(key);
                     errors[i].push(format!("Cột \"{title}\" khác dòng {} của cùng SP", r0.no));
                 }
             }
         }
 
         // Thuộc tính lấy từ dòng đầu; mỗi dòng là một tổ hợp giá trị.
-        let attr_names: Vec<(usize, String)> = (1..=ATTRS)
-            .filter_map(|n| opt(g0(&format!("attr{n}"))).map(|a| (n, a)))
-            .collect();
+        let attr_names: Vec<(usize, String)> =
+            (1..=ATTRS).filter_map(|n| opt(g0(&format!("attr{n}"))).map(|a| (n, a))).collect();
         if attr_names.is_empty() && group.len() > 1 {
             for &i in &group[1..] {
-                errors[i].push(format!(
-                    "SP không có thuộc tính chỉ có một dòng (trùng SP ở dòng {})",
-                    r0.no
-                ));
+                errors[i].push(format!("SP không có thuộc tính chỉ có một dòng (trùng SP ở dòng {})", r0.no));
             }
         }
-        let mut attrs: Vec<AttrReq> = attr_names
-            .iter()
-            .map(|(_, a)| AttrReq {
-                name: a.clone(),
-                values: Vec::new(),
-            })
-            .collect();
+        let mut attrs: Vec<AttrReq> =
+            attr_names.iter().map(|(_, a)| AttrReq { name: a.clone(), values: Vec::new() }).collect();
         let mut variants: Vec<VariantReq> = Vec::new();
         let mut combos_seen: HashMap<Vec<String>, u32> = HashMap::new();
         for &i in &group {
@@ -1153,20 +896,13 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
             for (n, _) in &attr_names {
                 let v = r.get(cols, &format!("val{n}"));
                 if v.is_empty() {
-                    errors[i].push(format!(
-                        "Nhập giá trị {n} (thuộc tính \"{}\")",
-                        g0(&format!("attr{n}"))
-                    ));
+                    errors[i].push(format!("Nhập giá trị {n} (thuộc tính \"{}\")", g0(&format!("attr{n}"))));
                 }
                 values.push(v.to_string());
             }
             for n in 1..=ATTRS {
-                if !attr_names.iter().any(|(k, _)| *k == n)
-                    && !r.get(cols, &format!("val{n}")).is_empty()
-                {
-                    errors[i].push(format!(
-                        "Có giá trị {n} nhưng dòng đầu của SP chưa có tên thuộc tính {n}"
-                    ));
+                if !attr_names.iter().any(|(k, _)| *k == n) && !r.get(cols, &format!("val{n}")).is_empty() {
+                    errors[i].push(format!("Có giá trị {n} nhưng dòng đầu của SP chưa có tên thuộc tính {n}"));
                 }
             }
             let key: Vec<String> = values.iter().map(|v| normalize_search(v)).collect();
@@ -1176,12 +912,7 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
                 }
             }
             for (a, v) in attrs.iter_mut().zip(&values) {
-                if !v.is_empty()
-                    && !a
-                        .values
-                        .iter()
-                        .any(|x| normalize_search(x) == normalize_search(v))
-                {
+                if !v.is_empty() && !a.values.iter().any(|x| normalize_search(x) == normalize_search(v)) {
                     a.values.push(v.clone());
                 }
             }
@@ -1219,10 +950,7 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
         }
 
         let tracking = parse_tracking(g0("tracking")).unwrap_or_else(|| {
-            gerr.push(format!(
-                "Theo dõi \"{}\" không hợp lệ (Không / Lô / Serial)",
-                g0("tracking")
-            ));
+            gerr.push(format!("Theo dõi \"{}\" không hợp lệ (Không / Lô / Serial)", g0("tracking")));
             "NONE"
         });
         let expiry = match g0("expiry_days") {
@@ -1310,20 +1038,14 @@ async fn check_products(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> 
             }
         }
     }
-    Ok(Checked {
-        rows,
-        errors,
-        ready: Ready::Products(ready),
-    })
+    Ok(Checked { rows, errors, ready: Ready::Products(ready) })
 }
 
 // ---------------------------------------------------------------- tồn kho
 
 /// Ngày dd/mm/yyyy (ô kiểu ngày cũng được đọc ra dạng này) hoặc yyyy-mm-dd.
 fn parse_date(s: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(s, "%d/%m/%Y")
-        .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
-        .ok()
+    NaiveDate::parse_from_str(s, "%d/%m/%Y").or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d")).ok()
 }
 
 fn date_cell(s: &str, label: &str, errors: &mut Vec<String>) -> Option<NaiveDate> {
@@ -1347,10 +1069,7 @@ fn parse_status(s: &str) -> Option<&'static str> {
 
 /// Serial trong một ô: cách nhau bằng dấu phẩy, chấm phẩy, khoảng trắng hoặc xuống dòng (như ô nhập serial trên form).
 fn split_serials(s: &str) -> Vec<String> {
-    s.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-        .filter(|x| !x.is_empty())
-        .map(str::to_string)
-        .collect()
+    s.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|x| !x.is_empty()).map(str::to_string).collect()
 }
 
 #[derive(sqlx::FromRow)]
@@ -1372,16 +1091,9 @@ struct UnitInfo {
 }
 
 /// SKU có trong cột `sku` của file (khoá: SKU viết thường).
-async fn load_skus(
-    db: &MySqlPool,
-    rows: &[Row],
-    cols: &[Col],
-) -> ApiResult<HashMap<String, SkuInfo>> {
-    let sku_list: HashSet<String> = rows
-        .iter()
-        .map(|r| r.get(cols, "sku").to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
+async fn load_skus(db: &MySqlPool, rows: &[Row], cols: &[Col]) -> ApiResult<HashMap<String, SkuInfo>> {
+    let sku_list: HashSet<String> =
+        rows.iter().map(|r| r.get(cols, "sku").to_string()).filter(|s| !s.is_empty()).collect();
     let mut skus: HashMap<String, SkuInfo> = HashMap::new();
     if !sku_list.is_empty() {
         let mut qb = QueryBuilder::<MySql>::new(
@@ -1401,10 +1113,7 @@ async fn load_skus(
 }
 
 /// ĐVT theo SP của các SKU.
-async fn load_units(
-    db: &MySqlPool,
-    skus: &HashMap<String, SkuInfo>,
-) -> ApiResult<HashMap<u64, Vec<UnitInfo>>> {
+async fn load_units(db: &MySqlPool, skus: &HashMap<String, SkuInfo>) -> ApiResult<HashMap<u64, Vec<UnitInfo>>> {
     let mut units: HashMap<u64, Vec<UnitInfo>> = HashMap::new();
     if !skus.is_empty() {
         let mut qb = QueryBuilder::<MySql>::new(
@@ -1442,16 +1151,13 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
     let units = load_units(&state.db, &skus).await?;
     let mut lots: HashMap<(u64, String), Option<NaiveDate>> = HashMap::new();
     if !skus.is_empty() {
-        let mut qb = QueryBuilder::<MySql>::new(
-            "SELECT variant_id, lot_no, exp_date FROM lots WHERE variant_id IN (",
-        );
+        let mut qb = QueryBuilder::<MySql>::new("SELECT variant_id, lot_no, exp_date FROM lots WHERE variant_id IN (");
         let mut sep = qb.separated(", ");
         for v in skus.values() {
             sep.push_bind(v.id);
         }
         qb.push(")");
-        let rows: Vec<(u64, String, Option<NaiveDate>)> =
-            qb.build_query_as().fetch_all(&state.db).await?;
+        let rows: Vec<(u64, String, Option<NaiveDate>)> = qb.build_query_as().fetch_all(&state.db).await?;
         lots.extend(rows.into_iter().map(|(v, l, e)| ((v, l.to_lowercase()), e)));
     }
 
@@ -1474,11 +1180,7 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
         let pu = units.get(&v.product_id).map(Vec::as_slice).unwrap_or(&[]);
         let unit = find_unit(pu, g("unit"));
         if unit.is_none() {
-            e.push(format!(
-                "ĐVT \"{}\" không phải ĐVT của SP {}",
-                g("unit"),
-                v.sku
-            ));
+            e.push(format!("ĐVT \"{}\" không phải ĐVT của SP {}", g("unit"), v.sku));
         }
         let qty = match parse_money(g("qty")) {
             Some(q) if q > Decimal::ZERO => q,
@@ -1497,10 +1199,7 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
         let mfg = date_cell(g("mfg_date"), "Ngày sản xuất", e);
         let exp = date_cell(g("exp_date"), "Hạn dùng", e);
         let status = parse_status(g("status")).unwrap_or_else(|| {
-            e.push(format!(
-                "Tình trạng \"{}\" không hợp lệ (Tốt / Lỗi)",
-                g("status")
-            ));
+            e.push(format!("Tình trạng \"{}\" không hợp lệ (Tốt / Lỗi)", g("status")));
             "GOOD"
         });
         let lot_no = opt(g("lot_no"));
@@ -1515,27 +1214,19 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
                     let key = (v.id, l.to_lowercase());
                     if let (Some(Some(saved)), Some(new)) = (lots.get(&key), exp) {
                         if *saved != new {
-                            e.push(format!(
-                                "Lô {l} đã có với hạn dùng {}",
-                                saved.format("%d/%m/%Y")
-                            ));
+                            e.push(format!("Lô {l} đã có với hạn dùng {}", saved.format("%d/%m/%Y")));
                         }
                     }
                     let seen = lot_seen.entry(key).or_insert((None, r.no));
                     match (seen.0, exp) {
-                        (Some(a), Some(b)) if a != b => {
-                            e.push(format!("Lô {l} khác hạn dùng với dòng {}", seen.1))
-                        }
+                        (Some(a), Some(b)) if a != b => e.push(format!("Lô {l} khác hạn dùng với dòng {}", seen.1)),
                         (None, Some(b)) => *seen = (Some(b), r.no),
                         _ => {}
                     }
                 }
             }
         } else if lot_no.is_some() || mfg.is_some() || exp.is_some() {
-            e.push(format!(
-                "SKU {} không theo dõi lô, bỏ trống số lô, ngày sản xuất, hạn dùng",
-                v.sku
-            ));
+            e.push(format!("SKU {} không theo dõi lô, bỏ trống số lô, ngày sản xuất, hạn dùng", v.sku));
         }
 
         if tracking == "SERIAL" {
@@ -1558,10 +1249,7 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
                 }
             }
         } else if !serials.is_empty() {
-            e.push(format!(
-                "SKU {} không theo dõi serial, bỏ trống cột Serial",
-                v.sku
-            ));
+            e.push(format!("SKU {} không theo dõi serial, bỏ trống cột Serial", v.sku));
         }
 
         if let Some(u) = unit {
@@ -1581,11 +1269,7 @@ async fn check_stock(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
             });
         }
     }
-    Ok(Checked {
-        rows,
-        errors,
-        ready: Ready::Stock(lines),
-    })
+    Ok(Checked { rows, errors, ready: Ready::Stock(lines) })
 }
 
 // ---------------------------------------------------------------- bảng giá
@@ -1618,28 +1302,17 @@ async fn check_prices(state: &AppState, rows: Vec<Row>) -> ApiResult<Checked> {
         };
         let pu = units.get(&v.product_id).map(Vec::as_slice).unwrap_or(&[]);
         let Some(u) = find_unit(pu, g("unit")) else {
-            e.push(format!(
-                "ĐVT \"{}\" không phải ĐVT của SP {}",
-                g("unit"),
-                v.sku
-            ));
+            e.push(format!("ĐVT \"{}\" không phải ĐVT của SP {}", g("unit"), v.sku));
             continue;
         };
         if let Some(prev) = seen.insert((v.id, u.unit_id), r.no) {
-            e.push(format!(
-                "SKU {} ĐVT {} trùng với dòng {prev}",
-                v.sku, u.name
-            ));
+            e.push(format!("SKU {} ĐVT {} trùng với dòng {prev}", v.sku, u.name));
         }
         if let Some(p) = price {
             items.push((v.id, u.unit_id, p));
         }
     }
-    Ok(Checked {
-        rows,
-        errors,
-        ready: Ready::Prices(items),
-    })
+    Ok(Checked { rows, errors, ready: Ready::Prices(items) })
 }
 
 // ---------------------------------------------------------------- công nợ đầu kỳ
@@ -1671,18 +1344,10 @@ struct PartnerInfo {
     owner_user_id: Option<u64>,
 }
 
-async fn check_debts(
-    state: &AppState,
-    user: &AuthUser,
-    side: &'static str,
-    rows: Vec<Row>,
-) -> ApiResult<Checked> {
+async fn check_debts(state: &AppState, user: &AuthUser, side: &'static str, rows: Vec<Row>) -> ApiResult<Checked> {
     let cols = DEBT_COLS;
-    let values: HashSet<String> = rows
-        .iter()
-        .map(|r| r.get(cols, "partner").to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let values: HashSet<String> =
+        rows.iter().map(|r| r.get(cols, "partner").to_string()).filter(|s| !s.is_empty()).collect();
     let mut found: Vec<PartnerInfo> = Vec::new();
     if !values.is_empty() {
         let mut qb = QueryBuilder::<MySql>::new(
@@ -1703,12 +1368,9 @@ async fn check_debts(
         qb.push(")");
         found = qb.build_query_as().fetch_all(&state.db).await?;
     }
-    let by_code: HashMap<String, &PartnerInfo> =
-        found.iter().map(|p| (p.code.to_lowercase(), p)).collect();
-    let by_phone: HashMap<&str, &PartnerInfo> = found
-        .iter()
-        .filter_map(|p| p.phone.as_deref().map(|ph| (ph, p)))
-        .collect();
+    let by_code: HashMap<String, &PartnerInfo> = found.iter().map(|p| (p.code.to_lowercase(), p)).collect();
+    let by_phone: HashMap<&str, &PartnerInfo> =
+        found.iter().filter_map(|p| p.phone.as_deref().map(|ph| (ph, p))).collect();
     // Số dư đầu kỳ đã ghi của các đối tác trong file, để chặn import lại cùng file (công nợ đầu kỳ nhân đôi).
     // Trong một file nhiều dòng giống nhau vẫn hợp lệ (nhiều hoá đơn), chỉ so với dòng đã có trong sổ.
     let mut existing: HashSet<(u64, NaiveDate, Decimal, Decimal, String)> = HashSet::new();
@@ -1733,21 +1395,12 @@ async fn check_debts(
         let g = |k: &str| r.get(cols, k);
         let (code, phone) = partner_keys(g("partner"));
         // Ô khớp cả mã lẫn SĐT của hai đối tác khác nhau thì lấy theo mã.
-        let partner = by_code
-            .get(&code)
-            .or_else(|| phone.as_deref().and_then(|ph| by_phone.get(ph)))
-            .copied();
+        let partner = by_code.get(&code).or_else(|| phone.as_deref().and_then(|ph| by_phone.get(ph))).copied();
         match partner {
             None if g("partner").is_empty() => e.push("Nhập mã hoặc SĐT đối tác".into()),
             None => e.push(format!("Không tìm thấy đối tác \"{}\"", g("partner"))),
-            Some(p) if side == "AP" && !p.is_supplier => {
-                e.push(format!("Đối tác {} không phải nhà cung cấp", p.code))
-            }
-            Some(p)
-                if side == "AR"
-                    && user.authz.data_scope == DataScope::Own
-                    && p.owner_user_id != Some(user.id) =>
-            {
+            Some(p) if side == "AP" && !p.is_supplier => e.push(format!("Đối tác {} không phải nhà cung cấp", p.code)),
+            Some(p) if side == "AR" && user.authz.data_scope == DataScope::Own && p.owner_user_id != Some(user.id) => {
                 e.push(format!("Khách hàng {} không do bạn phụ trách", p.code))
             }
             Some(_) => {}
@@ -1783,11 +1436,7 @@ async fn check_debts(
             ready.push(req);
         }
     }
-    Ok(Checked {
-        rows,
-        errors,
-        ready: Ready::Debts(ready),
-    })
+    Ok(Checked { rows, errors, ready: Ready::Debts(ready) })
 }
 
 #[cfg(test)]
@@ -1797,13 +1446,7 @@ mod tests {
     fn row(no: u32, pairs: &[(&str, &str)]) -> Row {
         let cells = PRODUCT_COLS
             .iter()
-            .map(|c| {
-                pairs
-                    .iter()
-                    .find(|(k, _)| *k == c.key)
-                    .map(|(_, v)| v.to_string())
-                    .unwrap_or_default()
-            })
+            .map(|c| pairs.iter().find(|(k, _)| *k == c.key).map(|(_, v)| v.to_string()).unwrap_or_default())
             .collect();
         Row { no, cells }
     }
@@ -1841,8 +1484,7 @@ mod tests {
         assert_eq!(cell_text(&Data::Float(12.5)), "12.5");
         assert_eq!(cell_text(&Data::String("  Áo  ".into())), "Áo");
         assert_eq!(cell_text(&Data::Empty), "");
-        let date =
-            calamine::ExcelDateTime::new(46368.0, calamine::ExcelDateTimeType::DateTime, false);
+        let date = calamine::ExcelDateTime::new(46368.0, calamine::ExcelDateTimeType::DateTime, false);
         assert_eq!(cell_text(&Data::DateTime(date)), "12/12/2026");
     }
 
@@ -1858,18 +1500,9 @@ mod tests {
 
     #[test]
     fn signed_money() {
-        assert_eq!(
-            parse_signed_money("1.500.000"),
-            Some(Decimal::from(1_500_000))
-        );
-        assert_eq!(
-            parse_signed_money("-1.500.000"),
-            Some(Decimal::from(-1_500_000))
-        );
-        assert_eq!(
-            parse_signed_money("(250000)"),
-            Some(Decimal::from(-250_000))
-        );
+        assert_eq!(parse_signed_money("1.500.000"), Some(Decimal::from(1_500_000)));
+        assert_eq!(parse_signed_money("-1.500.000"), Some(Decimal::from(-1_500_000)));
+        assert_eq!(parse_signed_money("(250000)"), Some(Decimal::from(-250_000)));
         assert_eq!(parse_signed_money("--5"), None);
         assert_eq!(parse_signed_money(""), None);
     }
@@ -1891,10 +1524,7 @@ mod tests {
 
     #[test]
     fn serials() {
-        assert_eq!(
-            split_serials("SN1, SN2;SN3\nSN4  SN5"),
-            vec!["SN1", "SN2", "SN3", "SN4", "SN5"]
-        );
+        assert_eq!(split_serials("SN1, SN2;SN3\nSN4  SN5"), vec!["SN1", "SN2", "SN3", "SN4", "SN5"]);
         assert!(split_serials(" , ").is_empty());
     }
 
@@ -1975,9 +1605,7 @@ mod tests {
             let bytes = build_template(kind).unwrap();
             let rows = read_rows(&bytes, kind.columns());
             // File mẫu chỉ có tiêu đề: đọc được tiêu đề, báo không có dòng dữ liệu.
-            assert!(
-                matches!(rows, Err(AppError::Validation(m)) if m["file"][0].contains("không có dòng dữ liệu"))
-            );
+            assert!(matches!(rows, Err(AppError::Validation(m)) if m["file"][0].contains("không có dòng dữ liệu")));
         }
     }
 }

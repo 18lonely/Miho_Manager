@@ -61,8 +61,10 @@ async fn load(state: &AppState, id: u64) -> ApiResult<Row> {
 
 /// Kiểm và chuẩn hoá: CIDR hợp lệ (lưu dạng đã bỏ bit host), loại đúng, hạn mức chỉ cho TRUSTED (60–100.000 / phút).
 fn validate(i: Input) -> Result<Input, AppError> {
-    let net = parse_cidr(&i.cidr).ok_or_else(|| AppError::field("cidr", "Nhập một IP (1.2.3.4) hoặc dải CIDR (1.2.3.0/24)"))?;
-    let kind = IpRuleKind::parse(&i.rule_type).ok_or_else(|| AppError::field("rule_type", "Loại quy tắc không hợp lệ"))?;
+    let net = parse_cidr(&i.cidr)
+        .ok_or_else(|| AppError::field("cidr", "Nhập một IP (1.2.3.4) hoặc dải CIDR (1.2.3.0/24)"))?;
+    let kind =
+        IpRuleKind::parse(&i.rule_type).ok_or_else(|| AppError::field("rule_type", "Loại quy tắc không hợp lệ"))?;
     let rate_limit_per_min = match kind {
         IpRuleKind::Trusted => match i.rate_limit_per_min {
             Some(l @ 60..=100_000) => Some(l),
@@ -92,7 +94,9 @@ async fn guard_self(state: &AppState, user: &AuthUser, change: (Option<u64>, Opt
         rules.extend(to_rule(&i.cidr, &i.rule_type, i.rate_limit_per_min));
     }
     if effective_rule(ip, &rules).is_some_and(|r| r.kind == IpRuleKind::Blacklist) {
-        return Err(AppError::business("IP_RULE_SELF_BLOCK", format!("Thao tác này sẽ chặn chính IP của bạn ({ip})")).into());
+        return Err(
+            AppError::business("IP_RULE_SELF_BLOCK", format!("Thao tác này sẽ chặn chính IP của bạn ({ip})")).into()
+        );
     }
     Ok(())
 }
@@ -123,14 +127,20 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(body): Json<
         .execute(&mut *tx)
         .await?
         .last_insert_id();
-    let after = json!({ "cidr": i.cidr, "rule_type": i.rule_type, "rate_limit_per_min": i.rate_limit_per_min, "note": i.note });
+    let after =
+        json!({ "cidr": i.cidr, "rule_type": i.rule_type, "rate_limit_per_min": i.rate_limit_per_min, "note": i.note });
     log_change(&mut *tx, &user.actor, "CREATE", "monitor", "ip_rule", id, Some(&i.cidr), None, Some(after)).await?;
     tx.commit().await?;
     reload(&state).await?;
     Ok(Json(json!({ "id": id })))
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<Input>) -> ApiResult<Json<Value>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<Input>,
+) -> ApiResult<Json<Value>> {
     user.require("monitor.ip.update")?;
     let before = load(&state, id).await?;
     let i = validate(body)?;
@@ -144,8 +154,20 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let after = json!({ "cidr": i.cidr, "rule_type": i.rule_type, "rate_limit_per_min": i.rate_limit_per_min, "note": i.note });
-    log_change(&mut *tx, &user.actor, "UPDATE", "monitor", "ip_rule", id, Some(&i.cidr), Some(json!(before)), Some(after)).await?;
+    let after =
+        json!({ "cidr": i.cidr, "rule_type": i.rule_type, "rate_limit_per_min": i.rate_limit_per_min, "note": i.note });
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "monitor",
+        "ip_rule",
+        id,
+        Some(&i.cidr),
+        Some(json!(before)),
+        Some(after),
+    )
+    .await?;
     tx.commit().await?;
     reload(&state).await?;
     Ok(Json(json!({ "ok": true })))
@@ -157,7 +179,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     guard_self(&state, &user, (Some(id), None)).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM ip_rules WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "monitor", "ip_rule", id, Some(&before.cidr), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "monitor",
+        "ip_rule",
+        id,
+        Some(&before.cidr),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     reload(&state).await?;
     Ok(Json(json!({ "ok": true })))

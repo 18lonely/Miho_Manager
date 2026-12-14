@@ -128,11 +128,20 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser)
     if let Some(text) = non_empty(q.q.as_deref()) {
         let p = like_pattern(text);
         qb.push(" AND (c.code LIKE ").push_bind(p.clone());
-        qb.push(" OR EXISTS (SELECT 1 FROM landed_cost_receipts r JOIN stock_documents d ON d.id = r.stock_document_id
-                              WHERE r.landed_cost_id = c.id AND d.code LIKE ").push_bind(p.clone()).push(")");
-        qb.push(" OR EXISTS (SELECT 1 FROM landed_cost_items i JOIN partners p ON p.id = i.partner_id
-                              WHERE i.landed_cost_id = c.id AND (p.name LIKE ").push_bind(p.clone())
-            .push(" OR i.invoice_no LIKE ").push_bind(p).push(")))");
+        qb.push(
+            " OR EXISTS (SELECT 1 FROM landed_cost_receipts r JOIN stock_documents d ON d.id = r.stock_document_id
+                              WHERE r.landed_cost_id = c.id AND d.code LIKE ",
+        )
+        .push_bind(p.clone())
+        .push(")");
+        qb.push(
+            " OR EXISTS (SELECT 1 FROM landed_cost_items i JOIN partners p ON p.id = i.partner_id
+                              WHERE i.landed_cost_id = c.id AND (p.name LIKE ",
+        )
+        .push_bind(p.clone())
+        .push(" OR i.invoice_no LIKE ")
+        .push_bind(p)
+        .push(")))");
     }
 }
 
@@ -144,7 +153,10 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
     let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
     let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
     push_filter(&mut qb, &q, &user);
-    qb.push(" ORDER BY c.cost_date DESC, c.id DESC LIMIT ").push_bind(paging.size()).push(" OFFSET ").push_bind(paging.offset());
+    qb.push(" ORDER BY c.cost_date DESC, c.id DESC LIMIT ")
+        .push_bind(paging.size())
+        .push(" OFFSET ")
+        .push_bind(paging.offset());
     let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &paging)))
 }
@@ -165,7 +177,8 @@ struct ReceiptOut {
     total_value: Decimal,
 }
 
-const RECEIPT_SQL: &str = "SELECT d.id, d.code, d.posting_date, w.name AS warehouse_name, s.name AS supplier_name, po.code AS po_code,
+const RECEIPT_SQL: &str =
+    "SELECT d.id, d.code, d.posting_date, w.name AS warehouse_name, s.name AS supplier_name, po.code AS po_code,
         d.total_value
    FROM stock_documents d JOIN warehouses w ON w.id = d.warehouse_id
    LEFT JOIN partners s ON s.id = d.partner_id
@@ -173,7 +186,11 @@ const RECEIPT_SQL: &str = "SELECT d.id, d.code, d.posting_date, w.name AS wareho
   WHERE d.doc_type = 'RECEIPT' AND d.source_type = 'PO' AND d.status = 'POSTED' AND d.reversal_of_id IS NULL";
 
 /// Phiếu nhập theo PO đã ghi sổ, còn hiệu lực, để gắn vào phiếu chi phí mua.
-async fn receipts(State(state): State<AppState>, user: AuthUser, Query(q): Query<ReceiptQuery>) -> ApiResult<Json<Value>> {
+async fn receipts(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ReceiptQuery>,
+) -> ApiResult<Json<Value>> {
     user.require("purchase.landed_cost.view")?;
     let mut qb = QueryBuilder::<MySql>::new(RECEIPT_SQL);
     push_warehouse_scope(&mut qb, &user, "d.warehouse_id");
@@ -250,7 +267,8 @@ struct Detail {
 }
 
 /// Dòng nhập của các phiếu nhập gắn với phiếu chi phí mua, kèm SL còn lại của lớp giá.
-const LINE_SQL: &str = "SELECT l.id AS receipt_line_id, d.code AS receipt_code, v.sku, v.name AS variant_name, l.base_qty,
+const LINE_SQL: &str =
+    "SELECT l.id AS receipt_line_id, d.code AS receipt_code, v.sku, v.name AS variant_name, l.base_qty,
         l.total_cost AS purchase_value, COALESCE(cl.qty_remaining, 0) AS qty_remaining
    FROM landed_cost_receipts r
    JOIN stock_documents d ON d.id = r.stock_document_id
@@ -274,7 +292,11 @@ async fn lock_skus(tx: &mut Tx<'_>, id: u64) -> ApiResult<()> {
 }
 
 fn basis_of(basis: &str, l: &AllocOut) -> Decimal {
-    if basis == "QTY" { l.base_qty } else { l.purchase_value }
+    if basis == "QTY" {
+        l.base_qty
+    } else {
+        l.purchase_value
+    }
 }
 
 /// Xem trước / tính phân bổ cho các dòng nhập theo tiêu thức.
@@ -337,12 +359,19 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
         .fetch_all(&state.db)
         .await?
     };
-    let journal_codes: Vec<(String,)> =
-        sqlx::query_as("SELECT code FROM journal_entries WHERE source_type = 'LANDED_COST' AND source_id = ? ORDER BY id")
-            .bind(id)
-            .fetch_all(&state.db)
-            .await?;
-    Ok(Detail { header, items, receipts, allocations, journal_codes: journal_codes.into_iter().map(|(c,)| c).collect() })
+    let journal_codes: Vec<(String,)> = sqlx::query_as(
+        "SELECT code FROM journal_entries WHERE source_type = 'LANDED_COST' AND source_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Detail {
+        header,
+        items,
+        receipts,
+        allocations,
+        journal_codes: journal_codes.into_iter().map(|(c,)| c).collect(),
+    })
 }
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
@@ -411,10 +440,11 @@ async fn validate(tx: &mut Tx<'_>, user: &AuthUser, req: &mut LcReq) -> ApiResul
         match it.partner_id {
             None => err(&mut e, &format!("items.{i}.partner_id"), "Chọn NCC dịch vụ (ghi công nợ phải trả)"),
             Some(p) => {
-                let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM partners WHERE id = ? AND status = 'ACTIVE')")
-                    .bind(p)
-                    .fetch_one(&mut **tx)
-                    .await?;
+                let (ok,): (bool,) =
+                    sqlx::query_as("SELECT EXISTS(SELECT 1 FROM partners WHERE id = ? AND status = 'ACTIVE')")
+                        .bind(p)
+                        .fetch_one(&mut **tx)
+                        .await?;
                 if !ok {
                     err(&mut e, &format!("items.{i}.partner_id"), "Không tìm thấy NCC dịch vụ đang hoạt động");
                 }
@@ -466,7 +496,11 @@ async fn save_children(tx: &mut Tx<'_>, id: u64, req: &LcReq) -> ApiResult<()> {
             .await?;
     }
     let total: Decimal = req.items.iter().map(|i| i.amount).sum();
-    sqlx::query("UPDATE landed_costs SET total_amount = ? WHERE id = ?").bind(total).bind(id).execute(&mut **tx).await?;
+    sqlx::query("UPDATE landed_costs SET total_amount = ? WHERE id = ?")
+        .bind(total)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -485,18 +519,25 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(mut req): Js
         .await?
         .last_insert_id();
     save_children(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "CREATE", "purchase", "landed_cost", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "CREATE", "purchase", "landed_cost", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
 
 /// Khoá phiếu, kiểm trạng thái.
-async fn lock(tx: &mut Tx<'_>, user: &AuthUser, id: u64, allowed: &str) -> ApiResult<(String, NaiveDate, String, Decimal, u32)> {
-    let row: Option<(String, NaiveDate, String, Decimal, String, u32)> =
-        sqlx::query_as("SELECT code, cost_date, basis, total_amount, status, version FROM landed_costs WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
+async fn lock(
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    id: u64,
+    allowed: &str,
+) -> ApiResult<(String, NaiveDate, String, Decimal, u32)> {
+    let row: Option<(String, NaiveDate, String, Decimal, String, u32)> = sqlx::query_as(
+        "SELECT code, cost_date, basis, total_amount, status, version FROM landed_costs WHERE id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
     let (code, date, basis, total, status, version) =
         row.ok_or_else(|| AppError::NotFound("Không tìm thấy phiếu chi phí mua hàng".into()))?;
     ensure_scope(&mut **tx, user, id).await?;
@@ -506,7 +547,12 @@ async fn lock(tx: &mut Tx<'_>, user: &AuthUser, id: u64, allowed: &str) -> ApiRe
     Ok((code, date, basis, total, version))
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(mut req): Json<LcReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(mut req): Json<LcReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("purchase.landed_cost.update")?;
     let mut tx = state.db.begin().await?;
     let (code, _, _, _, version) = lock(&mut tx, &user, id, "DRAFT").await?;
@@ -522,7 +568,8 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         .execute(&mut *tx)
         .await?;
     save_children(&mut tx, id, &req).await?;
-    log_change(&mut *tx, &user.actor, "UPDATE", "purchase", "landed_cost", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(&mut *tx, &user.actor, "UPDATE", "purchase", "landed_cost", id, Some(&code), None, Some(json!(req)))
+        .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }
@@ -555,11 +602,18 @@ async fn post_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path
     .fetch_one(&mut *tx)
     .await?;
     if let Some(c) = bad {
-        return Err(AppError::business("RECEIPT_CANCELLED", format!("Phiếu nhập {c} đã huỷ, hãy bỏ khỏi phiếu chi phí mua")).into());
+        return Err(AppError::business(
+            "RECEIPT_CANCELLED",
+            format!("Phiếu nhập {c} đã huỷ, hãy bỏ khỏi phiếu chi phí mua"),
+        )
+        .into());
     }
-    let mut lines: Vec<AllocOut> = sqlx::query_as(&format!("{LINE_SQL} FOR SHARE")).bind(id).fetch_all(&mut *tx).await?;
+    let mut lines: Vec<AllocOut> =
+        sqlx::query_as(&format!("{LINE_SQL} FOR SHARE")).bind(id).fetch_all(&mut *tx).await?;
     if !preview(&basis, total, &mut lines) {
-        return Err(AppError::business("LANDED_NO_BASIS", "Các phiếu nhập không có giá trị / số lượng để phân bổ").into());
+        return Err(
+            AppError::business("LANDED_NO_BASIS", "Các phiếu nhập không có giá trị / số lượng để phân bổ").into()
+        );
     }
     for l in &lines {
         let applied = apply_landed(&mut tx, l.receipt_line_id, l.allocated_amount).await?;
@@ -588,19 +642,22 @@ async fn post_cost(State(state): State<AppState>, user: AuthUser, Path(id): Path
     .fetch_all(&mut *tx)
     .await?;
     for (partner, amount, days) in items {
-        add_entry(&mut tx, NewEntry {
-            partner_id: partner,
-            side: "AP",
-            doc_type: "LANDED_COST",
-            doc_id: id,
-            doc_code: &code,
-            doc_date: date,
-            due_date: Some(date + Duration::days(days.max(0).into())),
-            debit: Decimal::ZERO,
-            credit: amount,
-            description: format!("Chi phí mua hàng {code}"),
-            period_id: Some(period_id),
-        })
+        add_entry(
+            &mut tx,
+            NewEntry {
+                partner_id: partner,
+                side: "AP",
+                doc_type: "LANDED_COST",
+                doc_id: id,
+                doc_code: &code,
+                doc_date: date,
+                due_date: Some(date + Duration::days(days.max(0).into())),
+                debit: Decimal::ZERO,
+                credit: amount,
+                description: format!("Chi phí mua hàng {code}"),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
     }
     sqlx::query(
@@ -622,9 +679,15 @@ struct CancelReq {
     reason: Option<String>,
 }
 
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<CancelReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<CancelReq>,
+) -> ApiResult<Json<Detail>> {
     user.require("purchase.landed_cost.cancel")?;
-    let reason = non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
+    let reason =
+        non_empty(req.reason.as_deref()).ok_or_else(|| AppError::field("reason", "Nhập lý do huỷ"))?.to_string();
     let mut tx = state.db.begin().await?;
     let (code, ..) = lock(&mut tx, &user, id, "POSTED").await?;
     let debts: Vec<(u64, u64, Decimal, Decimal)> = sqlx::query_as(
@@ -635,7 +698,11 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     .fetch_all(&mut *tx)
     .await?;
     if debts.iter().any(|(_, _, credit, open)| open < credit) {
-        return Err(AppError::business("DEBT_SETTLED", "Công nợ của phiếu chi phí mua đã được trả / cấn trừ, không huỷ được").into());
+        return Err(AppError::business(
+            "DEBT_SETTLED",
+            "Công nợ của phiếu chi phí mua đã được trả / cấn trừ, không huỷ được",
+        )
+        .into());
     }
     lock_skus(&mut tx, id).await?;
     let allocs: Vec<(u64, u64, Decimal, Decimal, Decimal)> = sqlx::query_as(
@@ -652,19 +719,22 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     let (period_id, _) = open_period(&mut tx, today).await?;
     for (debt_id, partner, credit, _) in debts {
         // Dòng đảo bên Nợ cấn trừ hết dòng phải trả gốc (đã kiểm chưa trả / cấn trừ gì).
-        let rev = add_entry(&mut tx, NewEntry {
-            partner_id: partner,
-            side: "AP",
-            doc_type: "LANDED_COST",
-            doc_id: id,
-            doc_code: &code,
-            doc_date: today,
-            due_date: Some(today),
-            debit: credit,
-            credit: Decimal::ZERO,
-            description: format!("Huỷ chi phí mua hàng {code}"),
-            period_id: Some(period_id),
-        })
+        let rev = add_entry(
+            &mut tx,
+            NewEntry {
+                partner_id: partner,
+                side: "AP",
+                doc_type: "LANDED_COST",
+                doc_id: id,
+                doc_code: &code,
+                doc_date: today,
+                due_date: Some(today),
+                debit: credit,
+                credit: Decimal::ZERO,
+                description: format!("Huỷ chi phí mua hàng {code}"),
+                period_id: Some(period_id),
+            },
+        )
         .await?;
         settle(&mut tx, rev, debt_id, credit, today).await?;
     }
@@ -676,7 +746,18 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     .execute(&mut *tx)
     .await?;
     journal::cancel_landed_cost(&mut tx, id, today, Some(user.id)).await?;
-    log_change(&mut *tx, &user.actor, "CANCEL", "purchase", "landed_cost", id, Some(&code), None, Some(json!({ "reason": reason }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CANCEL",
+        "purchase",
+        "landed_cost",
+        id,
+        Some(&code),
+        None,
+        Some(json!({ "reason": reason })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))
 }

@@ -43,7 +43,9 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::files::thumb_url;
-use crate::routes::sales_orders::{cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine};
+use crate::routes::sales_orders::{
+    cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine,
+};
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -73,7 +75,10 @@ fn perm(return_type: &str, action: &str) -> ApiResult<String> {
     match return_type {
         CUSTOMER | EXCHANGE => Ok(format!("sales.return.{action}")),
         SUPPLIER => Ok(format!("purchase.return.{action}")),
-        _ => Err(AppError::field("return_type", "Loại phiếu phải là CUSTOMER_RETURN, EXCHANGE hoặc SUPPLIER_RETURN").into()),
+        _ => {
+            Err(AppError::field("return_type", "Loại phiếu phải là CUSTOMER_RETURN, EXCHANGE hoặc SUPPLIER_RETURN")
+                .into())
+        }
     }
 }
 
@@ -129,7 +134,8 @@ struct ListRow {
 }
 
 /// Mã chứng từ gốc và NV phụ trách đơn gốc (khách trả / đổi hàng); đơn giao đổi.
-const ORIGIN_COLS: &str = "COALESCE(so.code, sd.code) AS origin_code, xo.code AS exchange_order_code, xo.status AS exchange_order_status";
+const ORIGIN_COLS: &str =
+    "COALESCE(so.code, sd.code) AS origin_code, xo.code AS exchange_order_code, xo.status AS exchange_order_status";
 const ORIGIN_JOIN: &str = " LEFT JOIN sales_orders so ON r.origin_type = 'SO' AND so.id = r.origin_id
                             LEFT JOIN stock_documents sd ON r.origin_type = 'RECEIPT' AND sd.id = r.origin_id
                             LEFT JOIN sales_orders xo ON xo.id = r.exchange_order_id";
@@ -157,8 +163,15 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
     if let Some(s) = non_empty(q.q.as_deref()) {
         let p = like_pattern(s);
-        qb.push(" AND (r.code LIKE ").push_bind(p.clone()).push(" OR so.code LIKE ").push_bind(p.clone())
-            .push(" OR sd.code LIKE ").push_bind(p.clone()).push(" OR p.name LIKE ").push_bind(p).push(")");
+        qb.push(" AND (r.code LIKE ")
+            .push_bind(p.clone())
+            .push(" OR so.code LIKE ")
+            .push_bind(p.clone())
+            .push(" OR sd.code LIKE ")
+            .push_bind(p.clone())
+            .push(" OR p.name LIKE ")
+            .push_bind(p)
+            .push(")");
     }
     if let Some(s) = non_empty(q.status.as_deref()) {
         qb.push(" AND r.status = ").push_bind(s.to_string());
@@ -177,7 +190,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<ListRow>>> {
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
     user.require(&perm(&q.return_type, "view")?)?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let from = format!(" FROM return_orders r JOIN partners p ON p.id = r.partner_id{ORIGIN_JOIN}");
@@ -374,7 +391,13 @@ const RETURNED: &str = "(SELECT COALESCE(SUM(rl.qty), 0) FROM return_order_lines
                            WHERE ro.return_type IN (?, ?) AND ro.status = 'COMPLETED' AND rl.origin_line_id = l.id) AS returned_discount";
 
 /// Đọc chứng từ gốc và các dòng (khoá FOR UPDATE khi `lock`). Kiểm điều kiện của chứng từ gốc và phạm vi dữ liệu.
-async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin_id: u64, lock: bool) -> ApiResult<(Origin, Vec<OriginLine>)> {
+async fn load_origin(
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    return_type: &str,
+    origin_id: u64,
+    lock: bool,
+) -> ApiResult<(Origin, Vec<OriginLine>)> {
     let fu = if lock { " FOR UPDATE" } else { "" };
     let types = if is_customer(return_type) { [CUSTOMER, EXCHANGE] } else { [SUPPLIER, SUPPLIER] };
     let (origin, mut lines) = if is_customer(return_type) {
@@ -384,9 +407,14 @@ async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin
         .bind(origin_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let (code, status, customer, wh, sp) = row.ok_or_else(|| AppError::field("origin_id", "Không tìm thấy đơn bán gốc"))?;
+        let (code, status, customer, wh, sp) =
+            row.ok_or_else(|| AppError::field("origin_id", "Không tìm thấy đơn bán gốc"))?;
         if !matches!(status.as_str(), "DELIVERED" | "COMPLETED") {
-            return Err(AppError::business("ORIGIN_NOT_RETURNABLE", format!("Đơn {code} chưa giao thành công, không lập phiếu trả được")).into());
+            return Err(AppError::business(
+                "ORIGIN_NOT_RETURNABLE",
+                format!("Đơn {code} chưa giao thành công, không lập phiếu trả được"),
+            )
+            .into());
         }
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
             "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
@@ -413,7 +441,13 @@ async fn load_origin(tx: &mut Tx<'_>, user: &AuthUser, return_type: &str, origin
             row.ok_or_else(|| AppError::field("origin_id", "Không tìm thấy phiếu nhập gốc đã ghi sổ"))?;
         let partner = match (doc_type.as_str(), source.as_deref(), partner, reversal) {
             ("RECEIPT", Some("PO"), Some(p), None) => p,
-            _ => return Err(AppError::business("ORIGIN_NOT_RETURNABLE", format!("Phiếu {code} không phải phiếu nhập kho theo đơn mua")).into()),
+            _ => {
+                return Err(AppError::business(
+                    "ORIGIN_NOT_RETURNABLE",
+                    format!("Phiếu {code} không phải phiếu nhập kho theo đơn mua"),
+                )
+                .into())
+            }
         };
         // Giá trị dòng nhập đúng như công nợ phải trả và bút toán nhập mua (`round_dong(v) + round_dong(v × thuế suất)`,
         // v chưa làm tròn): giá trị làm tròn đến đồng + VAT tính trên giá trị chưa làm tròn rồi làm tròn đến đồng.
@@ -498,14 +532,19 @@ struct OriginOut {
 }
 
 /// Dòng của chứng từ gốc kèm SL còn được trả, lô / serial chọn được (để lập phiếu trả).
-async fn origin(State(state): State<AppState>, user: AuthUser, Query(q): Query<OriginQuery>) -> ApiResult<Json<OriginOut>> {
+async fn origin(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<OriginQuery>,
+) -> ApiResult<Json<OriginOut>> {
     user.require(&perm(&q.return_type, "create")?)?;
     let mut tx = state.db.begin().await?;
     let (o, mut lines) = load_origin(&mut tx, &user, &q.return_type, q.origin_id, false).await?;
     for l in &mut lines {
         l.image_thumb_url = l.image_file_id.map(|f| thumb_url(&state, f));
     }
-    let (partner_name,): (String,) = sqlx::query_as("SELECT name FROM partners WHERE id = ?").bind(o.partner_id).fetch_one(&mut *tx).await?;
+    let (partner_name,): (String,) =
+        sqlx::query_as("SELECT name FROM partners WHERE id = ?").bind(o.partner_id).fetch_one(&mut *tx).await?;
     Ok(Json(OriginOut { partner_id: o.partner_id, partner_name, warehouse_id: o.warehouse_id, code: o.code, lines }))
 }
 
@@ -604,10 +643,15 @@ async fn compute(tx: &mut Tx<'_>, user: &AuthUser, req: &ReturnReq, lock: bool) 
             err(&mut e, &f("item_condition"), "Tình trạng phải là Tốt hoặc Lỗi");
         }
         let base_qty = l.qty * o.factor;
-        let serials: Vec<String> = l.serial_nos.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        let serials: Vec<String> =
+            l.serial_nos.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         if o.tracking_type == "SERIAL" {
             if Decimal::from(serials.len()) != base_qty {
-                err(&mut e, &f("serial_nos"), format!("{} theo dõi serial: chọn đúng {} serial", o.sku, base_qty.normalize()));
+                err(
+                    &mut e,
+                    &f("serial_nos"),
+                    format!("{} theo dõi serial: chọn đúng {} serial", o.sku, base_qty.normalize()),
+                );
             } else if let Some(bad) = serials.iter().find(|s| !o.serials.contains(s)) {
                 err(&mut e, &f("serial_nos"), format!("Serial {bad} không thuộc dòng gốc hoặc không còn trả được"));
             }
@@ -644,7 +688,10 @@ async fn compute(tx: &mut Tx<'_>, user: &AuthUser, req: &ReturnReq, lock: bool) 
 
 /// Ghi các dòng theo chứng từ gốc (hàng trả) và giá trị trả; dòng hàng giao mới của phiếu đổi giữ nguyên.
 async fn save_lines(tx: &mut Tx<'_>, id: u64, lines: &[Computed]) -> ApiResult<Decimal> {
-    sqlx::query("DELETE FROM return_order_lines WHERE return_id = ? AND origin_line_id IS NOT NULL").bind(id).execute(&mut **tx).await?;
+    sqlx::query("DELETE FROM return_order_lines WHERE return_id = ? AND origin_line_id IS NOT NULL")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
     let mut total = Decimal::ZERO;
     for l in lines {
         sqlx::query(
@@ -716,7 +763,10 @@ async fn price_new(state: &AppState, tx: &mut Tx<'_>, user: &AuthUser, req: &Ret
 
 /// Ghi dòng hàng giao mới (OUT, không có dòng gốc), tổng hàng mới và chênh lệch so với giá trị hàng nhận về.
 async fn save_new_lines(tx: &mut Tx<'_>, id: u64, lines: &[NewLine]) -> ApiResult<()> {
-    sqlx::query("DELETE FROM return_order_lines WHERE return_id = ? AND origin_line_id IS NULL").bind(id).execute(&mut **tx).await?;
+    sqlx::query("DELETE FROM return_order_lines WHERE return_id = ? AND origin_line_id IS NULL")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
     let mut total = Decimal::ZERO;
     for l in lines {
         sqlx::query(
@@ -748,7 +798,8 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<R
     user.require(&perm(&req.return_type, "create")?)?;
     let mut tx = state.db.begin().await?;
     let (origin, lines) = compute(&mut tx, &user, &req, false).await?;
-    let new_lines = if req.return_type == EXCHANGE { Some(price_new(&state, &mut tx, &user, &req).await?) } else { None };
+    let new_lines =
+        if req.return_type == EXCHANGE { Some(price_new(&state, &mut tx, &user, &req).await?) } else { None };
     let code = next_number(&mut tx, &req.return_type).await?;
     let id = sqlx::query(
         "INSERT INTO return_orders (code, return_type, partner_id, origin_type, origin_id, warehouse_id, return_date, reason_id, settlement,
@@ -774,13 +825,28 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<R
     if let Some(n) = &new_lines {
         save_new_lines(&mut tx, id, n).await?;
     }
-    log_change(&mut *tx, &user.actor, "CREATE", module_of(&req.return_type), "return_order", id, Some(&code), None, Some(json!(req))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CREATE",
+        module_of(&req.return_type),
+        "return_order",
+        id,
+        Some(&code),
+        None,
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
 
 fn module_of(return_type: &str) -> &'static str {
-    if is_customer(return_type) { "sales" } else { "purchase" }
+    if is_customer(return_type) {
+        "sales"
+    } else {
+        "purchase"
+    }
 }
 
 /// Khoá phiếu: (số, loại, trạng thái, gốc, version).
@@ -801,7 +867,12 @@ fn ensure_unchanged(locked_version: u32, before: &Detail) -> ApiResult<()> {
     Ok(())
 }
 
-async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(req): Json<ReturnReq>) -> ApiResult<Json<Detail>> {
+async fn update(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(req): Json<ReturnReq>,
+) -> ApiResult<Json<Detail>> {
     let before = load_detail(&state, &user, id).await?;
     user.require(&perm(&before.header.return_type, "update")?)?;
     let mut tx = state.db.begin().await?;
@@ -810,7 +881,11 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict(format!("Phiếu {code} không còn ở trạng thái nháp")).into());
     }
     if req.return_type != return_type || req.origin_id != origin_id {
-        return Err(AppError::field("origin_id", "Không đổi được loại phiếu / chứng từ gốc; hãy xoá nháp và lập phiếu mới").into());
+        return Err(AppError::field(
+            "origin_id",
+            "Không đổi được loại phiếu / chứng từ gốc; hãy xoá nháp và lập phiếu mới",
+        )
+        .into());
     }
     if require_version(req.version)? != version {
         return Err(AppError::Conflict("Phiếu đã được người khác cập nhật, vui lòng tải lại".into()).into());
@@ -831,8 +906,18 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
     if let Some(n) = &new_lines {
         save_new_lines(&mut tx, id, n).await?;
     }
-    log_change(&mut *tx, &user.actor, "UPDATE", module_of(&return_type), "return_order", id, Some(&code), Some(json!(before)), Some(json!(req)))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        module_of(&return_type),
+        "return_order",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        Some(json!(req)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, &user, id).await?))
 }
@@ -846,7 +931,18 @@ async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<u6
         return Err(AppError::Conflict(format!("Phiếu {code} không còn ở trạng thái nháp")).into());
     }
     sqlx::query("DELETE FROM return_orders WHERE id = ?").bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", module_of(&return_type), "return_order", id, Some(&code), Some(json!(before)), None).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        module_of(&return_type),
+        "return_order",
+        id,
+        Some(&code),
+        Some(json!(before)),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -888,19 +984,32 @@ fn req_of(d: &Detail) -> ReturnReq {
 
 /// Xác nhận phiếu đổi: kiểm lại hàng nhận về, tạo đơn giao đổi đã giữ hàng (giá theo bảng giá lúc xác nhận; người có
 /// quyền sửa giá giữ đơn giá đã nhập) và cập nhật dòng hàng giao mới theo đơn.
-async fn confirm_exchange(state: &AppState, tx: &mut Tx<'_>, user: &AuthUser, d: &Detail, code: &str) -> ApiResult<u64> {
+async fn confirm_exchange(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    user: &AuthUser,
+    d: &Detail,
+    code: &str,
+) -> ApiResult<u64> {
     compute(tx, user, &req_of(d), false).await?;
     let keep_price = user.can("sales.order.price_override");
     let lines: Vec<ExchangeLine> = d
         .lines
         .iter()
         .filter(|l| l.origin_line_id.is_none())
-        .map(|l| ExchangeLine { variant_id: l.variant_id, unit_id: l.unit_id, qty: l.qty, unit_price: keep_price.then_some(l.unit_price) })
+        .map(|l| ExchangeLine {
+            variant_id: l.variant_id,
+            unit_id: l.unit_id,
+            qty: l.qty,
+            unit_price: keep_price.then_some(l.unit_price),
+        })
         .collect();
     if lines.is_empty() {
         return Err(AppError::field("new_lines", "Thêm ít nhất một dòng hàng giao mới").into());
     }
-    let (order, _) = create_exchange_order(state, tx, user, d.header.origin_id, d.header.id, code, &lines, d.header.return_amount).await?;
+    let (order, _) =
+        create_exchange_order(state, tx, user, d.header.origin_id, d.header.id, code, &lines, d.header.return_amount)
+            .await?;
     type Row = (u64, u64, Decimal, Decimal, Decimal, Decimal, Decimal);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT variant_id, unit_id, factor, qty, unit_price, tax_amount, line_total FROM sales_order_lines WHERE order_id = ? ORDER BY line_no",
@@ -921,11 +1030,22 @@ async fn confirm_exchange(state: &AppState, tx: &mut Tx<'_>, user: &AuthUser, d:
         })
         .collect();
     save_new_lines(tx, d.header.id, &lines).await?;
-    sqlx::query("UPDATE return_orders SET exchange_order_id = ? WHERE id = ?").bind(order).bind(d.header.id).execute(&mut **tx).await?;
+    sqlx::query("UPDATE return_orders SET exchange_order_id = ? WHERE id = ?")
+        .bind(order)
+        .bind(d.header.id)
+        .execute(&mut **tx)
+        .await?;
     Ok(order)
 }
 
-async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, perm_action: &str, reason: Option<String>) -> ApiResult<Detail> {
+async fn transition(
+    state: &AppState,
+    user: &AuthUser,
+    id: u64,
+    action: Action,
+    perm_action: &str,
+    reason: Option<String>,
+) -> ApiResult<Detail> {
     let before = load_detail(state, user, id).await?;
     user.require(&perm(&before.header.return_type, perm_action)?)?;
     let mut tx = state.db.begin().await?;
@@ -938,7 +1058,10 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
             Action::Confirm => exchange_order = Some(confirm_exchange(state, &mut tx, user, &before, &code).await?),
             Action::Cancel => {
                 let (order,): (Option<u64>,) =
-                    sqlx::query_as("SELECT exchange_order_id FROM return_orders WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+                    sqlx::query_as("SELECT exchange_order_id FROM return_orders WHERE id = ?")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?;
                 if let Some(order) = order {
                     cancel_exchange_order(&mut tx, user, order, &code).await?;
                 }
@@ -946,10 +1069,24 @@ async fn transition(state: &AppState, user: &AuthUser, id: u64, action: Action, 
             Action::Complete => {}
         }
     }
-    sqlx::query("UPDATE return_orders SET status = ?, version = version + 1 WHERE id = ?").bind(next).bind(id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE return_orders SET status = ?, version = version + 1 WHERE id = ?")
+        .bind(next)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let verb = if action == Action::Confirm { "CONFIRM" } else { "CANCEL" };
-    log_change(&mut *tx, &user.actor, verb, module_of(&return_type), "return_order", id, Some(&code), Some(json!({ "status": status })),
-        Some(json!({ "status": next, "reason": reason, "exchange_order_id": exchange_order }))).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        verb,
+        module_of(&return_type),
+        "return_order",
+        id,
+        Some(&code),
+        Some(json!({ "status": status })),
+        Some(json!({ "status": next, "reason": reason, "exchange_order_id": exchange_order })),
+    )
+    .await?;
     tx.commit().await?;
     load_detail(state, user, id).await
 }
@@ -958,7 +1095,12 @@ async fn confirm(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     Ok(Json(transition(&state, &user, id, Action::Confirm, "update", None).await?))
 }
 
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>, Json(body): Json<ReasonReq>) -> ApiResult<Json<Detail>> {
+async fn cancel(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Json(body): Json<ReasonReq>,
+) -> ApiResult<Json<Detail>> {
     let reason = non_empty(body.reason.as_deref()).map(str::to_string);
     if reason.is_none() {
         return Err(AppError::field("reason", "Nhập lý do huỷ").into());
@@ -1008,7 +1150,9 @@ async fn complete(State(state): State<AppState>, user: AuthUser, Path(id): Path<
             .bind(l.lot_id)
             .fetch_optional(&mut *tx)
             .await?;
-            let issue = issue.ok_or_else(|| AppError::business("RETURN_NO_ISSUE", "Không tìm thấy phiếu xuất của dòng đơn gốc"))?.0;
+            let issue = issue
+                .ok_or_else(|| AppError::business("RETURN_NO_ISSUE", "Không tìm thấy phiếu xuất của dòng đơn gốc"))?
+                .0;
             (base_unit, l.qty * l.factor, issue)
         } else {
             (l.unit_id, l.qty, l.origin_line_id)
@@ -1080,19 +1224,22 @@ async fn complete(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     // Công nợ: khách trả → Có phải thu của khách; trả NCC → Nợ phải trả NCC.
     let (period_id, _) = open_period(&mut tx, today).await?;
     let side = if customer { "AR" } else { "AP" };
-    let entry = add_entry(&mut tx, NewEntry {
-        partner_id: origin.partner_id,
-        side,
-        doc_type: &return_type,
-        doc_id: id,
-        doc_code: &code,
-        doc_date: today,
-        due_date: None,
-        debit: if customer { Decimal::ZERO } else { amount },
-        credit: if customer { amount } else { Decimal::ZERO },
-        description: format!("{label} {code} (gốc {})", origin.code),
-        period_id: Some(period_id),
-    })
+    let entry = add_entry(
+        &mut tx,
+        NewEntry {
+            partner_id: origin.partner_id,
+            side,
+            doc_type: &return_type,
+            doc_id: id,
+            doc_code: &code,
+            doc_date: today,
+            due_date: None,
+            debit: if customer { Decimal::ZERO } else { amount },
+            credit: if customer { amount } else { Decimal::ZERO },
+            description: format!("{label} {code} (gốc {})", origin.code),
+            period_id: Some(period_id),
+        },
+    )
     .await?;
 
     // Khách đổi hàng: cấn trừ vào đơn giao đổi trước (tới tổng đơn; đơn đã giao thì cấn trừ ngay khoản phải thu, chưa
@@ -1101,7 +1248,10 @@ async fn complete(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let mut exchange = None;
     if let Some(order) = h.exchange_order_id {
         let (order_status, order_total): (String, Decimal) =
-            sqlx::query_as("SELECT status, total_amount FROM sales_orders WHERE id = ? FOR UPDATE").bind(order).fetch_one(&mut *tx).await?;
+            sqlx::query_as("SELECT status, total_amount FROM sales_orders WHERE id = ? FOR UPDATE")
+                .bind(order)
+                .fetch_one(&mut *tx)
+                .await?;
         if order_status != "CANCELLED" {
             let (applied, left, _) = exchange_split(amount, order_total);
             rest = left;
@@ -1136,26 +1286,33 @@ async fn complete(State(state): State<AppState>, user: AuthUser, Path(id): Path<
             )
             .fetch_one(&mut *tx)
             .await?;
-            let account = h.refund_cash_account_id.ok_or_else(|| AppError::field("refund_cash_account_id", "Chọn quỹ chi hoàn tiền"))?;
+            let account = h
+                .refund_cash_account_id
+                .ok_or_else(|| AppError::field("refund_cash_account_id", "Chọn quỹ chi hoàn tiền"))?;
             refund_voucher = Some(
-                create_in_tx(&mut tx, &user, VoucherReq {
-                    voucher_type: "PAYMENT".into(),
-                    cash_account_id: account,
-                    category_id: Some(category),
-                    object_type: Some("CUSTOMER".into()),
-                    partner_id: Some(origin.partner_id),
-                    reason: format!("Hoàn tiền {} {code} (đơn {})", label.to_lowercase(), origin.code),
-                    amount: rest,
-                    allocations: vec![AllocReq { doc_type: return_type.clone(), doc_id: id, amount: rest }],
-                    post: true,
-                    ..Default::default()
-                })
+                create_in_tx(
+                    &mut tx,
+                    &user,
+                    VoucherReq {
+                        voucher_type: "PAYMENT".into(),
+                        cash_account_id: account,
+                        category_id: Some(category),
+                        object_type: Some("CUSTOMER".into()),
+                        partner_id: Some(origin.partner_id),
+                        reason: format!("Hoàn tiền {} {code} (đơn {})", label.to_lowercase(), origin.code),
+                        amount: rest,
+                        allocations: vec![AllocReq { doc_type: return_type.clone(), doc_id: id, amount: rest }],
+                        post: true,
+                        ..Default::default()
+                    },
+                )
                 .await?,
             );
         }
         (Some("DEBT_OFFSET"), _) => {
             // Cấn trừ khoản của chứng từ gốc trước, rồi các khoản khác theo hạn cũ trước; phần dư để mở (trả trước).
-            let (origin_doc_type, open_side_debit) = if customer { ("SALES_ORDER", true) } else { ("STOCK_RECEIPT", false) };
+            let (origin_doc_type, open_side_debit) =
+                if customer { ("SALES_ORDER", true) } else { ("STOCK_RECEIPT", false) };
             let open: Vec<(u64, Decimal)> = sqlx::query_as(
                 "SELECT id, open_amount FROM debt_entries
                   WHERE partner_id = ? AND side = ? AND open_amount > 0 AND (debit > 0) = ? AND id <> ?

@@ -71,7 +71,8 @@ fn replay(entry: Option<Entry>, target: &str) -> Response {
 
 /// Phản hồi lưu thay cho phản hồi thành công quá lớn: lần gửi lại nhận 409 báo yêu cầu đã xử lý xong.
 async fn done_too_large() -> Option<Saved> {
-    let res = ApiError(AppError::Conflict("Yêu cầu này đã được xử lý xong; tải lại trang để xem kết quả".into())).into_response();
+    let res = ApiError(AppError::Conflict("Yêu cầu này đã được xử lý xong; tải lại trang để xem kết quả".into()))
+        .into_response();
     let (parts, body) = res.into_parts();
     let bytes = to_bytes(body, MAX_BODY).await.ok()?;
     Some(Saved {
@@ -146,7 +147,8 @@ pub async fn idempotency(State(state): State<AppState>, req: Request, next: Next
         Ok(b) => b,
         Err(e) => {
             let _: redis::RedisResult<()> = conn.del(&rkey).await;
-            return ApiError(AppError::Internal(anyhow::anyhow!("idempotency: không đọc được phản hồi: {e}"))).into_response();
+            return ApiError(AppError::Internal(anyhow::anyhow!("idempotency: không đọc được phản hồi: {e}")))
+                .into_response();
         }
     };
     let saved = match std::str::from_utf8(&bytes) {

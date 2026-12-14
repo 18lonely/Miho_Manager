@@ -31,7 +31,10 @@ pub enum Kind {
     Bool,
     Color,
     /// Khoá ngoại: bảng tham chiếu + biểu thức hiển thị (trên alias `r`).
-    Ref { table: &'static str, display: &'static str },
+    Ref {
+        table: &'static str,
+        display: &'static str,
+    },
 }
 
 pub struct Field {
@@ -77,61 +80,170 @@ pub struct Catalog {
 
 pub const CATALOGS: &[Catalog] = &[
     Catalog {
-        key: "units", table: "units", label: "Đơn vị tính", perm: "catalog.unit",
+        key: "units",
+        table: "units",
+        label: "Đơn vị tính",
+        perm: "catalog.unit",
         fields: &[fld("code", "Mã", Kind::Text(32), true), fld("name", "Tên", Kind::Text(128), true), ACTIVE],
-        tree: false, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.code",
-    },
-    Catalog {
-        key: "tax-rates", table: "tax_rates", label: "Thuế suất", perm: "catalog.tax",
-        fields: &[fld("code", "Mã", Kind::Text(32), true), fld("name", "Tên", Kind::Text(128), true),
-                  fld("rate", "Thuế suất (tỉ lệ, vd 0.1 = 10%)", Kind::Decimal, true), ACTIVE],
-        tree: false, parent_filter: None, warehouse_scope: None, has_deleted_at: false, default_sort: "t.rate",
-    },
-    Catalog {
-        key: "departments", table: "departments", label: "Phòng ban", perm: "catalog.department",
-        fields: &[CODE, NAME, fld("parent_id", "Thuộc phòng ban", Kind::Ref { table: "departments", display: "r.name" }, false),
-                  fld("manager_user_id", "Trưởng phòng", USER_REF, false), ACTIVE],
-        tree: true, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.code",
-    },
-    Catalog {
-        key: "warehouses", table: "warehouses", label: "Kho", perm: "inventory.warehouse",
-        fields: &[CODE, NAME, fld("address", "Địa chỉ", Kind::Text(512), false),
-                  fld("manager_user_id", "Thủ kho phụ trách", USER_REF, false), ACTIVE],
-        tree: false, parent_filter: None, warehouse_scope: Some("id"), has_deleted_at: true, default_sort: "t.code",
-    },
-    Catalog {
-        key: "warehouse-locations", table: "warehouse_locations", label: "Vị trí kho", perm: "inventory.warehouse",
-        fields: &[fixed("warehouse_id", "Kho", Kind::Ref { table: "warehouses", display: "r.name" }, true),
-                  CODE, fld("name", "Mô tả", Kind::Text(255), false), ACTIVE],
-        tree: false, parent_filter: Some("warehouse_id"), warehouse_scope: Some("warehouse_id"), has_deleted_at: false,
+        tree: false,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
         default_sort: "t.code",
     },
     Catalog {
-        key: "product-categories", table: "product_categories", label: "Danh mục sản phẩm", perm: "product.category",
-        fields: &[CODE, NAME, fld("parent_id", "Danh mục cha", Kind::Ref { table: "product_categories", display: "r.name" }, false),
-                  fld("sort_order", "Thứ tự", Kind::Int, false), ACTIVE],
-        tree: true, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.sort_order, t.code",
+        key: "tax-rates",
+        table: "tax_rates",
+        label: "Thuế suất",
+        perm: "catalog.tax",
+        fields: &[
+            fld("code", "Mã", Kind::Text(32), true),
+            fld("name", "Tên", Kind::Text(128), true),
+            fld("rate", "Thuế suất (tỉ lệ, vd 0.1 = 10%)", Kind::Decimal, true),
+            ACTIVE,
+        ],
+        tree: false,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: false,
+        default_sort: "t.rate",
     },
     Catalog {
-        key: "expense-categories", table: "expense_categories", label: "Danh mục chi phí", perm: "catalog.expense_category",
-        fields: &[CODE, NAME,
-                  fld("parent_id", "Danh mục cha", Kind::Ref { table: "expense_categories", display: "r.name" }, false),
-                  fld("gl_account_id", "Tài khoản hạch toán", Kind::Ref { table: "gl_accounts", display: "CONCAT(r.code, ' - ', r.name)" }, false),
-                  fld("is_payroll", "Là chi phí lương", Kind::Bool, false), TEXT_COLOR, BG_COLOR, ACTIVE],
-        tree: true, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.code",
+        key: "departments",
+        table: "departments",
+        label: "Phòng ban",
+        perm: "catalog.department",
+        fields: &[
+            CODE,
+            NAME,
+            fld("parent_id", "Thuộc phòng ban", Kind::Ref { table: "departments", display: "r.name" }, false),
+            fld("manager_user_id", "Trưởng phòng", USER_REF, false),
+            ACTIVE,
+        ],
+        tree: true,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
+        default_sort: "t.code",
     },
     Catalog {
-        key: "sales-channels", table: "sales_channels", label: "Kênh bán", perm: "catalog.channel",
-        fields: &[CODE, NAME, fld("partner_id", "Sàn / đối tác thu hộ", PARTNER_REF, false), TEXT_COLOR, BG_COLOR, ACTIVE],
-        tree: false, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.code",
+        key: "warehouses",
+        table: "warehouses",
+        label: "Kho",
+        perm: "inventory.warehouse",
+        fields: &[
+            CODE,
+            NAME,
+            fld("address", "Địa chỉ", Kind::Text(512), false),
+            fld("manager_user_id", "Thủ kho phụ trách", USER_REF, false),
+            ACTIVE,
+        ],
+        tree: false,
+        parent_filter: None,
+        warehouse_scope: Some("id"),
+        has_deleted_at: true,
+        default_sort: "t.code",
     },
     Catalog {
-        key: "shipping-carriers", table: "shipping_carriers", label: "Đơn vị vận chuyển", perm: "catalog.carrier",
-        fields: &[CODE, NAME, fld("partner_id", "Đối tác công nợ COD", PARTNER_REF, false),
-                  fld("phone", "Điện thoại", Kind::Text(32), false),
-                  fld("tracking_url_template", "Link tra cứu vận đơn (dùng {code})", Kind::Text(512), false),
-                  TEXT_COLOR, BG_COLOR, ACTIVE],
-        tree: false, parent_filter: None, warehouse_scope: None, has_deleted_at: true, default_sort: "t.code",
+        key: "warehouse-locations",
+        table: "warehouse_locations",
+        label: "Vị trí kho",
+        perm: "inventory.warehouse",
+        fields: &[
+            fixed("warehouse_id", "Kho", Kind::Ref { table: "warehouses", display: "r.name" }, true),
+            CODE,
+            fld("name", "Mô tả", Kind::Text(255), false),
+            ACTIVE,
+        ],
+        tree: false,
+        parent_filter: Some("warehouse_id"),
+        warehouse_scope: Some("warehouse_id"),
+        has_deleted_at: false,
+        default_sort: "t.code",
+    },
+    Catalog {
+        key: "product-categories",
+        table: "product_categories",
+        label: "Danh mục sản phẩm",
+        perm: "product.category",
+        fields: &[
+            CODE,
+            NAME,
+            fld("parent_id", "Danh mục cha", Kind::Ref { table: "product_categories", display: "r.name" }, false),
+            fld("sort_order", "Thứ tự", Kind::Int, false),
+            ACTIVE,
+        ],
+        tree: true,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
+        default_sort: "t.sort_order, t.code",
+    },
+    Catalog {
+        key: "expense-categories",
+        table: "expense_categories",
+        label: "Danh mục chi phí",
+        perm: "catalog.expense_category",
+        fields: &[
+            CODE,
+            NAME,
+            fld("parent_id", "Danh mục cha", Kind::Ref { table: "expense_categories", display: "r.name" }, false),
+            fld(
+                "gl_account_id",
+                "Tài khoản hạch toán",
+                Kind::Ref { table: "gl_accounts", display: "CONCAT(r.code, ' - ', r.name)" },
+                false,
+            ),
+            fld("is_payroll", "Là chi phí lương", Kind::Bool, false),
+            TEXT_COLOR,
+            BG_COLOR,
+            ACTIVE,
+        ],
+        tree: true,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
+        default_sort: "t.code",
+    },
+    Catalog {
+        key: "sales-channels",
+        table: "sales_channels",
+        label: "Kênh bán",
+        perm: "catalog.channel",
+        fields: &[
+            CODE,
+            NAME,
+            fld("partner_id", "Sàn / đối tác thu hộ", PARTNER_REF, false),
+            TEXT_COLOR,
+            BG_COLOR,
+            ACTIVE,
+        ],
+        tree: false,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
+        default_sort: "t.code",
+    },
+    Catalog {
+        key: "shipping-carriers",
+        table: "shipping_carriers",
+        label: "Đơn vị vận chuyển",
+        perm: "catalog.carrier",
+        fields: &[
+            CODE,
+            NAME,
+            fld("partner_id", "Đối tác công nợ COD", PARTNER_REF, false),
+            fld("phone", "Điện thoại", Kind::Text(32), false),
+            fld("tracking_url_template", "Link tra cứu vận đơn (dùng {code})", Kind::Text(512), false),
+            TEXT_COLOR,
+            BG_COLOR,
+            ACTIVE,
+        ],
+        tree: false,
+        parent_filter: None,
+        warehouse_scope: None,
+        has_deleted_at: true,
+        default_sort: "t.code",
     },
 ];
 
@@ -277,14 +389,15 @@ async fn list(
     let sort = match params.get("sort").map(String::as_str) {
         Some(s) => {
             let (col, dir) = s.strip_prefix('-').map(|c| (c, "DESC")).unwrap_or((s, "ASC"));
-            if col == "id" || has_field(c, col) { format!("t.{col} {dir}") } else { c.default_sort.to_string() }
+            if col == "id" || has_field(c, col) {
+                format!("t.{col} {dir}")
+            } else {
+                c.default_sort.to_string()
+            }
         }
         None => c.default_sort.to_string(),
     };
-    qb.push(format!(" ORDER BY {sort}, t.id LIMIT "))
-        .push_bind(page.size())
-        .push(" OFFSET ")
-        .push_bind(page.offset());
+    qb.push(format!(" ORDER BY {sort}, t.id LIMIT ")).push_bind(page.size()).push(" OFFSET ").push_bind(page.offset());
     let rows: Vec<(Value,)> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows.into_iter().map(|(v,)| fix_bools(c, v)).collect(), total, &page)))
 }
@@ -314,9 +427,10 @@ async fn options(
         filter_expr = format!("'{col}', t.{col}");
         parts.push(&filter_expr);
     }
-    let mut qb = QueryBuilder::<MySql>::new(format!("SELECT JSON_OBJECT({}) FROM {} t WHERE 1 = 1", parts.join(", "), c.table));
+    let mut qb =
+        QueryBuilder::<MySql>::new(format!("SELECT JSON_OBJECT({}) FROM {} t WHERE 1 = 1", parts.join(", "), c.table));
     push_scope(&mut qb, c, &user);
-    if has_field(c, "is_active") && params.get("all").is_none() {
+    if has_field(c, "is_active") && !params.contains_key("all") {
         qb.push(" AND t.is_active = 1");
     }
     if let Some(col) = c.parent_filter {
@@ -426,7 +540,11 @@ fn parse_body(c: &Catalog, body: &Map<String, Value>, creating: bool) -> Result<
         };
         out.push((f.name, bind));
     }
-    if errors.is_empty() { Ok(out) } else { Err(AppError::Validation(errors)) }
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(AppError::Validation(errors))
+    }
 }
 
 /// Không cho chọn chính nó hoặc con cháu của nó làm cha.
@@ -493,7 +611,18 @@ async fn create(
     sel.push_bind(id);
     let (after,): (Value,) = sel.build_query_as().fetch_one(&mut *tx).await?;
     let after = fix_bools(c, after);
-    log_change(&mut *tx, &user.actor, "CREATE", "catalog", c.table, id, after["code"].as_str(), None, Some(after.clone())).await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "CREATE",
+        "catalog",
+        c.table,
+        id,
+        after["code"].as_str(),
+        None,
+        Some(after.clone()),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -532,8 +661,18 @@ async fn update(
     sel.push_bind(id);
     let (after,): (Value,) = sel.build_query_as().fetch_one(&mut *tx).await?;
     let after = fix_bools(c, after);
-    log_change(&mut *tx, &user.actor, "UPDATE", "catalog", c.table, id, after["code"].as_str(), Some(before), Some(after.clone()))
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "UPDATE",
+        "catalog",
+        c.table,
+        id,
+        after["code"].as_str(),
+        Some(before),
+        Some(after.clone()),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(after))
 }
@@ -548,8 +687,18 @@ async fn remove(
     let before = fetch_one(&state, c, &user, id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query(&format!("DELETE FROM {} WHERE id = ?", c.table)).bind(id).execute(&mut *tx).await?;
-    log_change(&mut *tx, &user.actor, "DELETE", "catalog", c.table, id, before["code"].as_str(), Some(before.clone()), None)
-        .await?;
+    log_change(
+        &mut *tx,
+        &user.actor,
+        "DELETE",
+        "catalog",
+        c.table,
+        id,
+        before["code"].as_str(),
+        Some(before.clone()),
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }

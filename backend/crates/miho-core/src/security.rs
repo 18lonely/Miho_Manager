@@ -120,7 +120,8 @@ impl JwtKeys {
 
     pub fn issue(&self, user_id: u64, username: &str, ver: u32) -> AppResult<String> {
         let now = Utc::now().timestamp();
-        let claims = Claims { sub: user_id, username: username.to_string(), iat: now, exp: now + self.ttl_seconds(), ver };
+        let claims =
+            Claims { sub: user_id, username: username.to_string(), iat: now, exp: now + self.ttl_seconds(), ver };
         encode(&Header::new(Algorithm::HS256), &claims, &self.enc).map_err(|e| AppError::Internal(e.into()))
     }
 
@@ -189,7 +190,13 @@ mod tests {
         // Chữ hoa tiếng Việt có dấu vẫn tính là chữ hoa.
         assert!(strict.check("password", "Đào@20261x").is_ok());
 
-        let loose = PasswordPolicy { min_length: 8, require_letter: false, require_upper: false, require_digit: false, require_special: false };
+        let loose = PasswordPolicy {
+            min_length: 8,
+            require_letter: false,
+            require_upper: false,
+            require_digit: false,
+            require_special: false,
+        };
         assert!(loose.check("password", "12345678").is_ok());
         assert_eq!(loose.describe(), "Mật khẩu phải có ít nhất 8 ký tự");
         match strict.check("new_password", "x") {
