@@ -11,7 +11,7 @@ Tài liệu cho người vận hành máy chủ Miho (Windows 11 + Docker Deskto
 | Phần | Chạy ở đâu | Việc |
 |---|---|---|
 | **CI** | GitHub Actions, runner của GitHub (`ubuntu-latest`) | `cargo fmt --check`, `cargo clippy`, `cargo test`, `npm run build` (kiểm kiểu) trên mọi push / PR |
-| **CD** | Chính máy chủ, Task Scheduler chạy `deploy/deploy.ps1` mỗi 5 phút | Thấy commit mới trên `main` **đã qua CI** → sao lưu CSDL → build lại `api`, `web` → kiểm health → báo kết quả |
+| **CD** | Chính máy chủ, Task Scheduler chạy `deploy/deploy.ps1` mỗi 5 phút | Thấy commit mới trên `main` **đã qua CI** → build `api`, `web` → chờ worker rảnh → đóng băng backend → sao lưu CSDL → hash dữ liệu → chạy bản mới → kiểm health, so hash → mở lại / rollback |
 
 **Vì sao máy chủ tự kéo (pull) thay vì GitHub đẩy (push) xuống:**
 
@@ -50,17 +50,22 @@ Ghi chú:
 
 ### 3.2 Script `deploy/deploy.ps1`
 
-File [deploy/deploy.ps1](../deploy/deploy.ps1) nằm trong repo, nên máy chủ nhận bản mới của chính nó qua lần deploy. Tham số đầu file: `-Repo` (mặc định: thư mục repo chứa chính script, vd `D:\MihoManager`), `-LogDir` (mặc định: cạnh repo, thêm hậu tố `-logs`, vd `D:\MihoManager-logs`, tự tạo), `-Force`.
+File [deploy/deploy.ps1](../deploy/deploy.ps1) nằm trong repo, nên máy chủ nhận bản mới của chính nó qua lần deploy. Tham số đầu file: `-Repo` (mặc định: thư mục repo chứa chính script, vd `D:\MihoManager`), `-LogDir` (mặc định: cạnh repo, thêm hậu tố `-logs`, vd `D:\MihoManager-logs`, tự tạo), `-Force`, `-OnHashMismatch` (`Ask` mặc định / `Continue` / `Rollback`), `-PromptMinutes` (15), `-WorkerWaitMinutes` (10), `-HashExclude` (bảng không tính hash).
 
 File lưu UTF-8 **có BOM**: PowerShell 5.1 đọc file không BOM theo mã ANSI, làm hỏng chữ tiếng Việt trong log. Sửa file bằng editor thì giữ nguyên mã hoá này.
 
 Những gì script làm và không làm:
 
 - **Chỉ deploy `api` và `web`.** `mysql`, `redis`, `minio`, `clamav`, `backup` không bị khởi động lại; đổi chúng là việc làm tay (mục 3.4 và 4.2).
-- **Sao lưu trước mỗi lần deploy**, chờ tới khi xong mới đi tiếp. Lượt này hiện trên màn Sao lưu với loại "Chạy tay", không có người bấm. Sao lưu lỗi thì không deploy.
+- **Build trước, đóng băng sau.** Image mới được build trong lúc bản cũ vẫn phục vụ; hệ thống chỉ ngừng từ lúc đóng băng tới lúc so hash xong (thường vài phút).
+- **Chờ worker rảnh**: không đóng băng khi dịch vụ sao lưu còn lượt QUEUED / RUNNING (sao lưu hoặc kiểm tra khôi phục) hay còn giao dịch CSDL mở quá 2 giây (API đang ghi chứng từ, import). Quá 10 phút vẫn bận thì hoãn, lượt 5 phút sau thử lại.
+- **Đóng băng backend**: dừng `web` (người dùng không vào được) rồi `api` (chờ request dở tối đa 60 giây). Từ đây tới khi mở lại không ai ghi được dữ liệu, nên bản sao lưu và hash đúng với trạng thái trước cập nhật.
+- **Sao lưu trước mỗi lần deploy**, chờ tới khi xong mới đi tiếp, rồi kiểm sha256 của file sao lưu khớp với `backup_runs.sha256`. Lượt này hiện trên màn Sao lưu với loại "Chạy tay", không có người bấm. Sao lưu lỗi thì mở lại bản cũ và không deploy.
+- **Hash dữ liệu**: mỗi bảng tính số dòng + hash các dòng trên những cột đang có, lưu vào `hash-YYYYMMDD-HHMMSS-<sha>.tsv` trong thư mục log. Bản mới chạy (web vẫn tắt, health check gọi thẳng vào container `api`), rồi tính lại hash trên đúng các cột cũ: migration chỉ thêm bảng / cột thì không lệch; sửa, xoá dữ liệu cũ, đổi kiểu cột, thêm dòng vào bảng cũ (vd quyền mới trong `permissions`) thì lệch. Bỏ qua `_sqlx_migrations`, `backup_runs`, `notifications`, `notification_deliveries`, `tech_logs`, `mcp_query_logs` vì hệ thống tự ghi trong lúc đóng băng.
+- **Hash lệch thì hỏi**: log liệt kê bảng lệch, cửa sổ PowerShell hỏi `T` (tiếp tục dùng bản mới) hay `R` (rollback). Không ai trả lời trong 15 phút, hoặc script chạy không có console (task chạy ẩn, runner), thì **rollback**. Đã xem chỗ lệch và muốn nhận bản đó: `deploy.ps1 -Force -OnHashMismatch Continue`.
+- **Rollback** (hash lệch và chọn rollback, hoặc health check không đạt): image + code về bản cũ; nếu migration đã chạy hoặc dữ liệu lệch thì khôi phục CSDL từ bản sao vừa tạo (tự trả lời 2 bước xác nhận của `restore.sh`), rồi so hash lần nữa, khớp thì mở lại. Khôi phục lỗi / bản cũ không lên / hash vẫn lệch thì **giữ đóng băng** và ghi `DỪNG` vào log, xử lý tay theo mục 4.3. Backend đóng băng từ trước lúc sao lưu nên khôi phục không làm mất dữ liệu người dùng.
 - **Né khung giờ sao lưu**: không deploy lúc 02:xx (dump hằng ngày) và phút 28–35 (sao binlog), vì khởi động lại đúng lúc đó có thể làm lượt sao lưu thất bại.
 - **Commit deploy hỏng không bị thử lại mỗi 5 phút**: SHA được ghi vào `failed-sha.txt` trong thư mục log; script bỏ qua commit đó cho tới khi có commit mới qua CI, hoặc chạy tay với `-Force`.
-- **Quay lại tự động chỉ khi không có migration.** Migration chỉ chạy tiến (không có migration "down"); code cũ chạy trên schema mới có thể sai, nên khi có migration thì dừng lại để người xử lý.
 - Máy chủ ở trạng thái `detached HEAD` tại đúng commit đã deploy; đó là chủ ý. Xem đang chạy bản nào: `git -C D:\MihoManager log -1 --oneline`.
 
 ### 3.3 Lên lịch bằng Task Scheduler
@@ -71,11 +76,13 @@ Chạy PowerShell **với tài khoản Windows đang chạy Docker Desktop** (Do
 $action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -Argument '-NoProfile -ExecutionPolicy Bypass -File D:\MihoManager\deploy\deploy.ps1'
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 50)
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 Register-ScheduledTask -TaskName 'Miho Deploy' -Action $action -Trigger $trigger -Settings $settings `
   -User $env:USERNAME -RunLevel Limited
 ```
 
+- Một lượt có thể kéo dài: build + chờ worker (10 phút) + sao lưu + chờ trả lời (15 phút). Giới hạn 2 giờ để Task Scheduler không giết script khi đang đóng băng. Task đã đăng ký với 50 phút thì sửa: `$t = Get-ScheduledTask 'Miho Deploy'; $t.Settings.ExecutionTimeLimit = 'PT2H'; Set-ScheduledTask -InputObject $t`.
+- Task chạy theo người dùng đang đăng nhập nên cửa sổ PowerShell hiện lên; câu hỏi tiếp tục / rollback hiện trong cửa sổ đó.
 - Thử chạy ngay: `Start-ScheduledTask 'Miho Deploy'`, rồi xem `D:\MihoManager-logs\deploy-YYYYMMDD.log`.
 - Tạm dừng CD (ví dụ trước kỳ khoá sổ): `Disable-ScheduledTask 'Miho Deploy'`; bật lại bằng `Enable-ScheduledTask`.
 - Deploy lại bản hiện tại (sau khi sửa `.env`): `powershell -File D:\MihoManager\deploy\deploy.ps1 -Force`.
@@ -154,7 +161,7 @@ Nếu tạo lại container lúc đang chạy, lượt dở dang bị đánh d�
 ### 4.3 Sao lưu và khôi phục khi deploy có migration
 
 - Script CD đã sao lưu ngay trước khi deploy; số lượt nằm trong log (`Đã sao lưu #123`) và trên màn Sao lưu.
-- Deploy hỏng mà bản mới có migration (script không tự quay lại):
+- Script tự rollback và khôi phục CSDL (mục 3.2). Các bước dưới đây dùng khi script dừng mà vẫn giữ đóng băng (log có `DỪNG ... backend vẫn đóng băng`), hoặc khi cần quay lại bản cũ sau khi đã chọn tiếp tục:
 
 ```powershell
 cd D:\MihoManager\deploy
