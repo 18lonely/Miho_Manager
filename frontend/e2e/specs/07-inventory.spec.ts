@@ -2,9 +2,9 @@ import { expect, test } from '../fixtures';
 import { codes } from '../data';
 import { remember } from '../env';
 import { chooseFile, pngFile, xlsxFile } from '../files';
-import { expectPrint, importExcel, reasonDialog } from '../flows';
+import { expectPrint, importExcel, lineCell, orderLine, pickProducts, reasonDialog } from '../flows';
 import {
-  btn, choose, click, closeAllDialogs, confirmModal, confirmPop, date, dialog, expectToast, field, fill, lineCard, open, pick,
+  btn, choose, click, closeAllDialogs, confirmModal, confirmPop, date, dialog, expectToast, fill, open, pick,
   pickFilter, pickIn, row, search, desc } from '../ui';
 import type { Locator, Page } from '@playwright/test';
 
@@ -22,27 +22,37 @@ const firstOfMonth = () => {
 
 type Line = { sku: string; qty: number; price?: number; lotNo?: string; lot?: string | RegExp; serials?: string[]; pickSerial?: boolean };
 
-/** Điền một dòng thẻ (phiếu kho / chuyển kho / hàng lỗi). */
-async function fillCard(page: Page, card: Locator, l: Line, qtyLabel: string | RegExp = 'Số lượng') {
-  await pickIn(page, field(card, 'SKU'), l.sku, { search: l.sku });
-  await field(card, qtyLabel).fill(String(l.qty));
-  if (l.price !== undefined) await field(card, 'Đơn giá nhập (chưa VAT)').fill(String(l.price));
+/** Điền dòng hàng của SKU (phiếu kho / chuyển kho / hàng lỗi) trong bảng dòng, sau khi đã chọn SKU qua popup. */
+async function fillRow(page: Page, d: Locator, l: Line) {
+  const r = orderLine(d, l.sku);
+  await r.getByPlaceholder('SL', { exact: true }).fill(String(l.qty));
+  if (l.price !== undefined) await r.getByPlaceholder('Đơn giá', { exact: true }).fill(String(l.price));
   if (l.lotNo) {
-    await fill(card, 'Số lô', l.lotNo);
-    await date(card, 'NSX', '01/01/2026');
-    await date(card, 'Hạn dùng', '31/12/2027');
+    await r.getByPlaceholder('Số lô', { exact: true }).fill(l.lotNo);
+    for (const [ph, v] of [['NSX', '01/01/2026'], ['HSD', '31/12/2027']]) {
+      const el = r.getByPlaceholder(ph, { exact: true });
+      await el.click();
+      await el.fill(v);
+      await el.press('Enter');
+    }
   }
-  if (l.lot) await pickIn(page, field(card, /^Lô/), l.lot, { search: '' });
+  // Ô lô tự chọn sẵn khi SKU chỉ có một lô, nên tìm theo cột thay vì theo chữ gợi ý
+  if (l.lot) await pickIn(page, (await lineCell(d, l.sku, 'Lô / Serial')).locator('.ant-select').first(), l.lot, { search: '' });
+  // Ô serial là Select nhiều giá trị duy nhất trong dòng (nhập: gõ + Enter; xuất: chọn serial đang tồn)
   if (l.serials) {
-    const s = field(card, /^Serial/);
+    const s = r.locator('.ant-select-multiple input').first();
     for (const v of l.serials) {
       await s.fill(v);
       await s.press('Enter');
     }
   }
-  if (l.pickSerial) {
-    await pickIn(page, field(card, /^Serial/), /./, { search: '', multiple: true });
-  }
+  if (l.pickSerial) await pickIn(page, r.locator('.ant-select-multiple'), /./, { search: '', multiple: true });
+}
+
+/** Chọn các SKU qua popup "Chọn sản phẩm" rồi điền từng dòng. */
+async function addLines(page: Page, d: Locator, lines: Line[]) {
+  await pickProducts(page, d, lines.map((l) => ({ sku: l.sku, qty: l.qty })));
+  for (const l of lines) await fillRow(page, d, l);
 }
 
 async function newStockDoc(page: Page, kind: 'receipt' | 'issue', run: string, reason: string, lines: Line[], docDate?: string) {
@@ -53,10 +63,7 @@ async function newStockDoc(page: Page, kind: 'receipt' | 'issue', run: string, r
   await pick(page, d, 'Lý do', reason);
   if (docDate) await date(d, 'Ngày chứng từ', docDate);
   await fill(d, 'Ghi chú', `E2E ${run}`);
-  for (let i = 0; i < lines.length; i++) {
-    if (i > 0) await click(d, 'Thêm dòng');
-    await fillCard(page, lineCard(d, i), lines[i]);
-  }
+  await addLines(page, d, lines);
   return d;
 }
 
@@ -78,7 +85,7 @@ test('TC-SD-01..07: phiếu nhập khác — thiếu serial, nháp, ghi sổ, in
   ]);
   await click(d, 'Lưu nháp');
   await expect(d.getByText('Nhập serial')).toBeVisible();
-  await fillCard(page, lineCard(d, 2), { sku: c.sku3, qty: 1, serials: [`S${run}${uid}3`] });
+  await fillRow(page, d, { sku: c.sku3, qty: 1, serials: [`S${run}${uid}3`] });
   await expect(d.getByText(/Tổng giá trị nhập: 2\.150\.000/)).toBeVisible();
   await click(d, 'Lưu nháp');
   await expectToast(page, 'Đã lưu nháp phiếu nhập');
@@ -205,10 +212,7 @@ test('TC-TR-01..06: chuyển kho — nháp, xuất chuyển, nhận thiếu, hu�
     const d = dialog(page, /Tạo phiếu chuyển kho|Phiếu chuyển kho /);
     await pick(page, d, 'Kho nguồn', c.whA);
     await pick(page, d, 'Kho đích', c.whB);
-    for (let i = 0; i < l.length; i++) {
-      if (i > 0) await click(d, 'Thêm dòng');
-      await fillCard(page, lineCard(d, i), l[i]);
-    }
+    await addLines(page, d, l);
     return d;
   };
   let d = await create([{ sku: c.sku1x, qty: 1 }]);
@@ -260,16 +264,17 @@ test('TC-DM-01..07: hàng lỗi — ghi nhận lỗi, sửa xong, huỷ hàng c�
     const d = dialog(page, /Tạo phiếu hàng lỗi \/ hỏng|Phiếu hàng lỗi /);
     await pick(page, d, 'Kho', c.whA);
     await choose(page, d, 'Cách xử lý', disp);
-    const card = lineCard(d, 0);
-    await fillCard(page, card, { sku: c.sku1x, qty }, /^SL \(/);
-    if (reason) await pick(page, card, 'Lý do', reason);
+    await addLines(page, d, [{ sku: c.sku1x, qty }]);
+    if (reason) await pickReason(d, reason);
     return d;
   };
+  const pickReason = async (d: Locator, reason: string) =>
+    pickIn(page, (await lineCell(d, c.sku1x, 'Lý do')).locator('.ant-select'), reason, { search: '' });
   let d = await create('Ghi nhận lỗi', 2);
   await click(d, 'Lưu nháp');
   await expect(d.getByText('Chọn lý do')).toBeVisible();
-  await pick(page, lineCard(d, 0), 'Lý do', 'Vỡ / hỏng');
-  await chooseFile(page, btn(lineCard(d, 0), 'Ảnh'), pngFile('loi.png'));
+  await pickReason(d, 'Vỡ / hỏng');
+  await chooseFile(page, btn(await lineCell(d, c.sku1x, 'Ảnh / minh chứng'), 'Ảnh'), pngFile('loi.png'));
   await click(d, 'Lưu & xử lý');
   await confirmPop(page, 'Xử lý');
   await expectToast(page, /Đã xử lý/);
@@ -346,10 +351,15 @@ test('TC-CNT-01..10: kiểm kê — bắt đầu, đếm, gửi duyệt, đếm 
 
   // Đếm khớp sổ mọi dòng, trừ SP1-Đỏ thiếu 1 và SP1-Xanh thừa 2
   const n = await rows.count();
+  // Tìm cột theo tiêu đề (thứ tự cột có thể đổi, vd thêm cột Vị trí)
+  const heads = (await d.locator('.ant-table-thead th').allInnerTexts()).map((h) => h.trim());
+  const [sysCol, afterCol] = [heads.indexOf('Sổ lúc chụp'), heads.indexOf('Nhập/xuất sau chụp')];
+  expect(sysCol, heads.join(' | ')).toBeGreaterThanOrEqual(0);
+  expect(afterCol, heads.join(' | ')).toBeGreaterThanOrEqual(0);
   for (let i = 0; i < n; i++) {
     const r = rows.nth(i);
-    const sys = Number((await r.locator('td').nth(6).innerText()).replace(/\./g, '')) || 0;
-    const after = Number((await r.locator('td').nth(7).innerText()).replace(/\./g, '').replace('−', '-')) || 0;
+    const sys = Number((await r.locator('td').nth(sysCol).innerText()).replace(/\./g, '')) || 0;
+    const after = Number((await r.locator('td').nth(afterCol).innerText()).replace(/\./g, '').replace('−', '-')) || 0;
     const text = await r.innerText();
     let v = sys + after;
     if (text.includes(c.sku1d) && text.includes('Tốt')) v -= 1;

@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures';
 import { codes } from '../data';
 import { remember, recall } from '../env';
-import { expectPrint, expectTitleStatus, fillLine, reasonDialog } from '../flows';
+import { expectPrint, expectTitleStatus, orderLine, pickProducts, reasonDialog } from '../flows';
 import {
   btn, click, closeAllDialogs, confirmPop, date, dialog, expectToast, fill, field, open, pick, pickFilter, pickIn, row, search, today,
   vnNumber, desc } from '../ui';
@@ -16,7 +16,7 @@ const uid = Date.now().toString(36).slice(-4).toUpperCase();
 
 const section = (d: Locator, title: string) => d.locator('section').filter({ has: d.page().locator('.miho-form-section-head', { hasText: title }) });
 const poDialog = (page: Page) => dialog(page, /Tạo đơn mua hàng|Đơn mua /);
-const lines = (d: Locator) => section(d, 'Chi tiết hàng hoá & thanh toán').locator('.ant-space.miho-flex');
+const lines = (d: Locator) => d.locator('.miho-order-lines-table tbody tr');
 
 async function payable(page: Page, partner: string) {
   await open(page, '/debts/payable');
@@ -34,10 +34,8 @@ async function newPo(page: Page, run: string, items: { sku: string; qty: number;
   await pick(page, info, 'Kho nhận', c.whA);
   await date(info, 'Dự kiến nhận', today());
   await fill(info, 'Điều khoản thanh toán', 'Thanh toán trong 15 ngày');
-  for (let i = 0; i < items.length; i++) {
-    if (i > 0) await click(section(d, 'Chi tiết hàng hoá & thanh toán'), 'Thêm dòng');
-    await fillLine(page, lines(d).nth(i), items[i]);
-  }
+  await pickProducts(page, section(d, 'Chi tiết hàng hoá & thanh toán'), items);
+  for (const it of items) await orderLine(d, it.sku).getByPlaceholder('Đơn giá', { exact: true }).fill(String(it.price));
   return d;
 }
 
@@ -51,7 +49,8 @@ async function receive(page: Page, d: Locator, qty: Record<string, number>, extr
   for (let i = 0; i < await cards.count(); i++) {
     const card = cards.nth(i);
     const title = await card.locator('.ant-card-head-title').innerText();
-    const sku = Object.keys(qty).find((k) => title.startsWith(k));
+    // Tiêu đề thẻ: tên sản phẩm, dòng dưới là mã SKU · ĐVT · đặt / đã nhận
+    const sku = Object.keys(qty).find((k) => new RegExp(`(^|\\s)${k}(\\s|$)`).test(title));
     await field(card, 'Thực nhận').fill(String(sku ? qty[sku] : 0));
   }
   if (extra) await extra(rc);
@@ -70,11 +69,11 @@ test('TC-PO-01..08: tạo, lưu, gửi duyệt, trả về, duyệt, in đơn mu
     { sku: c.sku3, qty: 2, price: 1_000_000 },
   ]);
   // Thêm rồi xoá một dòng thừa
-  await click(section(d, 'Chi tiết hàng hoá & thanh toán'), 'Thêm dòng');
+  await pickProducts(page, section(d, 'Chi tiết hàng hoá & thanh toán'), [{ sku: c.sku1x }]);
   await expect(lines(d)).toHaveCount(4);
-  await lines(d).nth(3).locator('.miho-form-row-action').click();
+  await orderLine(d, c.sku1x).getByRole('button', { name: /^Xoá / }).click();
   await expect(lines(d)).toHaveCount(3);
-  await expect(d.locator('.ant-descriptions').filter({ hasText: 'Tổng thanh toán' })).toContainText('4.000.000');
+  await expect(d.locator('.miho-order-summary-total-amount')).toHaveText('4.000.000');
 
   await click(d, 'Lưu');
   await expectToast(page, 'Đã lưu đơn mua');

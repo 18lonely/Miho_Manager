@@ -215,11 +215,6 @@ export async function choose(page: Page, scope: Page | Locator, label: string | 
   else await pick(page, scope, label, option);
 }
 
-/** Dòng hàng dạng thẻ (Card size small) trong form phiếu kho / chuyển kho / hàng lỗi. */
-export function lineCard(d: Locator, i: number) {
-  return d.locator('.ant-card-small').filter({ has: d.page().locator('.ant-form-item-label', { hasText: /^SKU$/ }) }).nth(i);
-}
-
 /** Ô giá trị của một mục Descriptions theo nhãn (bordered: ô td kế bên nhãn; thường: span kế bên). */
 export function desc(scope: Page | Locator, label: string | RegExp) {
   return scope.locator('.ant-descriptions-item-label').filter({ hasText: label }).first()

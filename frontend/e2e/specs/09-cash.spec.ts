@@ -181,7 +181,8 @@ test('TC-CV-06..10: phiếu chi trả NCC, chi khác có TK đối ứng, chuy�
 test('TC-CB-01..03: sổ quỹ — đầu kỳ + thu − chi = cuối kỳ, phân trang, in', async ({ page, run }) => {
   const c = codes(run);
   await open(page, '/cash/book');
-  await pickIn(page, page.locator('.ant-select').filter({ hasText: 'Chọn quỹ' }).first(), c.cashTM, { search: '' });
+  // Màn hình tự chọn sẵn quỹ đầu tiên nên không còn chữ gợi ý "Chọn quỹ": ô chọn quỹ là Select đầu tiên trong thẻ
+  await pickIn(page, page.locator('.ant-card .ant-select').first(), c.cashTM, { search: '' });
   const desc = page.locator('.ant-descriptions');
   await expect(desc).toBeVisible();
   const v = async (label: string) => vnNumber(await descCell(page, label).innerText());

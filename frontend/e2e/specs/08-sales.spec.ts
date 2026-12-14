@@ -2,9 +2,9 @@ import { expect, openSession, test } from '../fixtures';
 import { codes } from '../data';
 import { recall, remember } from '../env';
 import { xlsxFile } from '../files';
-import { expectPrint, expectTitleStatus, importExcel, reasonDialog } from '../flows';
+import { expectPrint, expectTitleStatus, importExcel, orderLine, pickProducts, pickSalesOrder, reasonDialog } from '../flows';
 import {
-  btn, choose, click, closeAllDialogs, confirmPop, date, dialog, expectToast, field, fill, open, pick, pickIn, row, rowDeleteBtn,
+  btn, choose, click, closeAllDialogs, confirmPop, date, dialog, expectToast, field, fill, formItem, open, pick, pickIn, row, rowDeleteBtn,
   search, today, desc } from '../ui';
 import type { Locator, Page } from '@playwright/test';
 
@@ -28,13 +28,13 @@ test('TC-PL-01..04: bảng giá — thêm, dòng giá, import, ngừng dùng, xo
     await pick(page, d, 'Áp dụng cho loại khách hàng', c.customerType);
     await date(d, 'Hiệu lực từ', '01/01/2026');
     if (withLines) {
-      const rows = d.locator('div.ant-row:not(.ant-form-item-row)').filter({ has: page.getByPlaceholder('Giá chưa VAT') });
+      // Mỗi ĐVT một lượt chọn: popup gộp theo SKU, bảng giá bỏ qua dòng trùng SKU + ĐVT
       for (const [i, [unit, price]] of ([[`Cái E2E ${run}`, 140_000], [`Hộp ${run}`, 1_300_000]] as const).entries()) {
-        await click(d, 'Thêm dòng giá');
-        const r = rows.nth(i);
-        await pickIn(page, r.locator('.ant-select').first(), c.sku1d, { search: c.sku1d });
-        await pickIn(page, r.locator('.ant-select').nth(1), unit, { search: '' });
-        await r.getByPlaceholder('Giá chưa VAT').fill(String(price));
+        await pickProducts(page, d, [{ sku: c.sku1d, unit }]);
+        const r = orderLine(d, c.sku1d);
+        await expect(r).toHaveCount(i + 1);
+        await expect(r.nth(i)).toContainText(unit);
+        await r.nth(i).getByPlaceholder('Giá chưa VAT').fill(String(price));
       }
     }
     await click(d, 'Lưu');
@@ -354,7 +354,7 @@ test('TC-RT-01..06: khách trả hàng — trừ công nợ, hoàn tiền, vư�
   const create = async (qty: number, refund: boolean, fromOrder = false) => {
     if (!fromOrder) await click(page, 'Tạo phiếu trả');
     const d = dialog(page, /Tạo phiếu — khách trả hàng|Phiếu trả /);
-    if (!fromOrder) await pickIn(page, field(d, 'Đơn bán gốc'), recall('so1'), { search: recall('so1') });
+    if (!fromOrder) await pickSalesOrder(page, d, recall('so1'));
     await pick(page, d, 'Lý do', 'Hàng lỗi');
     await d.getByLabel(refund ? 'Hoàn tiền (lập phiếu chi)' : 'Trừ công nợ').check();
     if (refund) await pick(page, d, 'Quỹ chi hoàn tiền', c.cashTM);
@@ -364,7 +364,7 @@ test('TC-RT-01..06: khách trả hàng — trừ công nợ, hoàn tiền, vư�
     return d;
   };
   let d = await create(1, false, true);
-  await expect(field(d, 'Đơn bán gốc')).toBeVisible();
+  await expect(formItem(d, 'Đơn bán gốc').locator('.miho-picker-trigger')).toContainText(recall('so1'));
   await pickIn(page, d.locator('.ant-table-row').filter({ hasText: c.sku1d }).locator('.ant-select').first(), 'Lỗi', { search: '' });
   await click(d, 'Lưu nháp');
   await expectToast(page, /Đã lưu/);
@@ -409,11 +409,10 @@ test('TC-EX-01..04: khách đổi hàng — đơn giao đổi', async ({ page, r
   await open(page, '/sales/exchanges');
   await click(page, 'Tạo phiếu đổi');
   const d = dialog(page, /Tạo phiếu — khách đổi hàng|Phiếu đổi /);
-  await pickIn(page, field(d, 'Đơn bán gốc'), recall('soCod'), { search: recall('soCod') });
+  await pickSalesOrder(page, d, recall('soCod'));
   await d.locator('.ant-table-row').filter({ hasText: c.sku1x }).locator('.ant-input-number-input').fill('1');
-  const nl = d.locator('.ant-space.miho-flex').first();
-  await pickIn(page, nl.locator('.ant-select').first(), c.sku1d, { search: c.sku1d });
-  await nl.getByPlaceholder('SL', { exact: true }).fill('1');
+  await pickProducts(page, d, [{ sku: c.sku1d, qty: 1 }]);
+  await expect(orderLine(d, c.sku1d).getByPlaceholder('SL', { exact: true })).toHaveValue('1');
   await click(d, 'Lưu & xác nhận');
   await expectToast(page, /xác nhận|Đã lưu/);
   const link = desc(d, 'Đơn giao đổi').locator('a').first();
