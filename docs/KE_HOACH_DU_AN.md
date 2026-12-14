@@ -226,7 +226,7 @@ Xây dựng web app nội bộ cho Miho quản lý xuyên suốt: **bán hàng �
 ### 3.8 Sao lưu
 | Đối tượng | Cách | Tần suất | Lưu giữ |
 |---|---|---|---|
-| MySQL | `mysqldump --single-transaction` + nén + mã hoá AES | Hằng ngày 01:00 + binlog để khôi phục theo thời điểm | Local: 7 bản ngày (ổ 256 GB). Google Drive: 30 bản ngày, 12 bản tháng |
+| MySQL | `mysqldump --single-transaction` + nén + mã hoá AES | Hằng ngày 02:00 + binlog để khôi phục theo thời điểm | Local: 7 bản ngày (ổ 256 GB). Google Drive: 30 bản ngày, 12 bản tháng |
 | MinIO | `rclone sync` sang Google Drive | Hằng ngày | Bản sao mới nhất + thùng rác Drive |
 | Cấu hình | `.env`, `docker-compose`, cert tunnel | Mỗi lần thay đổi | — |
 

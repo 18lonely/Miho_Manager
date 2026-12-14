@@ -45,9 +45,9 @@ try {
         if ($target -eq $current) { exit 0 }
         # Commit đã deploy hỏng thì không thử lại mỗi 5 phút; chờ commit mới hoặc -Force.
         if ((Test-Path $failedFile) -and (Get-Content $failedFile -TotalCount 1) -eq $target) { exit 0 }
-        # Tránh khung giờ sao lưu: 01:xx dump hằng ngày, phút 28-35 sao binlog.
+        # Tránh khung giờ sao lưu: 02:xx dump hằng ngày, phút 28-35 sao binlog.
         $now = Get-Date
-        if ($now.Hour -eq 1 -or $now.Minute -in 28..35) { exit 0 }
+        if ($now.Hour -eq 2 -or $now.Minute -in 28..35) { exit 0 }
     }
     if (git status --porcelain --untracked-files=no) { Stop-Deploy 'thư mục mã nguồn có sửa tay (git status)' }
 

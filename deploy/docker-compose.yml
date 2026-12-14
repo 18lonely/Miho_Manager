@@ -150,7 +150,7 @@ services:
       api: { condition: service_started }
     networks: [miho]
 
-  # Sao lưu (deploy/backup/backup.sh): CSDL 01:00 hằng ngày + binlog mỗi giờ, mã hoá AES, giữ 7 bản local;
+  # Sao lưu (deploy/backup/backup.sh): CSDL 02:00 hằng ngày + binlog mỗi giờ, mã hoá AES, giữ 7 bản local;
   # có BACKUP_REMOTE thì đẩy lên Google Drive và đồng bộ file MinIO (cấu hình rclone trong ./backup/rclone/rclone.conf).
   backup:
     <<: *restart

@@ -58,7 +58,7 @@ Những gì script làm và không làm:
 
 - **Chỉ deploy `api` và `web`.** `mysql`, `redis`, `minio`, `clamav`, `backup` không bị khởi động lại; đổi chúng là việc làm tay (mục 3.4 và 4.2).
 - **Sao lưu trước mỗi lần deploy**, chờ tới khi xong mới đi tiếp. Lượt này hiện trên màn Sao lưu với loại "Chạy tay", không có người bấm. Sao lưu lỗi thì không deploy.
-- **Né khung giờ sao lưu**: không deploy lúc 01:xx (dump hằng ngày) và phút 28–35 (sao binlog), vì khởi động lại đúng lúc đó có thể làm lượt sao lưu thất bại.
+- **Né khung giờ sao lưu**: không deploy lúc 02:xx (dump hằng ngày) và phút 28–35 (sao binlog), vì khởi động lại đúng lúc đó có thể làm lượt sao lưu thất bại.
 - **Commit deploy hỏng không bị thử lại mỗi 5 phút**: SHA được ghi vào `failed-sha.txt` trong thư mục log; script bỏ qua commit đó cho tới khi có commit mới qua CI, hoặc chạy tay với `-Force`.
 - **Quay lại tự động chỉ khi không có migration.** Migration chỉ chạy tiến (không có migration "down"); code cũ chạy trên schema mới có thể sai, nên khi có migration thì dừng lại để người xử lý.
 - Máy chủ ở trạng thái `detached HEAD` tại đúng commit đã deploy; đó là chủ ý. Xem đang chạy bản nào: `git -C D:\MihoManager log -1 --oneline`.
@@ -120,7 +120,7 @@ Job này không `checkout` vào thư mục runner mà gọi script trong `D:\Mih
 
 | Nội dung | Chi tiết |
 |---|---|
-| Dump CSDL | Theo `backup_jobs.cron` (mặc định 01:00 giờ VN), `mysqldump --single-transaction` → gzip → AES-256, lưu volume `backups` ở `/backups/db`, giữ theo `retention_days` (mặc định 7) |
+| Dump CSDL | Theo `backup_jobs.cron` (mặc định 02:00 giờ VN), `mysqldump --single-transaction` → gzip → AES-256, lưu volume `backups` ở `/backups/db`, giữ theo `retention_days` (mặc định 7) |
 | Binlog | Phút 30 mỗi giờ: `FLUSH BINARY LOGS`, sao binlog đã đóng vào `/backups/binlog`, giữ 8 ngày → khôi phục theo thời điểm |
 | Kiểm tra khôi phục | 03:00 Chủ nhật nạp bản mới nhất vào CSDL tạm `miho_restore_check`, so số bảng |
 | Google Drive | **Chưa bật** (`BACKUP_REMOTE` trống): bản sao chỉ nằm trên chính máy chủ |
@@ -140,7 +140,7 @@ cd D:\MihoManager\deploy
 "SELECT id, status, restore_status FROM backup_runs WHERE status IN ('QUEUED','RUNNING') OR restore_status IN ('QUEUED','RUNNING')" |
   docker compose exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -N -B miho'
 
-# 2. Build và tạo lại riêng service backup (tránh 01:xx và phút 28-35)
+# 2. Build và tạo lại riêng service backup (tránh 02:xx và phút 28-35)
 docker compose up -d --build backup
 
 # 3. Xem log khởi động: phải có dòng "Dịch vụ sao lưu đã chạy. Drive: ..."
@@ -200,7 +200,7 @@ Trên Drive giữ bản 30 ngày gần nhất + bản đầu mỗi tháng trong 
 
 Làm trên màn **Sao lưu** (bảng `backup_jobs`), không cần deploy:
 
-- Lịch chỉ hỗ trợ dạng `M H * * *` (giờ VN), ví dụ `0 1 * * *` = 01:00 hằng ngày, `0 * * * *` = đầu mỗi giờ. Nếu đổi giờ dump khác 01:00, sửa luôn điều kiện né giờ trong `deploy.ps1` (`$now.Hour -eq 1`).
+- Lịch chỉ hỗ trợ dạng `M H * * *` (giờ VN), ví dụ `0 2 * * *` = 02:00 hằng ngày (mặc định), `0 * * * *` = đầu mỗi giờ. Nếu đổi giờ dump khác 02:00, sửa luôn điều kiện né giờ trong `deploy.ps1` (`$now.Hour -eq 2`).
 - "Số ngày giữ" áp cho bản local; Drive dùng quy tắc ở 4.4.
 
 ### 4.6 Đổi `BACKUP_PASSPHRASE`
