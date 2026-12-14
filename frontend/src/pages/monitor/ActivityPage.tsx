@@ -72,6 +72,19 @@ const FIELD_LABELS: Record<string, string> = {
   note: 'Ghi chú',
   description: 'Mô tả',
   price_list_id: 'Bảng giá',
+  price_list_name: 'Tên bảng giá',
+  owner_id: 'Nhân viên phụ trách',
+  owner_name: 'Nhân viên phụ trách',
+  tax_code: 'Mã số thuế',
+  credit_limit: 'Hạn mức công nợ',
+  payment_terms: 'Điều khoản thanh toán',
+  version: 'Phiên bản',
+  sku: 'Mã SKU',
+  barcode: 'Mã vạch',
+  unit_id: 'Đơn vị tính',
+  parent_id: 'Danh mục cha',
+  is_postable: 'Cho phép hạch toán',
+  avatar_file_id: 'Ảnh đại diện',
   list_price: 'Giá niêm yết',
   unit_price: 'Đơn giá',
   total_amount: 'Tổng tiền',
@@ -119,9 +132,9 @@ function Diff({ before, after }: { before: Record<string, unknown> | null; after
         rowKey="k"
         dataSource={changed.map((k) => ({ k, label: FIELD_LABELS[k] ?? k, b: before?.[k], a: after?.[k] }))}
         columns={[
-          { title: 'Trường', dataIndex: 'label', width: 200 },
-          { title: 'Trước', dataIndex: 'b', width: 280, render: formatDiffVal },
-          { title: 'Sau', dataIndex: 'a', width: 280, render: formatDiffVal },
+          { title: 'Trường', dataIndex: 'label', width: 170 },
+          { title: 'Trước', dataIndex: 'b', width: 220, render: formatDiffVal },
+          { title: 'Sau', dataIndex: 'a', width: 220, render: formatDiffVal },
         ]}
       />
     </div>

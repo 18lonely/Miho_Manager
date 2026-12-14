@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Checkbox, Input, InputNumber, Popover, Select, Tag, Tooltip, Typography, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { MagnifyingGlass, Minus, Package, Plus, ShoppingCartSimple, Trash } from '@phosphor-icons/react';
+import { Check, MagnifyingGlass, Minus, Package, Plus, ShoppingCartSimple, Trash, X } from '@phosphor-icons/react';
 import { usePaged } from '@/api/hooks';
 import { LookupSelect, RefSelect, SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
@@ -23,33 +23,148 @@ export interface PickedProduct {
   qty: number;
 }
 
-function defaultSaleUnitId(v: VariantPickerItem): number {
+export type DefaultUnitMode = 'sale' | 'purchase' | 'base';
+
+export function defaultUnitIdFor(v: VariantOption, mode: DefaultUnitMode = 'sale'): number {
   const units = v.units ?? [];
-  const u = units.find((x) => x.is_default_sale) ?? units.find((x) => x.is_base) ?? units[0];
-  return u?.unit_id ?? 0;
+  if (mode === 'purchase') {
+    return (units.find((x) => x.is_default_purchase) ?? units.find((x) => x.is_base) ?? units[0])?.unit_id ?? 0;
+  }
+  if (mode === 'base') {
+    return (units.find((x) => x.is_base) ?? units[0])?.unit_id ?? 0;
+  }
+  return (units.find((x) => x.is_default_sale) ?? units.find((x) => x.is_base) ?? units[0])?.unit_id ?? 0;
 }
 
-/** Popup chọn nhiều sản phẩm có bộ lọc, phân trang và chọn số lượng trực tiếp. */
+/** Ô hiển thị sản phẩm đồng bộ (ảnh 36×36 + tên + mã SKU + thông tin phụ) cho bảng tạo/sửa và bảng xem chi tiết. */
+export function ProductLineCell({
+  sku,
+  name,
+  imageUrl,
+  extra,
+}: {
+  sku?: string | null;
+  name: string;
+  imageUrl?: string | null;
+  extra?: ReactNode;
+}) {
+  return (
+    <div className="miho-order-line-product">
+      <div className="miho-order-line-thumb">
+        {imageUrl ? (
+          <LazyImage src={imageUrl} alt={name} width={36} height={36} radius="var(--radius-sm)" />
+        ) : (
+          <Package size={16} weight="duotone" className="miho-text-muted" aria-hidden="true" />
+        )}
+      </div>
+      <div className="miho-order-line-meta">
+        <div className="miho-order-line-name" title={name}>{name}</div>
+        <div className="miho-order-line-sub">
+          {sku && <span className="miho-picker-code tabular-nums">{sku}</span>}
+          {extra}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ô chọn 1 sản phẩm dạng nút tương tác mở ProductPickerPopup (dùng cho form chọn đơn lẻ như thêm dòng kiểm kê). */
+export function ProductPickerTrigger({
+  product,
+  disabled,
+  placeholder = 'Nhấn để chọn sản phẩm…',
+  onOpen,
+  onClear,
+}: {
+  product: { id: number; code: string; name: string; image_thumb_url?: string | null } | null;
+  disabled?: boolean;
+  placeholder?: string;
+  onOpen: () => void;
+  onClear?: () => void;
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      className={`miho-picker-trigger${product ? ' miho-picker-trigger--filled' : ''}${disabled ? ' miho-picker-trigger--disabled' : ''}`}
+      onClick={() => { if (!disabled) onOpen(); }}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <span className="miho-picker-trigger-icon" aria-hidden="true">
+        {product?.image_thumb_url ? (
+          <LazyImage src={product.image_thumb_url} alt={product.name} width={28} height={28} radius="var(--radius-sm)" />
+        ) : (
+          <Package size={16} weight={product ? 'fill' : 'regular'} />
+        )}
+      </span>
+      <div className="miho-picker-trigger-body">
+        {product ? (
+          <>
+            <span className="miho-picker-trigger-name">{product.name}</span>
+            <span className="miho-picker-trigger-meta tabular-nums">{product.code}</span>
+          </>
+        ) : (
+          <span className="miho-picker-trigger-placeholder">{placeholder}</span>
+        )}
+      </div>
+      {!disabled && (
+        <span className="miho-picker-trigger-actions">
+          {product && onClear && (
+            <button
+              type="button"
+              className="miho-picker-clear-btn"
+              aria-label="Xoá sản phẩm đang chọn"
+              onClick={(e) => { e.stopPropagation(); onClear(); }}
+            >
+              <X size={13} weight="bold" />
+            </button>
+          )}
+          <span className="miho-picker-open-hint" aria-hidden="true">
+            <MagnifyingGlass size={15} weight="regular" />
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Popup chọn sản phẩm có bộ lọc, phân trang và chọn số lượng trực tiếp. */
 export default function ProductPickerPopup({
   open,
   warehouseId,
   existingQuantities,
+  selectedId,
+  selectionMode = 'multiple',
+  defaultUnitMode = 'sale',
   title = 'Chọn sản phẩm vào đơn hàng',
   confirmText,
   noWarehouseMessage = 'Chưa chọn Kho xuất ở phần Thông tin đơn hàng — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm.',
   showStock = true,
   showQuantity = true,
+  showUnit = true,
+  showPrice = true,
   onClose,
   onConfirm,
 }: {
   open: boolean;
   warehouseId?: number | null;
   existingQuantities?: Record<number, number>;
+  selectedId?: number | null;
+  selectionMode?: 'multiple' | 'single';
+  defaultUnitMode?: DefaultUnitMode;
   title?: string;
   confirmText?: (count: number) => string;
   noWarehouseMessage?: string;
   showStock?: boolean;
   showQuantity?: boolean;
+  showUnit?: boolean;
+  showPrice?: boolean;
   onClose: () => void;
   onConfirm: (items: PickedProduct[]) => void;
 }) {
@@ -109,7 +224,7 @@ export default function ProductPickerPopup({
         ...prev,
         [v.id]: {
           variant: v,
-          unit_id: current?.unit_id ?? defaultSaleUnitId(v),
+          unit_id: current?.unit_id ?? defaultUnitIdFor(v, defaultUnitMode),
           qty: cleanQty,
         },
       };
@@ -134,6 +249,17 @@ export default function ProductPickerPopup({
     setQty(v, checked ? (picked[v.id]?.qty || 1) : 0);
   };
 
+  const isSingle = selectionMode === 'single';
+
+  const selectSingle = (v: VariantPickerItem) => {
+    onConfirm([{
+      variant: v,
+      unit_id: defaultUnitIdFor(v, defaultUnitMode),
+      qty: 1,
+    }]);
+    onClose();
+  };
+
   const handleConfirm = () => {
     if (pickedList.length === 0) return;
     onConfirm(pickedList);
@@ -141,12 +267,13 @@ export default function ProductPickerPopup({
   };
 
   const columns: ColumnsType<VariantPickerItem> = [
-    {
+    ...(!isSingle ? [{
       title: '',
       key: 'select',
-      width: 44,
-      align: 'center',
-      render: (_, r) => (
+      width: 48,
+      align: 'center' as const,
+      ellipsis: false,
+      render: (_: unknown, r: VariantPickerItem) => (
         <Checkbox
           checked={Boolean(picked[r.id])}
           aria-label={`Chọn ${r.name}`}
@@ -154,11 +281,11 @@ export default function ProductPickerPopup({
           onChange={(e) => toggleItem(r, e.target.checked)}
         />
       ),
-    },
+    }] : []),
     {
       title: 'Sản phẩm',
       dataIndex: 'name',
-      width: 300,
+      width: 260,
       render: (_, r) => {
         const existing = existingQuantities?.[r.id] ?? 0;
         return (
@@ -191,15 +318,16 @@ export default function ProductPickerPopup({
         );
       },
     },
-    {
+    ...(showUnit ? [{
       title: 'ĐVT',
       key: 'unit',
       width: 112,
-      render: (_, r) => {
+      render: (_: unknown, r: VariantPickerItem) => {
         const units = r.units ?? [];
-        const activeUnit = picked[r.id]?.unit_id ?? defaultSaleUnitId(r);
-        if (units.length <= 1) {
-          return <span>{units[0]?.name ?? '—'}</span>;
+        const activeUnit = picked[r.id]?.unit_id ?? defaultUnitIdFor(r, defaultUnitMode);
+        if (isSingle || units.length <= 1) {
+          const u = units.find((x) => x.unit_id === activeUnit) ?? units[0];
+          return <span>{u?.name ?? '—'}</span>;
         }
         return (
           <Select
@@ -213,14 +341,14 @@ export default function ProductPickerPopup({
           />
         );
       },
-    },
-    {
+    }] : []),
+    ...(showPrice ? [{
       title: 'Giá niêm yết',
       dataIndex: 'list_price',
       width: 120,
-      align: 'right',
+      align: 'right' as const,
       render: (v: string) => <span className="tabular-nums">{fmtNumber(v)}</span>,
-    },
+    }] : []),
     ...(showStock ? [{
       title: 'Tồn khả dụng',
       dataIndex: 'available_qty',
@@ -239,7 +367,7 @@ export default function ProductPickerPopup({
         );
       },
     }] : []),
-    ...(showQuantity ? [{
+    ...(!isSingle && showQuantity ? [{
       title: 'Số lượng',
       key: 'qty',
       width: 148,
@@ -270,6 +398,25 @@ export default function ProductPickerPopup({
               onClick={() => setQty(r, currentQty + 1)}
             />
           </div>
+        );
+      },
+    }] : []),
+    ...(isSingle ? [{
+      title: '',
+      key: 'pick',
+      width: 96,
+      align: 'right' as const,
+      render: (_: unknown, r: VariantPickerItem) => {
+        const isCurrent = selectedId != null && selectedId === r.id;
+        return (
+          <Button
+            size="small"
+            type={isCurrent ? 'default' : 'primary'}
+            icon={isCurrent ? <Check size={14} weight="bold" /> : undefined}
+            onClick={(e) => { e.stopPropagation(); selectSingle(r); }}
+          >
+            {isCurrent ? 'Đang chọn' : 'Chọn'}
+          </Button>
         );
       },
     }] : []),
@@ -308,9 +455,18 @@ export default function ProductPickerPopup({
       open={open}
       onClose={onClose}
       variant="wide"
-      width={1080}
+      width={1140}
       title={title}
-      footer={(
+      footer={isSingle ? (
+        <div className="miho-picker-footer">
+          <div className="miho-picker-footer-summary">
+            <Typography.Text type="secondary">Nhấn vào dòng hoặc bấm Chọn để chọn sản phẩm</Typography.Text>
+          </div>
+          <div className="miho-picker-footer-actions">
+            <Button onClick={onClose}>Đóng</Button>
+          </div>
+        </div>
+      ) : (
         <div className="miho-picker-footer">
           <div className="miho-picker-footer-summary">
             {pickedList.length > 0 ? (
@@ -412,9 +568,9 @@ export default function ProductPickerPopup({
             loading={list.isFetching}
             dataSource={list.data?.items}
             columns={columns}
-            rowClassName={(r) => (picked[r.id] ? 'miho-picker-row miho-picker-row--selected' : 'miho-picker-row')}
+            rowClassName={(r) => ((isSingle ? selectedId === r.id : Boolean(picked[r.id])) ? 'miho-picker-row miho-picker-row--selected' : 'miho-picker-row')}
             onRow={(r) => ({
-              onClick: () => toggleItem(r, !picked[r.id]),
+              onClick: () => (isSingle ? selectSingle(r) : toggleItem(r, !picked[r.id])),
             })}
             locale={{
               emptyText: (

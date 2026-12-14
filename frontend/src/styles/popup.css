@@ -241,6 +241,31 @@
     justify-content: center;
   }
 
+  /* Giữ lịch DatePicker đơn và Popover Thông báo gọn trong màn hình 390px */
+  .ant-picker-dropdown {
+    max-width: calc(100vw - var(--space-4)) !important;
+    left: var(--space-2) !important;
+    right: var(--space-2) !important;
+  }
+
+  .ant-picker-dropdown .ant-picker-panel-container {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .ant-picker-dropdown .ant-picker-date-panel {
+    width: auto !important;
+    max-width: 100%;
+  }
+
+  .ant-picker-dropdown .ant-picker-content {
+    width: 100% !important;
+  }
+
+  .ant-popover .miho-notice-panel {
+    width: min(344px, calc(100vw - var(--space-8)));
+  }
+
   input,
   textarea,
   .ant-input,

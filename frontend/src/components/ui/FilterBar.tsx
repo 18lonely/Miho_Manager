@@ -1,7 +1,20 @@
-import { Children, isValidElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Drawer, Input, Tooltip, type InputRef } from 'antd';
-import { ArrowClockwise, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
+import {
+  Children,
+  Fragment,
+  cloneElement,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { Badge, Button, Drawer, Input, Select, Tooltip, type InputRef } from 'antd';
+import { ArrowClockwise, CaretDown, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
 import { useIsMobile } from '@/theme';
+
+const SELECT_ARROW = <CaretDown size={14} weight="regular" className="miho-select-arrow" aria-hidden="true" />;
 
 export interface FilterBarProps {
   search?: string;
@@ -16,11 +29,15 @@ export interface FilterBarProps {
   onReset?: () => void;
 }
 
-/** Tự đếm số bộ lọc đang được chọn từ props `value` / `checked` của các control con. */
+/** Tự đếm số bộ lọc đang được chọn (hỗ trợ đệ quy xuyên qua Fragment). */
 function countActiveChildren(children: ReactNode): number {
   let count = 0;
   Children.forEach(children, (child) => {
     if (!isValidElement<{ value?: unknown; checked?: boolean; children?: ReactNode }>(child)) return;
+    if (child.type === Fragment) {
+      count += countActiveChildren(child.props.children);
+      return;
+    }
     const { value, checked } = child.props;
     if (checked === true) {
       count += 1;
@@ -31,6 +48,32 @@ function countActiveChildren(children: ReactNode): number {
     }
   });
   return count;
+}
+
+/**
+ * Tự động đồng bộ icon mũi tên Phosphor cho các `<Select>` con trong FilterBar
+ * và khoá 1 dòng (`maxTagCount="responsive"`) cho `<Select mode="multiple">` để không làm lệch chiều cao thanh lọc.
+ */
+function enhanceFilterChildren(children: ReactNode): ReactNode {
+  return Children.map(children, (child) => {
+    if (!isValidElement<Record<string, unknown>>(child)) return child;
+    if (child.type === Fragment) {
+      return cloneElement(child as ReactElement<{ children?: ReactNode }>, {
+        children: enhanceFilterChildren(child.props.children as ReactNode),
+      });
+    }
+    if (child.type === Select) {
+      const patch: Record<string, unknown> = {};
+      if (child.props.suffixIcon === undefined) {
+        patch.suffixIcon = SELECT_ARROW;
+      }
+      if ((child.props.mode === 'multiple' || child.props.mode === 'tags') && child.props.maxTagCount === undefined) {
+        patch.maxTagCount = 'responsive';
+      }
+      return Object.keys(patch).length > 0 ? cloneElement(child, patch) : child;
+    }
+    return child;
+  });
 }
 
 /**
@@ -55,6 +98,7 @@ export default function FilterBar({
   const inputRef = useRef<InputRef>(null);
   const hasFilters = Children.toArray(children).some(Boolean);
   const filterCount = activeFilterCount ?? countActiveChildren(children);
+  const enhancedChildren = enhanceFilterChildren(children);
 
   useEffect(() => {
     return () => {
@@ -160,7 +204,7 @@ export default function FilterBar({
             }
           >
             <div className="miho-sheet-handle" />
-            <div className="miho-filterbar-sheet-body">{children}</div>
+            <div className="miho-filterbar-sheet-body">{enhancedChildren}</div>
           </Drawer>
         )}
       </div>
@@ -169,19 +213,21 @@ export default function FilterBar({
 
   return (
     <div className="miho-filterbar">
-      {searchInput('miho-filterbar-search')}
-      {children}
-      {onReload && (
-        <Tooltip title="Tải lại">
-          <Button
-            className="miho-filterbar-reload"
-            data-spinning={spinning ? 'true' : 'false'}
-            icon={<ArrowClockwise />}
-            onClick={handleReload}
-            aria-label="Tải lại"
-          />
-        </Tooltip>
-      )}
+      <div className="miho-filterbar-controls">
+        {searchInput('miho-filterbar-search')}
+        {enhancedChildren}
+        {onReload && (
+          <Tooltip title="Tải lại">
+            <Button
+              className="miho-filterbar-reload"
+              data-spinning={spinning ? 'true' : 'false'}
+              icon={<ArrowClockwise />}
+              onClick={handleReload}
+              aria-label="Tải lại"
+            />
+          </Tooltip>
+        )}
+      </div>
       {extra && <div className="miho-filterbar-extra">{extra}</div>}
     </div>
   );

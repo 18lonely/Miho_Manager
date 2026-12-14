@@ -98,9 +98,9 @@ export default function AccountsPage() {
   return (
     <Card title="Hệ thống tài khoản (TT99/2025)"
       extra={can('accounting.account.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm TK cấp 1</Button>}>
-      <Space className="miho-mb-3">
+      <div className="miho-toolbar-row">
         <Input.Search allowClear placeholder="Tìm theo số hiệu, tên TK" className="miho-w-300" onSearch={setSearch} />
-      </Space>
+      </div>
       <DataTable<Node>
         tableKey="gl-accounts"
         rowKey="id" size="small" loading={isFetching} dataSource={tree} pagination={false}

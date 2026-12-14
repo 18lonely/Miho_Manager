@@ -11,7 +11,7 @@ import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
-import { VariantSelect, type VariantOption } from '@/components/VariantSelect';
+import ProductPickerPopup, { ProductLineCell, ProductPickerTrigger, type VariantPickerItem } from '@/components/ProductPickerPopup';
 import { STOCK_STATUS } from './StockPage';
 import DataTable from '@/components/DataTable';
 
@@ -38,6 +38,7 @@ interface CountLine {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: string;
   unit_name: string;
   location_code: string | null;
@@ -95,7 +96,8 @@ export default function CountsPage() {
   const [edits, setEdits] = useState<Edits>({});
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [addVariant, setAddVariant] = useState<VariantOption | null>(null);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [addVariant, setAddVariant] = useState<VariantPickerItem | null>(null);
   const [asking, setAsking] = useState<'recount' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
   const wh = Form.useWatch('warehouse_id', form) as number | undefined;
@@ -325,25 +327,29 @@ export default function CountsPage() {
               </Typography.Text>
             </Space>
             <Table<CountLine>
-              rowKey="id" size="small" dataSource={lines} scroll={{ x: 'max-content' }} pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
+              rowKey="id" size="small" className="miho-detail-table" dataSource={lines} scroll={{ x: 'max-content' }} pagination={{ pageSize: 100, showSizeChanger: false, hideOnSinglePage: true }}
               columns={[
                 { title: 'Vị trí', dataIndex: 'location_code', width: 80 },
-                { title: 'SKU', dataIndex: 'sku', width: 120 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm / SKU',
+                  key: 'product',
+                  width: 260,
+                  render: (_, l) => <ProductLineCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                },
                 { title: 'Lô', dataIndex: 'lot_no', width: 90 },
                 { title: 'Tình trạng', dataIndex: 'stock_status', width: 80, render: (s: string) => STOCK_STATUS[s] ?? s },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 60 },
-                { title: 'Sổ lúc chụp', dataIndex: 'system_qty', width: 90, align: 'right', render: fmtNumber },
-                { title: 'Nhập/xuất sau chụp', dataIndex: 'moves_after_snapshot', width: 100, align: 'right', render: fmtNumber },
-                { title: 'Thực đếm', key: 'counted', width: 120, align: 'right', render: (_, l) => (counting
+                { title: 'Sổ lúc chụp', dataIndex: 'system_qty', width: 90, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                { title: 'Nhập/xuất sau chụp', dataIndex: 'moves_after_snapshot', width: 100, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                { title: 'Thực đếm', key: 'counted', width: 120, align: 'right', className: 'tabular-nums', render: (_, l) => (counting
                   ? <InputNumber<number> min={0} value={counted(l)} className="miho-w-100"
                       onChange={(v) => setEdit(l, { counted_qty: v ?? null })} />
                   : fmtNumber(l.counted_qty)) },
-                { title: 'Chênh lệch', key: 'diff', width: 90, align: 'right', render: (_, l) => {
+                { title: 'Chênh lệch', key: 'diff', width: 90, align: 'right', className: 'tabular-nums', render: (_, l) => {
                   const d = diffOf(l);
                   return d === null || d === 0 ? fmtNumber(d) : <Typography.Text type={d < 0 ? 'danger' : 'success'}>{fmtNumber(d)}</Typography.Text>;
                 } },
-                ...(seeValue ? [{ title: 'Giá trị CL', dataIndex: 'diff_value', width: 100, align: 'right' as const, render: fmtNumber }] : []),
+                ...(seeValue ? [{ title: 'Giá trị CL', dataIndex: 'diff_value', width: 100, align: 'right' as const, className: 'tabular-nums', render: fmtNumber }] : []),
                 { title: 'Nguyên nhân', key: 'reason', width: 180, render: (_: unknown, l: CountLine) => (counting
                   ? <Input value={edits[l.id]?.reason ?? l.reason ?? ''} onChange={(e) => setEdit(l, { reason: e.target.value })} />
                   : l.reason) },
@@ -355,10 +361,18 @@ export default function CountsPage() {
       </CrudPopup>
 
       <CrudPopup open={adding} variant="compact" title="Thêm dòng đếm được" okText="Thêm" cancelText="Đóng" confirmLoading={addLine.isPending}
-        onClose={() => setAdding(false)} onOk={() => addForm.validateFields().then((v) => addLine.mutate(v)).catch(() => undefined)}>
+        onClose={() => { setAdding(false); setProductPickerOpen(false); }} onOk={() => addForm.validateFields().then((v) => addLine.mutate(v)).catch(() => undefined)}>
         <Form form={addForm} layout="vertical" initialValues={{ stock_status: 'GOOD' }}>
-          <Form.Item name="variant_id" label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
-            <VariantSelect width={440} onPicked={setAddVariant} />
+          <Form.Item name="variant_id" label="Sản phẩm / SKU" rules={[{ required: true, message: 'Vui lòng chọn sản phẩm' }]}>
+            <ProductPickerTrigger
+              product={addVariant}
+              placeholder="Nhấn để chọn sản phẩm kiểm kê…"
+              onOpen={() => setProductPickerOpen(true)}
+              onClear={() => {
+                setAddVariant(null);
+                addForm.setFieldValue('variant_id', undefined);
+              }}
+            />
           </Form.Item>
           {addVariant?.tracking_type === 'LOT' && (
             <Form.Item name="lot_no" label="Số lô (lô đã có của SKU)" rules={[{ required: true, message: 'Nhập số lô' }]}><Input /></Form.Item>
@@ -374,6 +388,25 @@ export default function CountsPage() {
           <Form.Item name="reason" label="Nguyên nhân"><Input /></Form.Item>
         </Form>
       </CrudPopup>
+
+      <ProductPickerPopup
+        open={productPickerOpen}
+        selectionMode="single"
+        selectedId={addVariant?.id ?? null}
+        warehouseId={detail?.warehouse_id}
+        defaultUnitMode="base"
+        showUnit={false}
+        showPrice={false}
+        showQuantity={false}
+        title="Chọn sản phẩm kiểm kê"
+        noWarehouseMessage="Chưa xác định Kho của phiếu kiểm kê."
+        onClose={() => setProductPickerOpen(false)}
+        onConfirm={([item]) => {
+          if (!item) return;
+          setAddVariant(item.variant);
+          addForm.setFieldValue('variant_id', item.variant.id);
+        }}
+      />
 
       <CrudPopup open={asking !== null} variant="confirm" title={asking === 'recount' ? 'Yêu cầu đếm lại' : 'Huỷ phiếu kiểm kê'}
         okText={asking === 'recount' ? 'Trả về đếm lại' : 'Huỷ phiếu'} cancelText="Đóng"

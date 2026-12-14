@@ -61,10 +61,12 @@ interface Props {
   /** Hiển thị gọn (bảng con). */
   compact?: boolean;
   title?: string;
+  /** Thanh chuyển danh mục đặt ngay trên thanh lọc (vd BaseCatalogsPage). */
+  topBar?: React.ReactNode;
   expandable?: (row: Row) => React.ReactNode;
 }
 
-export default function CatalogPage({ catalogKey, fixed, compact, title, expandable }: Props) {
+export default function CatalogPage({ catalogKey, fixed, compact, title, topBar, expandable }: Props) {
   const { meta, isLoading: metaLoading } = useCatalogMeta(catalogKey);
   const { can } = useAuth();
   const { message } = App.useApp();
@@ -171,15 +173,18 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
 
   if (metaLoading || !meta) return <Card loading />;
 
+  const createButton = can(`${perm}.create`) && (
+    <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm</Button>
+  );
+
   const content = (
     <>
+      {topBar}
       <FilterBar
         search={q}
         onSearch={(v) => { setQ(v); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can(`${perm}.create`) && (
-          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm</Button>
-        )}
+        extra={compact ? createButton : undefined}
       >
         {meta.fields.some((f) => f.name === 'is_active') && (
           <Select
@@ -239,7 +244,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, expanda
 
   if (compact) return content;
   return (
-    <Card title={<Typography.Text strong>{title ?? meta.label}</Typography.Text>}>
+    <Card title={<Typography.Text strong>{title ?? meta.label}</Typography.Text>} extra={createButton}>
       {content}
     </Card>
   );

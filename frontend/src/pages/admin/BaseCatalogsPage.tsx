@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Card, Segmented } from 'antd';
+import { Segmented } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import CatalogPage from './CatalogPage';
@@ -25,10 +25,12 @@ export default function BaseCatalogsPage() {
   if (!current) return null;
 
   return (
-    <Card
+    <CatalogPage
+      key={current.key}
+      catalogKey={current.key}
       title="Danh mục nền"
-      extra={
-        <div className="miho-scroll-x miho-w-full">
+      topBar={
+        <div className="miho-scroll-x miho-w-full miho-mb-3">
           <Segmented
             value={current.path}
             onChange={(p) => navigate(String(p))}
@@ -36,8 +38,6 @@ export default function BaseCatalogsPage() {
           />
         </div>
       }
-    >
-      <CatalogPage key={current.key} catalogKey={current.key} compact />
-    </Card>
+    />
   );
 }

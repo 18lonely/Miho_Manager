@@ -17,6 +17,7 @@ use sqlx::{MySql, QueryBuilder};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start, warehouse_allowed};
 use crate::state::AppState;
 
@@ -49,6 +50,7 @@ struct BalanceRow {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    image_file_id: Option<u64>,
     unit_name: String,
     warehouse_id: u64,
     warehouse_name: String,
@@ -71,6 +73,7 @@ struct BalanceItem {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    image_thumb_url: Option<String>,
     unit_name: String,
     warehouse_id: u64,
     warehouse_name: String,
@@ -173,7 +176,7 @@ async fn balances(
         unit_cost_sql(cost_method_at(&state.db, today).await?)
     };
     let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT b.id, b.variant_id, v.sku, v.name AS variant_name, u.name AS unit_name, b.warehouse_id,
+        "SELECT b.id, b.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, u.name AS unit_name, b.warehouse_id,
                 w.name AS warehouse_name, loc.code AS location_code, b.lot_id, lo.lot_no, lo.exp_date, b.stock_status,
                 b.qty_on_hand, b.qty_reserved, ms.min_qty, {WH_GOOD} AS wh_good_qty, p.expiry_warning_days,
                 CAST({cost_expr} AS DECIMAL(19,4)) AS unit_cost{BALANCE_FROM}"
@@ -205,6 +208,7 @@ async fn balances(
                 variant_id: r.variant_id,
                 sku: r.sku,
                 variant_name: r.variant_name,
+                image_thumb_url: r.image_file_id.map(|f| thumb_url(&state, f)),
                 unit_name: r.unit_name,
                 warehouse_id: r.warehouse_id,
                 warehouse_name: r.warehouse_name,
@@ -281,14 +285,16 @@ async fn stock_card(
     }
     let show_value = user.can("inventory.stock.view_value");
     let size = q.page_size.unwrap_or(100).clamp(1, 500);
-    let variant: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT v.sku, v.name, u.name FROM product_variants v JOIN products p ON p.id = v.product_id
+    let variant: Option<(String, String, String, Option<u64>)> = sqlx::query_as(&format!(
+        "SELECT v.sku, v.name, u.name, {VARIANT_IMAGE_FILE_ID_SQL} FROM product_variants v JOIN products p ON p.id = v.product_id
            JOIN units u ON u.id = p.base_unit_id WHERE v.id = ?",
-    )
+    ))
     .bind(q.variant_id)
     .fetch_optional(&state.db)
     .await?;
-    let (sku, name, unit_name) = variant.ok_or_else(|| AppError::NotFound("Không tìm thấy SKU".into()))?;
+    let (sku, name, unit_name, image_file_id) =
+        variant.ok_or_else(|| AppError::NotFound("Không tìm thấy SKU".into()))?;
+    let image_thumb_url = image_file_id.map(|f| thumb_url(&state, f));
 
     let cursor: Option<(DateTime<Utc>, u64)> = match q.after {
         Some(id) => {
@@ -373,7 +379,7 @@ async fn stock_card(
         })
         .collect();
     Ok(Json(json!({
-        "variant": { "id": q.variant_id, "sku": sku, "name": name, "unit_name": unit_name },
+        "variant": { "id": q.variant_id, "sku": sku, "name": name, "unit_name": unit_name, "image_thumb_url": image_thumb_url },
         "opening_qty": opening_qty,
         "opening_value": show_value.then_some(opening_value),
         "closing_qty": closing_qty,

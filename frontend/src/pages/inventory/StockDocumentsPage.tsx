@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
-  Table, Tag, Typography,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space,
+  Table, Tag, Tooltip, Typography,
 } from 'antd';
-import { MinusCircle, Plus, Printer, Trash } from '@phosphor-icons/react';
+import { Package, Plus, Printer, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
@@ -11,9 +11,12 @@ import { useCompany, useLookups, usePaged } from '@/api/hooks';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import CrudPopup from '@/components/ui/CrudPopup';
+import EmptyState from '@/components/ui/EmptyState';
+import FormSection from '@/components/ui/FormSection';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
-import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 
@@ -55,6 +58,7 @@ interface DocLine {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: string;
   unit_id: number;
   unit_name: string;
@@ -247,11 +251,31 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const [detail, setDetail] = useState<DocDetail | null>(null);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   // Thông tin SKU trên các dòng (ĐVT, kiểu theo dõi lô/serial).
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
-  const warehouseId = Form.useWatch('warehouse_id', form);
+  const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
+  const warehouseId = Form.useWatch('warehouse_id', form) as number | undefined;
   const lines = Form.useWatch('lines', form) as Record<string, unknown>[] | undefined;
+
+  const existingQuantities = useMemo(() => {
+    const out: Record<number, number> = {};
+    for (const l of lines ?? []) {
+      const vid = Number(l?.variant_id);
+      if (vid > 0) out[vid] = (out[vid] ?? 0) + Number(l?.qty ?? 0);
+    }
+    return out;
+  }, [lines]);
+
+  const lineCount = lines?.length ?? 0;
+  const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
+  const hasTrackedLine = useMemo(() => (lines ?? []).some((l) => {
+    const v = variants[Number(l?.variant_id)];
+    return v && v.tracking_type !== 'NONE';
+  }), [lines, variants]);
 
   const list = usePaged<DocRow>('/stock-documents', {
     kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
@@ -266,7 +290,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     form.resetFields();
     if (id === 'new') {
       setDetail(null);
-      form.setFieldsValue({ doc_date: dayjs(), lines: [{ stock_status: 'GOOD', serial_nos: [] }] });
+      form.setFieldsValue({ doc_date: dayjs(), lines: [] });
     } else {
       const d = (await api.get<DocDetail>(`/stock-documents/${id}`)).data;
       setDetail(d);
@@ -290,8 +314,49 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     setEditing(id);
   };
 
-  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
+  const close = () => {
+    setEditing(null);
+    setDetail(null);
+    setProductPickerOpen(false);
+    setFormDirty(false);
+  };
   useOpenParam(open);
+
+  const handleAddProducts = (pickedItems: PickedProduct[]) => {
+    if (pickedItems.length === 0) return;
+    remember(pickedItems.map((p) => p.variant));
+    setVariantMeta((m) => ({
+      ...m,
+      ...Object.fromEntries(pickedItems.map((p) => [p.variant.id, {
+        image_thumb_url: p.variant.image_thumb_url,
+        available_qty: p.variant.available_qty,
+      }])),
+    }));
+
+    const current = [...((form.getFieldValue('lines') as Record<string, unknown>[] | undefined) ?? [])];
+    for (const item of pickedItems) {
+      const idx = item.variant.tracking_type === 'NONE'
+        ? current.findIndex(
+            (l) => Number(l?.variant_id) === item.variant.id
+              && Number(l?.unit_id) === item.unit_id
+              && (l?.stock_status ?? 'GOOD') === 'GOOD',
+          )
+        : -1;
+      if (idx >= 0) {
+        current[idx] = { ...current[idx], qty: Number(current[idx].qty ?? 0) + item.qty };
+      } else {
+        current.push({
+          variant_id: item.variant.id,
+          unit_id: item.unit_id,
+          qty: item.qty,
+          stock_status: 'GOOD',
+          serial_nos: [],
+        });
+      }
+    }
+    form.setFieldValue('lines', current);
+    setFormDirty(true);
+  };
 
   const toBody = (v: Record<string, unknown>) => ({
     ...v,
@@ -387,22 +452,24 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     : 0;
 
   return (
-    <Card title={t.title}>
+    <Card
+      title={t.title}
+      extra={can(`${t.perm}.create`) && (
+        <Space wrap>
+          {kind === 'receipt' && can('inventory.receipt.post') && (
+            <ImportExcel kind="stock_receipt" label="Import tồn kho"
+              onDone={(r) => { reload(); if (r.document) open(r.document.id); }} />
+          )}
+          <Button type="primary" icon={<Plus />} onClick={() => open('new')}>
+            {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
+          </Button>
+        </Space>
+      )}
+    >
       <FilterBar
         placeholder="Tìm số phiếu, ghi chú"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can(`${t.perm}.create`) && (
-          <Space wrap>
-            {kind === 'receipt' && can('inventory.receipt.post') && (
-              <ImportExcel kind="stock_receipt" label="Import tồn kho"
-                onDone={(r) => { reload(); if (r.document) open(r.document.id); }} />
-            )}
-            <Button type="primary" icon={<Plus />} onClick={() => open('new')}>
-              {kind === 'receipt' ? 'Nhập khác' : 'Xuất khác'}
-            </Button>
-          </Space>
-        )}
       >
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
@@ -499,21 +566,27 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             <Table<DocLine>
               rowKey="id"
               size="small"
+              className="miho-detail-table"
               pagination={false}
+              scroll={{ x: 'max-content' }}
               dataSource={detail.lines}
               columns={[
-                { title: 'SKU', dataIndex: 'sku', width: 140 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm / SKU',
+                  key: 'product',
+                  width: 260,
+                  render: (_, r) => <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />,
+                },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
-                { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
+                { title: 'SL', dataIndex: 'qty', width: 80, align: 'right', className: 'tabular-nums', render: fmtNumber },
                 { title: 'Lô', dataIndex: 'lot_no', width: 100 },
                 { title: 'HSD', dataIndex: 'exp_date', width: 100, render: fmtDate },
                 { title: 'Serial', dataIndex: 'serial_nos', width: 160, render: (s: string[] | null) => s?.join(', ') },
                 { title: 'Tình trạng', dataIndex: 'stock_status', width: 100, render: (s: string) => ({ GOOD: 'Tốt', DEFECTIVE: 'Lỗi', IN_TRANSIT: 'Đang chuyển' }[s] ?? s) },
                 ...(kind === 'receipt'
-                  ? [{ title: 'Đơn giá nhập', dataIndex: 'unit_price', width: 120, align: 'right' as const, render: fmtNumber }]
-                  : [{ title: 'Giá vốn / ĐVT cơ sở', dataIndex: 'unit_cost', width: 140, align: 'right' as const, render: fmtNumber }]),
-                { title: 'Thành tiền', dataIndex: 'total_cost', width: 130, align: 'right', render: fmtNumber },
+                  ? [{ title: 'Đơn giá nhập', dataIndex: 'unit_price', width: 120, align: 'right' as const, className: 'tabular-nums', render: fmtNumber }]
+                  : [{ title: 'Giá vốn / ĐVT cơ sở', dataIndex: 'unit_cost', width: 140, align: 'right' as const, className: 'tabular-nums', render: fmtNumber }]),
+                { title: 'Thành tiền', dataIndex: 'total_cost', width: 130, align: 'right', className: 'tabular-nums', render: fmtNumber },
               ]}
             />
           </>
@@ -551,94 +624,315 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
               )}
               <Col span={kind === 'receipt' ? 12 : 24}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
             </Row>
-            <Typography.Title level={5}>Dòng hàng</Typography.Title>
-            <Form.List name="lines">
-              {(fields, { add, remove: del }) => (
-                <>
-                  {fields.map((f) => {
-                    const line = lines?.[f.name] ?? {};
-                    const v = variants[line.variant_id as number];
-                    const tracking = v?.tracking_type ?? 'NONE';
-                    return (
-                      <Card key={f.key} size="small" className="miho-mb-2">
-                        <Space wrap align="start">
-                          <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
-                            <VariantSelect width={340} onPicked={(p) => {
-                              remember([p]);
-                              const unit = p.units?.find((u) => u.is_base);
-                              form.setFieldValue(['lines', f.name, 'unit_id'], unit?.unit_id);
-                              form.setFieldValue(['lines', f.name, 'lot_id'], undefined);
-                              form.setFieldValue(['lines', f.name, 'serial_nos'], []);
-                            }} />
-                          </Form.Item>
-                          <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                            <Select className="miho-w-120" options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
-                          </Form.Item>
-                          <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
-                            <InputNumber<number> min={0} className="miho-w-120" />
-                          </Form.Item>
-                          {kind === 'receipt' && (
-                            <Form.Item name={[f.name, 'unit_price']} label="Đơn giá nhập (chưa VAT)">
-                              <InputNumber<number> min={0} className="miho-w-160"
-                                formatter={(x) => fmtNumber(x as number)} parser={(x) => Number((x ?? '').replace(/\D/g, ''))} />
-                            </Form.Item>
-                          )}
-                          <Form.Item name={[f.name, 'stock_status']} label="Tình trạng">
-                            <Select className="miho-w-100" options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
-                          </Form.Item>
-                          {tracking === 'LOT' && kind === 'receipt' && (
-                            <>
-                              <Form.Item name={[f.name, 'lot_no']} label="Số lô" rules={[{ required: true, message: 'Nhập số lô' }]}>
-                                <Input className="miho-w-140" />
+            <FormSection
+              title="Chi tiết hàng hoá"
+              description={kind === 'receipt'
+                ? 'Chọn sản phẩm nhập kho, nhập số lượng, đơn giá nhập và thông tin lô/serial (nếu có)'
+                : 'Chọn sản phẩm xuất kho, nhập số lượng và thông tin lô/serial (nếu có)'}
+              icon={<Package weight="duotone" />}
+              extra={editable && (
+                <Button type="primary" icon={<Plus size={15} />} onClick={() => setProductPickerOpen(true)}>
+                  Chọn sản phẩm
+                </Button>
+              )}
+            >
+              <Form.List
+                name="lines"
+                rules={[{
+                  validator: async (_, val) => {
+                    if (!Array.isArray(val) || val.length === 0) {
+                      throw new Error(`Vui lòng chọn ít nhất 1 sản phẩm cho ${t.noun}`);
+                    }
+                  },
+                }]}
+              >
+                {(fields, { remove: del }, { errors }) => (
+                  <>
+                    {fields.length === 0 ? (
+                      <div className="miho-order-lines-frame">
+                        <div className="miho-order-lines-empty">
+                          <EmptyState
+                            description={`Chưa có sản phẩm trong ${t.noun}. Bấm Chọn sản phẩm để tìm kiếm, lọc theo danh mục và thêm nhiều mặt hàng cùng lúc.`}
+                            actionLabel={editable ? 'Chọn sản phẩm' : undefined}
+                            onAction={editable ? () => setProductPickerOpen(true) : undefined}
+                          />
+                        </div>
+                      </div>
+                    ) : !isMobile ? (
+                      <div className="miho-order-lines-frame">
+                        <table className="miho-order-lines-table">
+                          <thead>
+                            <tr>
+                              <th className="miho-order-lines-col-idx">#</th>
+                              <th className="miho-order-lines-col-product">Sản phẩm / SKU</th>
+                              <th className="miho-order-lines-col-unit">ĐVT</th>
+                              <th className="miho-order-lines-col-qty">Số lượng</th>
+                              {kind === 'receipt' && <th className="miho-order-lines-col-price">Đơn giá nhập</th>}
+                              <th className="miho-order-lines-col-unit">Tình trạng</th>
+                              {hasTrackedLine && <th>Lô / Serial</th>}
+                              <th>Ghi chú dòng</th>
+                              {editable && <th className="miho-order-lines-col-act" aria-label="Thao tác" />}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {fields.map((f, i) => {
+                              const line = lines?.[f.name] ?? {};
+                              const vid = Number(line.variant_id);
+                              const v = variants[vid];
+                              const meta = variantMeta[vid];
+                              const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                              const tracking = v?.tracking_type ?? detailLine?.tracking_type ?? 'NONE';
+                              const avail = meta?.available_qty ?? null;
+                              const overStock = kind === 'issue' && avail != null && Number(line.qty ?? 0) > Number(avail);
+
+                              return (
+                                <tr key={f.key}>
+                                  <td className="miho-order-lines-col-idx tabular-nums">{i + 1}</td>
+                                  <td className="miho-order-lines-col-product">
+                                    <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                      <Input />
+                                    </Form.Item>
+                                    <ProductLineCell
+                                      sku={v?.code ?? detailLine?.sku ?? ''}
+                                      name={v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
+                                      imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                      extra={(
+                                        <>
+                                          {kind === 'issue' && avail != null && (
+                                            <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
+                                              · Tồn: {fmtNumber(avail)}
+                                            </span>
+                                          )}
+                                          {tracking !== 'NONE' && (
+                                            <Tag>{tracking === 'LOT' ? 'Theo lô' : 'Serial'}</Tag>
+                                          )}
+                                        </>
+                                      )}
+                                    />
+                                  </td>
+                                  <td className="miho-order-lines-col-unit">
+                                    <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                      <Select
+                                        placeholder="ĐVT"
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        className="miho-w-full"
+                                        options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                      />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-qty">
+                                    <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                      <InputNumber<number> min={0} placeholder="SL" className="miho-w-full miho-num-right tabular-nums" />
+                                    </Form.Item>
+                                  </td>
+                                  {kind === 'receipt' && (
+                                    <td className="miho-order-lines-col-price">
+                                      <Form.Item name={[f.name, 'unit_price']}>
+                                        <InputNumber<number>
+                                          min={0}
+                                          placeholder="Đơn giá"
+                                          className="miho-w-full miho-num-right tabular-nums"
+                                          formatter={(x) => fmtNumber(x as number)}
+                                          parser={(x) => Number((x ?? '').replace(/\D/g, ''))}
+                                        />
+                                      </Form.Item>
+                                    </td>
+                                  )}
+                                  <td className="miho-order-lines-col-unit">
+                                    <Form.Item name={[f.name, 'stock_status']}>
+                                      <Select
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        className="miho-w-full"
+                                        options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]}
+                                      />
+                                    </Form.Item>
+                                  </td>
+                                  {hasTrackedLine && (
+                                    <td>
+                                      {tracking === 'LOT' && kind === 'receipt' && (
+                                        <Space size={6} wrap>
+                                          <Form.Item name={[f.name, 'lot_no']} rules={[{ required: true, message: 'Nhập số lô' }]}>
+                                            <Input placeholder="Số lô" className="miho-w-120" />
+                                          </Form.Item>
+                                          <Form.Item name={[f.name, 'mfg_date']}>
+                                            <DatePicker format="DD/MM/YYYY" placeholder="NSX" className="miho-w-120" />
+                                          </Form.Item>
+                                          <Form.Item name={[f.name, 'exp_date']}>
+                                            <DatePicker format="DD/MM/YYYY" placeholder="HSD" className="miho-w-120" />
+                                          </Form.Item>
+                                        </Space>
+                                      )}
+                                      {tracking === 'LOT' && kind === 'issue' && (
+                                        <Form.Item name={[f.name, 'lot_id']} rules={[{ required: true, message: 'Chọn lô' }]}>
+                                          <LotSelect
+                                            variantId={vid}
+                                            warehouseId={warehouseId}
+                                            stockStatus={line.stock_status as string}
+                                            fallback={line.lot_no as string | null}
+                                          />
+                                        </Form.Item>
+                                      )}
+                                      {tracking === 'SERIAL' && (
+                                        <Form.Item name={[f.name, 'serial_nos']} rules={[{ required: true, message: 'Nhập serial' }]}>
+                                          {kind === 'receipt'
+                                            ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} className="miho-w-260"
+                                                placeholder="Gõ/quét serial, Enter để thêm" />
+                                            : <SerialPick variantId={vid} warehouseId={warehouseId}
+                                                lotId={line.lot_id as number | undefined} />}
+                                        </Form.Item>
+                                      )}
+                                      {tracking === 'NONE' && <Typography.Text type="secondary">—</Typography.Text>}
+                                    </td>
+                                  )}
+                                  <td>
+                                    <Form.Item name={[f.name, 'note']}>
+                                      <Input placeholder="Ghi chú" className="miho-w-160" />
+                                    </Form.Item>
+                                  </td>
+                                  {editable && (
+                                    <td className="miho-order-lines-col-act">
+                                      <Tooltip title="Xoá dòng sản phẩm">
+                                        <Button
+                                          type="text"
+                                          size="small"
+                                          danger
+                                          icon={<Trash size={15} />}
+                                          aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                          onClick={() => del(f.name)}
+                                        />
+                                      </Tooltip>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="miho-order-lines-mobile">
+                        {fields.map((f, i) => {
+                          const line = lines?.[f.name] ?? {};
+                          const vid = Number(line.variant_id);
+                          const v = variants[vid];
+                          const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                          const tracking = v?.tracking_type ?? detailLine?.tracking_type ?? 'NONE';
+
+                          return (
+                            <div key={f.key} className="miho-order-line-card">
+                              <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                <Input />
                               </Form.Item>
-                              <Form.Item name={[f.name, 'mfg_date']} label="NSX">
-                                <DatePicker format="DD/MM/YYYY" className="miho-w-140" />
-                              </Form.Item>
-                              <Form.Item name={[f.name, 'exp_date']} label="Hạn dùng">
-                                <DatePicker format="DD/MM/YYYY" className="miho-w-140" />
-                              </Form.Item>
-                            </>
-                          )}
-                          {tracking === 'LOT' && kind === 'issue' && (
-                            <Form.Item name={[f.name, 'lot_id']} label="Lô (gợi ý hạn gần nhất)" rules={[{ required: true, message: 'Chọn lô' }]}>
-                              <LotSelect variantId={line.variant_id as number} warehouseId={warehouseId}
-                                stockStatus={line.stock_status as string} fallback={line.lot_no as string | null} />
-                            </Form.Item>
-                          )}
-                          {tracking === 'SERIAL' && (
-                            <Form.Item name={[f.name, 'serial_nos']} label="Serial (mỗi cái một số)"
-                              rules={[{ required: true, message: 'Nhập serial' }]}>
-                              {kind === 'receipt'
-                                ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} className="miho-w-420"
-                                    placeholder="Gõ hoặc quét serial, Enter để thêm" />
-                                : <SerialPick variantId={line.variant_id as number} warehouseId={warehouseId}
-                                    lotId={line.lot_id as number | undefined} />}
-                            </Form.Item>
-                          )}
-                          <Form.Item name={[f.name, 'note']} label="Ghi chú dòng"><Input className="miho-w-200" /></Form.Item>
-                          {editable && fields.length > 1 && (
-                            <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(f.name)} />
-                          )}
-                        </Space>
-                      </Card>
-                    );
-                  })}
+                              <div className="miho-order-line-card-head">
+                                <ProductLineCell
+                                  sku={v?.code ?? detailLine?.sku ?? ''}
+                                  name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
+                                  imageUrl={variantMeta[vid]?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                />
+                                {editable && (
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    danger
+                                    icon={<Trash size={16} />}
+                                    aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                    onClick={() => del(f.name)}
+                                  />
+                                )}
+                              </div>
+                              <div className="miho-order-line-card-grid">
+                                <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                  <Select suffixIcon={SELECT_SUFFIX_ICON} options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
+                                  <InputNumber<number> min={0} className="miho-w-full miho-num-right tabular-nums" />
+                                </Form.Item>
+                                {kind === 'receipt' && (
+                                  <Form.Item name={[f.name, 'unit_price']} label="Đơn giá nhập">
+                                    <InputNumber<number>
+                                      min={0}
+                                      className="miho-w-full miho-num-right tabular-nums"
+                                      formatter={(x) => fmtNumber(x as number)}
+                                      parser={(x) => Number((x ?? '').replace(/\D/g, ''))}
+                                    />
+                                  </Form.Item>
+                                )}
+                                <Form.Item name={[f.name, 'stock_status']} label="Tình trạng">
+                                  <Select suffixIcon={SELECT_SUFFIX_ICON} options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
+                                </Form.Item>
+                                {tracking === 'LOT' && kind === 'receipt' && (
+                                  <>
+                                    <Form.Item name={[f.name, 'lot_no']} label="Số lô" rules={[{ required: true, message: 'Nhập số lô' }]}>
+                                      <Input />
+                                    </Form.Item>
+                                    <Form.Item name={[f.name, 'mfg_date']} label="NSX">
+                                      <DatePicker format="DD/MM/YYYY" className="miho-w-full" />
+                                    </Form.Item>
+                                    <Form.Item name={[f.name, 'exp_date']} label="Hạn dùng">
+                                      <DatePicker format="DD/MM/YYYY" className="miho-w-full" />
+                                    </Form.Item>
+                                  </>
+                                )}
+                                {tracking === 'LOT' && kind === 'issue' && (
+                                  <Form.Item name={[f.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
+                                    <LotSelect variantId={vid} warehouseId={warehouseId}
+                                      stockStatus={line.stock_status as string} fallback={line.lot_no as string | null} />
+                                  </Form.Item>
+                                )}
+                                {tracking === 'SERIAL' && (
+                                  <Form.Item name={[f.name, 'serial_nos']} label="Serial" rules={[{ required: true, message: 'Nhập serial' }]}>
+                                    {kind === 'receipt'
+                                      ? <Select mode="tags" tokenSeparators={[',', ' ', '\n']} open={false} placeholder="Gõ/quét serial" />
+                                      : <SerialPick variantId={vid} warehouseId={warehouseId} lotId={line.lot_id as number | undefined} />}
+                                  </Form.Item>
+                                )}
+                                <Form.Item name={[f.name, 'note']} label="Ghi chú dòng">
+                                  <Input />
+                                </Form.Item>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <Form.ErrorList errors={errors} />
+                  </>
+                )}
+              </Form.List>
+
+              {lineCount > 0 && (
+                <div className="miho-order-lines-footer">
+                  <div className="tabular-nums">
+                    Tổng cộng: <b>{lineCount}</b> dòng · <b>{fmtNumber(totalQty)}</b> sản phẩm
+                    {kind === 'receipt' && (
+                      <> · Tổng giá trị nhập: <b>{fmtNumber(Math.round(receiptTotal))}</b></>
+                    )}
+                  </div>
                   {editable && (
-                    <Button type="dashed" icon={<Plus />} onClick={() => add({ stock_status: 'GOOD', serial_nos: [] })}>
-                      Thêm dòng
+                    <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
+                      Thêm sản phẩm khác
                     </Button>
                   )}
-                  {kind === 'receipt' && (
-                    <Typography.Paragraph className="miho-mt-3">
-                      Tổng giá trị nhập: <b>{fmtNumber(Math.round(receiptTotal))}</b>
-                    </Typography.Paragraph>
-                  )}
-                </>
+                </div>
               )}
-            </Form.List>
+            </FormSection>
           </Form>
         )}
       </CrudPopup>
+
+      <ProductPickerPopup
+        open={productPickerOpen}
+        warehouseId={warehouseId}
+        existingQuantities={existingQuantities}
+        defaultUnitMode="base"
+        showPrice={false}
+        showStock={kind === 'issue'}
+        title={kind === 'receipt' ? 'Chọn sản phẩm nhập kho' : 'Chọn sản phẩm xuất kho'}
+        confirmText={(count) => (count > 0 ? `Thêm ${count} sản phẩm vào phiếu` : 'Thêm vào phiếu')}
+        noWarehouseMessage="Chưa chọn Kho — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm."
+        onClose={() => setProductPickerOpen(false)}
+        onConfirm={handleAddProducts}
+      />
     </Card>
   );
 }

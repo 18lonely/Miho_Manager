@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
-import { fmtNumber } from '@/components/common';
+import { DATE_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 
 interface PnlRow {
@@ -80,7 +80,7 @@ export default function ProfitPage() {
             <Switch size="small" checked={hideEmpty} onChange={setHideEmpty} />
             <Typography.Text type="secondary">Ẩn tháng trống</Typography.Text>
           </Space>
-          <DatePicker picker="year" value={year} allowClear={false} onChange={(v) => v && setYear(v)} />
+          <DatePicker picker="year" value={year} allowClear={false} suffixIcon={DATE_SUFFIX_ICON} onChange={(v) => v && setYear(v)} />
           <Button icon={<Printer />} disabled={!data} onClick={() => data && printPnl(data.items, y)}>In</Button>
         </Space>
       }>

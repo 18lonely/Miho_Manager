@@ -15,14 +15,13 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import CustomerPickerPopup, { CustomerPickerTrigger, type CustomerPickerItem, type CustomerSummary } from '@/components/CustomerPickerPopup';
-import ProductPickerPopup, { type PickedProduct } from '@/components/ProductPickerPopup';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
-import LazyImage from '@/components/ui/LazyImage';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useIsMobile } from '@/theme';
 
@@ -51,6 +50,7 @@ interface SoLine {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: 'NONE' | 'LOT' | 'SERIAL';
   unit_id: number;
   unit_name: string;
@@ -437,7 +437,14 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
               const unit = l.base_unit_name ?? '';
               return (
                 <Card key={f.key} size="small" className="miho-mb-2"
-                  title={`${l.sku} - ${l.variant_name} · cần xuất ${fmtNumber(l.base_qty)} ${unit}`}>
+                  title={(
+                    <ProductLineCell
+                      sku={l.sku}
+                      name={l.variant_name}
+                      imageUrl={l.image_thumb_url}
+                      extra={<span className="tabular-nums">· cần xuất {fmtNumber(l.base_qty)} {unit}</span>}
+                    />
+                  )}>
                   {l.tracking_type === 'NONE' ? (
                     <Typography.Text type="secondary">Xuất đủ {fmtNumber(l.base_qty)} {unit}.</Typography.Text>
                   ) : (
@@ -545,7 +552,11 @@ export default function SalesOrdersPage() {
     remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
     setVariantMeta((m) => ({
       ...m,
-      ...Object.fromEntries(d.lines.map((l) => [l.variant_id, { ...m[l.variant_id], available_qty: l.available_qty }])),
+      ...Object.fromEntries(d.lines.map((l) => [l.variant_id, {
+        ...m[l.variant_id],
+        image_thumb_url: l.image_thumb_url ?? m[l.variant_id]?.image_thumb_url,
+        available_qty: l.available_qty,
+      }])),
     }));
     form.setFieldsValue({
       ...d,
@@ -976,8 +987,12 @@ export default function SalesOrdersPage() {
                     <Table<SoLine>
                       rowKey="id" size="small" className="miho-detail-table" pagination={false} dataSource={detail.lines} scroll={{ x: 960 }}
                       columns={[
-                        { title: 'SKU', dataIndex: 'sku', width: 112 },
-                        { title: 'Tên sản phẩm', dataIndex: 'variant_name', ellipsis: true },
+                        {
+                          title: 'Sản phẩm / SKU',
+                          key: 'product',
+                          width: 280,
+                          render: (_, r) => <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />,
+                        },
                         { title: 'ĐVT', dataIndex: 'unit_name', width: 64 },
                         { title: 'SL', dataIndex: 'qty', width: 64, align: 'right', className: 'tabular-nums', render: fmtNumber },
                         { title: 'Đã xuất', dataIndex: 'shipped_qty', width: 76, align: 'right', className: 'tabular-nums', render: fmtNumber },
@@ -1279,26 +1294,16 @@ export default function SalesOrdersPage() {
                                         <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
                                           <Input />
                                         </Form.Item>
-                                        <div className="miho-order-line-product">
-                                          <div className="miho-order-line-thumb">
-                                            {meta?.image_thumb_url ? (
-                                              <LazyImage src={meta.image_thumb_url} alt={v?.name ?? ''} width={36} height={36} radius="var(--radius-sm)" />
-                                            ) : (
-                                              <Package size={16} weight="duotone" className="miho-text-muted" aria-hidden="true" />
-                                            )}
-                                          </div>
-                                          <div className="miho-order-line-meta">
-                                            <div className="miho-order-line-name">{v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}</div>
-                                            <div className="miho-order-line-sub">
-                                              <span className="miho-picker-code tabular-nums">{v?.code ?? detailLine?.sku ?? ''}</span>
-                                              {avail != null && (
-                                                <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
-                                                  · Tồn: {fmtNumber(avail)}
-                                                </span>
-                                              )}
-                                            </div>
-                                          </div>
-                                        </div>
+                                        <ProductLineCell
+                                          sku={v?.code ?? detailLine?.sku ?? ''}
+                                          name={v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
+                                          imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                          extra={avail != null ? (
+                                            <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
+                                              · Tồn: {fmtNumber(avail)}
+                                            </span>
+                                          ) : undefined}
+                                        />
                                       </td>
                                       <td className="miho-order-lines-col-unit">
                                         <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
@@ -1392,17 +1397,12 @@ export default function SalesOrdersPage() {
                                     <Input />
                                   </Form.Item>
                                   <div className="miho-order-line-card-head">
-                                    <div className="miho-order-line-product">
-                                      <div className="miho-order-line-meta">
-                                        <div className="miho-order-line-name">
-                                          {i + 1}. {v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
-                                        </div>
-                                        <div className="miho-order-line-sub tabular-nums">
-                                          <span>{v?.code ?? detailLine?.sku ?? ''}</span>
-                                          {avail != null && <span>· Tồn: {fmtNumber(avail)}</span>}
-                                        </div>
-                                      </div>
-                                    </div>
+                                    <ProductLineCell
+                                      sku={v?.code ?? detailLine?.sku ?? ''}
+                                      name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
+                                      imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                      extra={avail != null ? <span className="tabular-nums">· Tồn: {fmtNumber(avail)}</span> : undefined}
+                                    />
                                     {editable && (
                                       <Button
                                         type="text"

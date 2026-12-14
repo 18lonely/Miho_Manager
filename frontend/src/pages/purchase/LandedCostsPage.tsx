@@ -11,6 +11,7 @@ import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { ProductLineCell } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -47,6 +48,7 @@ interface Alloc {
   receipt_code: string;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   base_qty: string;
   purchase_value: string;
   qty_remaining: string;
@@ -173,7 +175,7 @@ export default function LandedCostsPage() {
   return (
     <Card title="Chi phí mua hàng"
       extra={can('purchase.landed_cost.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
-      <FilterBar placeholder="Số phiếu, phiếu nhập, NCC, số hoá đơn" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+      <FilterBar placeholder="Tìm số phiếu, phiếu nhập, NCC" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
@@ -226,18 +228,18 @@ export default function LandedCostsPage() {
             message="Phân bổ bên dưới là xem trước theo tồn hiện tại của các phiếu nhập; số chốt khi ghi sổ. Phần của hàng đã xuất ghi vào giá vốn kỳ hiện tại." />
         )}
         <Form form={form} layout="vertical" disabled={!editable}>
-          <Row gutter={12}>
-            <Col span={5}>
+          <Row gutter={[12, 0]}>
+            <Col xs={24} sm={12} md={5}>
               <Form.Item name="cost_date" label="Ngày chứng từ" rules={[{ required: true, message: 'Chọn ngày' }]}>
                 <DatePicker format="DD/MM/YYYY" className="miho-w-full" allowClear={false} />
               </Form.Item>
             </Col>
-            <Col span={7}>
+            <Col xs={24} sm={12} md={7}>
               <Form.Item name="basis" label="Tiêu thức phân bổ">
                 <Radio.Group options={[{ value: 'VALUE', label: 'Theo giá trị' }, { value: 'QTY', label: 'Theo số lượng' }]} />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} md={12}>
               <Form.Item name="note" label="Ghi chú"><Input maxLength={1000} /></Form.Item>
             </Col>
           </Row>
@@ -250,33 +252,39 @@ export default function LandedCostsPage() {
           <Form.List name="items">
             {(fields, { add, remove }) => (
               <>
-                {fields.map((f) => (
-                  <Row gutter={8} key={f.key} align="top" className="miho-mt-2">
-                    <Col span={5}>
-                      <Form.Item name={[f.name, 'cost_type_id']} rules={[{ required: true, message: 'Chọn loại' }]}>
+                {fields.map((f, idx) => (
+                  <Row gutter={[8, 0]} key={f.key} align="bottom" className="miho-mt-2">
+                    <Col xs={24} sm={12} md={5}>
+                      <Form.Item name={[f.name, 'cost_type_id']} label={idx === 0 ? 'Loại chi phí' : undefined} rules={[{ required: true, message: 'Chọn loại' }]}>
                         <LookupSelect type="LANDED_COST_TYPE" placeholder="Loại chi phí" />
                       </Form.Item>
                     </Col>
-                    <Col span={7}>
-                      <Form.Item name={[f.name, 'partner_id']} rules={[{ required: true, message: 'Chọn NCC dịch vụ' }]}>
+                    <Col xs={24} sm={12} md={7}>
+                      <Form.Item name={[f.name, 'partner_id']} label={idx === 0 ? 'NCC dịch vụ' : undefined} rules={[{ required: true, message: 'Chọn NCC dịch vụ' }]}>
                         <RefSelect catalog="partners" params={{ kind: 'supplier' }} placeholder="NCC dịch vụ" />
                       </Form.Item>
                     </Col>
-                    <Col span={4}>
-                      <Form.Item name={[f.name, 'amount']} rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                        <InputNumber min={0} className="miho-w-full" placeholder="Số tiền chưa VAT" {...money} />
+                    <Col xs={12} md={4}>
+                      <Form.Item name={[f.name, 'amount']} label={idx === 0 ? 'Tiền chưa VAT' : undefined} rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                        <InputNumber min={0} className="miho-w-full tabular-nums" placeholder="Tiền chưa VAT" {...money} />
                       </Form.Item>
                     </Col>
-                    <Col span={3}>
-                      <Form.Item name={[f.name, 'vat_amount']}>
-                        <InputNumber min={0} className="miho-w-full" placeholder="VAT" {...money} />
+                    <Col xs={12} md={3}>
+                      <Form.Item name={[f.name, 'vat_amount']} label={idx === 0 ? 'VAT' : undefined}>
+                        <InputNumber min={0} className="miho-w-full tabular-nums" placeholder="VAT" {...money} />
                       </Form.Item>
                     </Col>
-                    <Col span={4}>
-                      <Form.Item name={[f.name, 'invoice_no']}><Input placeholder="Số hoá đơn" maxLength={64} /></Form.Item>
+                    <Col xs={20} md={4}>
+                      <Form.Item name={[f.name, 'invoice_no']} label={idx === 0 ? 'Số hoá đơn' : undefined}>
+                        <Input placeholder="Số hoá đơn" maxLength={64} />
+                      </Form.Item>
                     </Col>
-                    <Col span={1}>
-                      {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action" onClick={() => remove(f.name)} />}
+                    <Col xs={4} md={1}>
+                      {editable && fields.length > 1 && (
+                        <Form.Item label={idx === 0 ? ' ' : undefined}>
+                          <MinusCircle className="miho-form-row-action" onClick={() => remove(f.name)} />
+                        </Form.Item>
+                      )}
                     </Col>
                   </Row>
                 ))}
@@ -293,11 +301,15 @@ export default function LandedCostsPage() {
           <>
             <Typography.Text strong>Phân bổ vào dòng nhập</Typography.Text>
             <Table<Alloc>
-              rowKey="receipt_line_id" size="small" pagination={false} dataSource={detail.allocations} className="miho-mt-2"
+              rowKey="receipt_line_id" size="small" pagination={false} dataSource={detail.allocations} className="miho-detail-table miho-mt-2"
               columns={[
                 { title: 'Phiếu nhập', dataIndex: 'receipt_code', width: 130 },
-                { title: 'SKU', dataIndex: 'sku', width: 130 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm / SKU',
+                  key: 'product',
+                  width: 260,
+                  render: (_, r) => <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />,
+                },
                 { title: 'SL nhập', dataIndex: 'base_qty', width: 85, align: 'right', render: fmtNumber },
                 { title: 'Giá trị nhập', dataIndex: 'purchase_value', width: 120, align: 'right', render: fmtNumber },
                 { title: 'SL còn tồn', dataIndex: 'qty_remaining', width: 90, align: 'right', render: fmtNumber },
@@ -307,10 +319,10 @@ export default function LandedCostsPage() {
               ]}
               summary={() => (
                 <Table.Summary.Row>
-                  <Table.Summary.Cell index={0} colSpan={6}><b>Cộng</b></Table.Summary.Cell>
-                  <Table.Summary.Cell index={6} align="right"><b>{fmtNumber(allocSum('allocated_amount'))}</b></Table.Summary.Cell>
-                  <Table.Summary.Cell index={7} align="right"><b>{fmtNumber(allocSum('amount_to_inventory'))}</b></Table.Summary.Cell>
-                  <Table.Summary.Cell index={8} align="right"><b>{fmtNumber(allocSum('amount_to_cogs'))}</b></Table.Summary.Cell>
+                  <Table.Summary.Cell index={0} colSpan={5}><b>Cộng</b></Table.Summary.Cell>
+                  <Table.Summary.Cell index={5} align="right"><b>{fmtNumber(allocSum('allocated_amount'))}</b></Table.Summary.Cell>
+                  <Table.Summary.Cell index={6} align="right"><b>{fmtNumber(allocSum('amount_to_inventory'))}</b></Table.Summary.Cell>
+                  <Table.Summary.Cell index={7} align="right"><b>{fmtNumber(allocSum('amount_to_cogs'))}</b></Table.Summary.Cell>
                 </Table.Summary.Row>
               )}
             />

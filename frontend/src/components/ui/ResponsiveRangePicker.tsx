@@ -1,6 +1,10 @@
 import { DatePicker, type GetProps } from 'antd';
+import { ArrowRight, CalendarBlank } from '@phosphor-icons/react';
 import type { Dayjs } from 'dayjs';
 import { useIsMobile } from '@/theme';
+
+const DATE_ICON = <CalendarBlank size={15} weight="regular" aria-hidden="true" />;
+const RANGE_SEP = <ArrowRight size={13} weight="regular" aria-hidden="true" />;
 
 type RangePickerProps = GetProps<typeof DatePicker.RangePicker>;
 
@@ -58,6 +62,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
           value={startVal}
           allowClear={allowClear}
           placeholder={placeholder[0]}
+          suffixIcon={DATE_ICON}
           className="miho-mobile-date-input"
           onChange={(d) => {
             if (!d) {
@@ -74,6 +79,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
           value={endVal}
           allowClear={allowClear}
           placeholder={placeholder[1]}
+          suffixIcon={DATE_ICON}
           className="miho-mobile-date-input"
           onChange={(d) => {
             if (!d) {
@@ -95,6 +101,8 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
       allowClear={allowClear}
       placeholder={placeholder}
       presets={presets}
+      suffixIcon={DATE_ICON}
+      separator={RANGE_SEP}
       className={className}
       onChange={(r) => {
         if (r?.[0] && r[1]) emit([r[0], r[1]]);

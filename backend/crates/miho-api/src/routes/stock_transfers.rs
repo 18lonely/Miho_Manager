@@ -29,6 +29,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -178,6 +179,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_id: u64,
     unit_name: String,
@@ -221,8 +226,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !warehouse_allowed(user, header.from_warehouse_id) && !warehouse_allowed(user, header.to_warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let lines: Vec<LineOut> = sqlx::query_as(
-        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, u.name AS unit_name, l.factor,
+    let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
+        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, l.unit_id, u.name AS unit_name, l.factor,
                 l.lot_id, lo.lot_no, lo.exp_date, l.qty_sent, l.qty_received, l.serial_nos
            FROM stock_transfer_lines l
            JOIN product_variants v ON v.id = l.variant_id
@@ -230,10 +235,13 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
            JOIN units u ON u.id = l.unit_id
            LEFT JOIN lots lo ON lo.id = l.lot_id
           WHERE l.transfer_id = ? ORDER BY l.id",
-    )
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    for l in lines.iter_mut() {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
+    }
     Ok(Detail { header, lines })
 }
 

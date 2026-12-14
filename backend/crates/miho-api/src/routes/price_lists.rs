@@ -19,6 +19,7 @@ use sqlx::{MySql, MySqlPool, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -89,6 +90,10 @@ struct ItemRow {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     unit_id: u64,
     unit_name: String,
     price: Decimal,
@@ -107,16 +112,19 @@ async fn load(state: &AppState, id: u64) -> ApiResult<Detail> {
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("Không tìm thấy bảng giá".into()))?;
-    let items: Vec<ItemRow> = sqlx::query_as(
-        "SELECT i.variant_id, v.sku, v.name AS variant_name, i.unit_id, u.name AS unit_name, i.price
+    let mut items: Vec<ItemRow> = sqlx::query_as(&format!(
+        "SELECT i.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, i.unit_id, u.name AS unit_name, i.price
            FROM price_list_items i
            JOIN product_variants v ON v.id = i.variant_id
            JOIN units u ON u.id = i.unit_id
           WHERE i.price_list_id = ? ORDER BY v.sku, u.name",
-    )
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    for i in items.iter_mut() {
+        i.image_thumb_url = i.image_file_id.map(|f| thumb_url(state, f));
+    }
     Ok(Detail { header, items })
 }
 

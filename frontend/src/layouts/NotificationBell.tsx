@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, getAccessToken, refreshSession } from '@/api/client';
 import { fmtDateTime } from '@/components/common';
+import { useIsMobile } from '@/theme';
 
 interface Notice {
   id: number;
@@ -75,6 +76,7 @@ interface NotificationBellProps {
 export default function NotificationBell({ onOpenChange, onUnreadChange }: NotificationBellProps = {}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const { notification } = App.useApp();
   const [open, setOpen] = useState(false);
   const seen = useRef<number | null>(null);
@@ -190,7 +192,7 @@ export default function NotificationBell({ onOpenChange, onUnreadChange }: Notif
   return (
     <Popover
       trigger="click"
-      placement="bottomRight"
+      placement={isMobile ? 'bottom' : 'bottomRight'}
       open={open}
       onOpenChange={handleOpenChange}
       content={content}

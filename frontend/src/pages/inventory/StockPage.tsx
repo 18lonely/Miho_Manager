@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useCursorPaged, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, fmtDateTime, fmtNumber } from '@/components/common';
+import { ProductLineCell } from '@/components/ProductPickerPopup';
 import { DocTypeLabel } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
@@ -15,6 +16,7 @@ interface BalanceRow {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   unit_name: string;
   warehouse_id: number;
   warehouse_name: string;
@@ -54,7 +56,7 @@ interface CardLine {
 
 /** Phần đầu thẻ kho đi kèm trang dòng (`items`, `next_cursor`). */
 interface StockCardHead {
-  variant: { id: number; sku: string; name: string; unit_name: string };
+  variant: { id: number; sku: string; name: string; unit_name: string; image_thumb_url?: string | null };
   opening_qty: string;
   opening_value: string | null;
   closing_qty: string;
@@ -96,7 +98,14 @@ function StockCardDrawer({ target, onClose }: {
       variant="wide"
       width={1150}
       onClose={() => { setWarehouseId(undefined); onClose(); }}
-      title={d ? `Thẻ kho: ${d.variant.sku} - ${d.variant.name} (${d.variant.unit_name})` : 'Thẻ kho'}
+      title={d ? (
+        <ProductLineCell
+          sku={d.variant.sku}
+          name={`Thẻ kho: ${d.variant.name}`}
+          imageUrl={d.variant.image_thumb_url}
+          extra={<span>· ĐVT: {d.variant.unit_name}</span>}
+        />
+      ) : 'Thẻ kho'}
     >
       <Space className="miho-mb-3" wrap>
         <ResponsiveRangePicker value={range} onChange={setRange} />
@@ -194,9 +203,16 @@ export default function StockPage() {
         pagination={{ current: page, pageSize: 50, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => setCard({ variantId: r.variant_id, warehouseId: r.warehouse_id }) })}
         columns={[
-          { title: 'SKU', dataIndex: 'sku', width: 150,
-            render: (s, r) => <a onClick={() => setCard({ variantId: r.variant_id, warehouseId: r.warehouse_id })}>{s}</a> },
-          { title: 'Tên', dataIndex: 'variant_name' },
+          {
+            title: 'Sản phẩm / SKU',
+            key: 'product',
+            width: 280,
+            render: (_, r) => (
+              <a className="miho-product-line-link" onClick={() => setCard({ variantId: r.variant_id, warehouseId: r.warehouse_id })}>
+                <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />
+              </a>
+            ),
+          },
           { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
           { title: 'Kho', dataIndex: 'warehouse_name', width: 130 },
           { title: 'Vị trí', dataIndex: 'location_code', width: 90 },

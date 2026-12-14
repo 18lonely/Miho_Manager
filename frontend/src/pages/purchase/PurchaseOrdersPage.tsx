@@ -1,18 +1,20 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
-  Table, Tag, Typography,
+  Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space,
+  Table, Tag, Tooltip, Typography,
 } from 'antd';
-import { ClipboardText, MinusCircle, Package, Plus, Printer, Trash } from '@phosphor-icons/react';
+import { ClipboardText, Package, Plus, Printer, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
-import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { FilterBar, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
@@ -36,6 +38,7 @@ interface PoLine {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: 'NONE' | 'LOT' | 'SERIAL';
   unit_id: number;
   unit_name: string;
@@ -226,7 +229,14 @@ function ReceiveDrawer({ po, onClose, onDone }: { po: PoDetail | null; onClose: 
               const l = lines[f.name];
               return (
                 <Card key={f.key} size="small" className="miho-mb-2"
-                  title={`${l.sku} - ${l.variant_name} (${l.unit_name}) · đặt ${fmtNumber(l.qty)}, đã nhận ${fmtNumber(l.received_qty)}`}>
+                  title={(
+                    <ProductLineCell
+                      sku={l.sku}
+                      name={l.variant_name}
+                      imageUrl={l.image_thumb_url}
+                      extra={<span className="tabular-nums">· {l.unit_name} · đặt {fmtNumber(l.qty)}, đã nhận {fmtNumber(l.received_qty)}</span>}
+                    />
+                  )}>
                   <Form.Item name={[f.name, 'po_line_id']} hidden><Input /></Form.Item>
                   <Space wrap align="start">
                     <Form.Item name={[f.name, 'qty']} label="Thực nhận"><InputNumber<number> min={0} className="miho-w-120" /></Form.Item>
@@ -262,6 +272,8 @@ export default function PurchaseOrdersPage() {
   const { can } = useAuth();
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const [form] = Form.useForm();
   const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
@@ -270,11 +282,26 @@ export default function PurchaseOrdersPage() {
   const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<PoDetail | null>(null);
   const [receiving, setReceiving] = useState<PoDetail | null>(null);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
   const { data: lookups } = useLookups();
   const { data: taxRates } = useOptions('tax-rates');
+  const warehouseId = Form.useWatch('warehouse_id', form) as number | undefined;
   const lines = Form.useWatch('lines', form) as Record<string, number | undefined>[] | undefined;
   const orderDiscount = Form.useWatch('discount_amount', form) as number | undefined;
+
+  const existingQuantities = useMemo(() => {
+    const out: Record<number, number> = {};
+    for (const l of lines ?? []) {
+      const vid = Number(l?.variant_id);
+      if (vid > 0) out[vid] = (out[vid] ?? 0) + Number(l?.qty ?? 0);
+    }
+    return out;
+  }, [lines]);
+
+  const lineCount = lines?.length ?? 0;
+  const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
 
   const list = usePaged<PoRow>('/purchase-orders', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/purchase-orders'] });
@@ -304,7 +331,7 @@ export default function PurchaseOrdersPage() {
     form.resetFields();
     if (id === 'new') {
       setDetail(null);
-      form.setFieldsValue({ order_date: dayjs(), discount_amount: 0, lines: [{}] });
+      form.setFieldsValue({ order_date: dayjs(), discount_amount: 0, lines: [] });
     } else {
       await fill((await api.get<PoDetail>(`/purchase-orders/${id}`)).data);
     }
@@ -312,8 +339,46 @@ export default function PurchaseOrdersPage() {
     setEditing(id);
   };
 
-  const close = () => { setEditing(null); setDetail(null); setFormDirty(false); };
+  const close = () => {
+    setEditing(null);
+    setDetail(null);
+    setProductPickerOpen(false);
+    setFormDirty(false);
+  };
   useOpenParam(open);
+
+  const handleAddProducts = (pickedItems: PickedProduct[]) => {
+    if (pickedItems.length === 0) return;
+    remember(pickedItems.map((p) => p.variant));
+    setVariantMeta((m) => ({
+      ...m,
+      ...Object.fromEntries(pickedItems.map((p) => [p.variant.id, {
+        image_thumb_url: p.variant.image_thumb_url,
+        available_qty: p.variant.available_qty,
+      }])),
+    }));
+
+    const current = [...((form.getFieldValue('lines') as Record<string, unknown>[] | undefined) ?? [])];
+    for (const item of pickedItems) {
+      const idx = current.findIndex(
+        (l) => Number(l?.variant_id) === item.variant.id && Number(l?.unit_id) === item.unit_id,
+      );
+      if (idx >= 0) {
+        current[idx] = { ...current[idx], qty: Number(current[idx].qty ?? 0) + item.qty };
+      } else {
+        current.push({
+          variant_id: item.variant.id,
+          unit_id: item.unit_id,
+          qty: item.qty,
+          unit_price: 0,
+          discount_amount: 0,
+          tax_rate_id: item.variant.purchase_tax_rate_id ?? undefined,
+        });
+      }
+    }
+    form.setFieldValue('lines', current);
+    setFormDirty(true);
+  };
 
   const save = useMutation({
     mutationFn: async ({ values, submit }: { values: Record<string, unknown>; submit: boolean }) => {
@@ -366,18 +431,20 @@ export default function PurchaseOrdersPage() {
   const id = detail?.id;
 
   return (
-    <Card title="Đơn mua hàng">
+    <Card
+      title="Đơn mua hàng"
+      extra={can('purchase.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn mua</Button>}
+    >
       <FilterBar
         placeholder="Tìm số đơn, tên NCC"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('purchase.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn mua</Button>}
       >
-        <RefSelect catalog="partners" params={{ kind: 'supplier' }} placeholder="Nhà cung cấp" className="miho-w-220"
+        <RefSelect catalog="partners" params={{ kind: 'supplier' }} placeholder="Nhà cung cấp" className="miho-w-200"
           onChange={(v) => { setFilters((f) => ({ ...f, supplier_id: v })); setPage(1); }} />
-        <RefSelect catalog="warehouses" placeholder="Kho nhận" className="miho-w-160"
+        <RefSelect catalog="warehouses" placeholder="Kho nhận" className="miho-w-140"
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
-        <Select mode="multiple" allowClear placeholder="Trạng thái" className="miho-min-w-200" options={statusOptions}
+        <Select mode="multiple" allowClear placeholder="Trạng thái" className="miho-w-180" options={statusOptions}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
       </FilterBar>
       <DataTable<PoRow> tableKey="purchase-orders"
@@ -477,20 +544,26 @@ export default function PurchaseOrdersPage() {
             <Table<PoLine>
               rowKey="id"
               size="small"
+              className="miho-detail-table"
               pagination={false}
+              scroll={{ x: 'max-content' }}
               dataSource={detail.lines}
               columns={[
-                { title: 'SKU', dataIndex: 'sku', width: 140 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm / SKU',
+                  key: 'product',
+                  width: 260,
+                  render: (_, r) => <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />,
+                },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
-                { title: 'SL đặt', dataIndex: 'qty', width: 80, align: 'right', render: fmtNumber },
-                { title: 'Đã nhận', dataIndex: 'received_qty', width: 80, align: 'right',
+                { title: 'SL đặt', dataIndex: 'qty', width: 80, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                { title: 'Đã nhận', dataIndex: 'received_qty', width: 80, align: 'right', className: 'tabular-nums',
                   render: (v, r) => <Typography.Text type={Number(v) >= Number(r.qty) ? 'success' : undefined}>{fmtNumber(v)}</Typography.Text> },
-                { title: 'Đơn giá', dataIndex: 'unit_price', width: 110, align: 'right', render: fmtNumber },
-                { title: 'Chiết khấu', key: 'disc', width: 110, align: 'right',
+                { title: 'Đơn giá', dataIndex: 'unit_price', width: 110, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                { title: 'Chiết khấu', key: 'disc', width: 110, align: 'right', className: 'tabular-nums',
                   render: (_, r) => fmtNumber(Number(r.discount_amount) + Number(r.order_discount_amount)) },
-                { title: 'VAT', dataIndex: 'tax_amount', width: 100, align: 'right', render: fmtNumber },
-                { title: 'Thành tiền', dataIndex: 'line_total', width: 130, align: 'right', render: fmtNumber },
+                { title: 'VAT', dataIndex: 'tax_amount', width: 100, align: 'right', className: 'tabular-nums', render: fmtNumber },
+                { title: 'Thành tiền', dataIndex: 'line_total', width: 130, align: 'right', className: 'tabular-nums', render: fmtNumber },
               ]}
             />
             <Typography.Paragraph className="miho-text-right miho-mt-2">
@@ -565,68 +638,261 @@ export default function PurchaseOrdersPage() {
 
             <FormSection
               title="Chi tiết hàng hoá & thanh toán"
-              description="Danh sách sản phẩm đặt mua, đơn giá chưa VAT, chiết khấu và thuế"
+              description="Chọn sản phẩm đặt mua, điều chỉnh đơn giá chưa VAT, chiết khấu và thuế GTGT"
               icon={<Package weight="duotone" />}
-            >
-              <Form.List name="lines">
-              {(fields, { add, remove: del }) => (
-                <>
-                  {fields.map((f, i) => {
-                    const v = variants[lines?.[f.name]?.variant_id as number];
-                    const row = calc.rows[i];
-                    return (
-                      <Space key={f.key} wrap align="start" className="miho-flex">
-                        <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}>
-                          <VariantSelect width={330} onPicked={(p) => {
-                            remember([p]);
-                            const unit = p.units?.find((u) => u.is_default_purchase) ?? p.units?.find((u) => u.is_base);
-                            form.setFieldValue(['lines', f.name, 'unit_id'], unit?.unit_id);
-                            form.setFieldValue(['lines', f.name, 'tax_rate_id'], p.purchase_tax_rate_id ?? undefined);
-                          }} />
-                        </Form.Item>
-                        <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                          <Select placeholder="ĐVT" className="miho-w-100" options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
-                        </Form.Item>
-                        <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
-                          <InputNumber<number> min={0} placeholder="SL" className="miho-w-100" />
-                        </Form.Item>
-                        <Form.Item name={[f.name, 'unit_price']} rules={[{ required: true, message: 'Nhập giá' }]}>
-                          <InputNumber<number> min={0} placeholder="Đơn giá chưa VAT" className="miho-w-160" {...money} />
-                        </Form.Item>
-                        <Form.Item name={[f.name, 'discount_amount']}>
-                          <InputNumber<number> min={0} placeholder="CK dòng" className="miho-w-120" {...money} />
-                        </Form.Item>
-                        <Form.Item name={[f.name, 'tax_rate_id']}>
-                          <Select allowClear placeholder="Thuế suất" className="miho-w-140"
-                            options={(taxRates ?? []).map((t) => ({ value: t.id, label: t.name ?? t.code }))} />
-                        </Form.Item>
-                        <Typography.Text className="miho-line-amount tabular-nums">
-                          {fmtNumber(row ? row.net - row.alloc + row.tax : 0)}
-                        </Typography.Text>
-                        {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action" onClick={() => del(f.name)} />}
-                      </Space>
-                    );
-                  })}
-                  {editable && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm dòng</Button>}
-                </>
+              extra={editable && (
+                <Button type="primary" icon={<Plus size={15} />} onClick={() => setProductPickerOpen(true)}>
+                  Chọn sản phẩm
+                </Button>
               )}
-            </Form.List>
-            <Row justify="end" className="miho-mt-3">
-              <Col span={9}>
-                <Descriptions size="small" column={1} bordered>
-                  <Descriptions.Item label="Tạm tính">{fmtNumber(calc.subtotal)}</Descriptions.Item>
-                  <Descriptions.Item label="Chiết khấu toàn đơn">
-                    <Form.Item name="discount_amount" noStyle><InputNumber<number> min={0} className="miho-w-160" {...money} /></Form.Item>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Thuế GTGT">{fmtNumber(calc.tax)}</Descriptions.Item>
-                  <Descriptions.Item label="Tổng thanh toán"><b className="tabular-nums">{fmtNumber(calc.total)}</b></Descriptions.Item>
-                </Descriptions>
-              </Col>
-            </Row>
+            >
+              <Form.List
+                name="lines"
+                rules={[{
+                  validator: async (_, val) => {
+                    if (!Array.isArray(val) || val.length === 0) {
+                      throw new Error('Vui lòng chọn ít nhất 1 sản phẩm cho đơn mua hàng');
+                    }
+                  },
+                }]}
+              >
+                {(fields, { remove: del }, { errors }) => (
+                  <>
+                    {fields.length === 0 ? (
+                      <div className="miho-order-lines-frame">
+                        <div className="miho-order-lines-empty">
+                          <EmptyState
+                            description="Chưa có sản phẩm trong đơn mua. Bấm Chọn sản phẩm để tìm kiếm, lọc theo danh mục và thêm nhiều mặt hàng cùng lúc."
+                            actionLabel={editable ? 'Chọn sản phẩm' : undefined}
+                            onAction={editable ? () => setProductPickerOpen(true) : undefined}
+                          />
+                        </div>
+                      </div>
+                    ) : !isMobile ? (
+                      <div className="miho-order-lines-frame">
+                        <table className="miho-order-lines-table">
+                          <thead>
+                            <tr>
+                              <th className="miho-order-lines-col-idx">#</th>
+                              <th className="miho-order-lines-col-product">Sản phẩm / SKU</th>
+                              <th className="miho-order-lines-col-unit">ĐVT</th>
+                              <th className="miho-order-lines-col-qty">Số lượng</th>
+                              <th className="miho-order-lines-col-price">Đơn giá chưa VAT</th>
+                              <th className="miho-order-lines-col-price">Chiết khấu</th>
+                              <th className="miho-order-lines-col-tax">Thuế GTGT</th>
+                              <th className="miho-order-lines-col-total">Thành tiền</th>
+                              {editable && <th className="miho-order-lines-col-act" aria-label="Thao tác" />}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {fields.map((f, i) => {
+                              const lineVal = lines?.[f.name];
+                              const vid = Number(lineVal?.variant_id);
+                              const v = variants[vid];
+                              const meta = variantMeta[vid];
+                              const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                              const row = calc.rows[i];
+                              const lineAmount = row ? row.net - row.alloc + row.tax : 0;
+
+                              return (
+                                <tr key={f.key}>
+                                  <td className="miho-order-lines-col-idx tabular-nums">{i + 1}</td>
+                                  <td className="miho-order-lines-col-product">
+                                    <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                      <Input />
+                                    </Form.Item>
+                                    <ProductLineCell
+                                      sku={v?.code ?? detailLine?.sku ?? ''}
+                                      name={v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
+                                      imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                      extra={meta?.available_qty != null ? (
+                                        <span className="tabular-nums">· Tồn kho nhận: {fmtNumber(meta.available_qty)}</span>
+                                      ) : undefined}
+                                    />
+                                  </td>
+                                  <td className="miho-order-lines-col-unit">
+                                    <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                      <Select
+                                        placeholder="ĐVT"
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        className="miho-w-full"
+                                        options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                      />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-qty">
+                                    <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                      <InputNumber<number> min={1} placeholder="SL" className="miho-w-full miho-num-right tabular-nums" />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-price">
+                                    <Form.Item name={[f.name, 'unit_price']} rules={[{ required: true, message: 'Nhập giá' }]}>
+                                      <InputNumber<number> min={0} placeholder="Đơn giá" className="miho-w-full miho-num-right tabular-nums" {...money} />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-price">
+                                    <Form.Item name={[f.name, 'discount_amount']}>
+                                      <InputNumber<number> min={0} placeholder="0" className="miho-w-full miho-num-right tabular-nums" {...money} />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-tax">
+                                    <Form.Item name={[f.name, 'tax_rate_id']}>
+                                      <Select
+                                        allowClear
+                                        placeholder="Thuế"
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        className="miho-w-full"
+                                        options={(taxRates ?? []).map((t) => ({ value: t.id, label: t.name ?? t.code }))}
+                                      />
+                                    </Form.Item>
+                                  </td>
+                                  <td className="miho-order-lines-col-total tabular-nums">
+                                    {fmtNumber(lineAmount)}
+                                  </td>
+                                  {editable && (
+                                    <td className="miho-order-lines-col-act">
+                                      <Tooltip title="Xoá dòng sản phẩm">
+                                        <Button
+                                          type="text"
+                                          size="small"
+                                          danger
+                                          icon={<Trash size={15} />}
+                                          aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                          onClick={() => del(f.name)}
+                                        />
+                                      </Tooltip>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="miho-order-lines-mobile">
+                        {fields.map((f, i) => {
+                          const lineVal = lines?.[f.name];
+                          const vid = Number(lineVal?.variant_id);
+                          const v = variants[vid];
+                          const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                          const row = calc.rows[i];
+                          const lineAmount = row ? row.net - row.alloc + row.tax : 0;
+
+                          return (
+                            <div key={f.key} className="miho-order-line-card">
+                              <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                <Input />
+                              </Form.Item>
+                              <div className="miho-order-line-card-head">
+                                <ProductLineCell
+                                  sku={v?.code ?? detailLine?.sku ?? ''}
+                                  name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
+                                  imageUrl={variantMeta[vid]?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                />
+                                {editable && (
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    danger
+                                    icon={<Trash size={16} />}
+                                    aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                    onClick={() => del(f.name)}
+                                  />
+                                )}
+                              </div>
+                              <div className="miho-order-line-card-grid">
+                                <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                  <Select
+                                    suffixIcon={SELECT_SUFFIX_ICON}
+                                    options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                  />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
+                                  <InputNumber<number> min={1} className="miho-w-full miho-num-right tabular-nums" />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'unit_price']} label="Đơn giá chưa VAT" rules={[{ required: true, message: 'Nhập giá' }]}>
+                                  <InputNumber<number> min={0} className="miho-w-full miho-num-right tabular-nums" {...money} />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'discount_amount']} label="Chiết khấu">
+                                  <InputNumber<number> min={0} className="miho-w-full miho-num-right tabular-nums" {...money} />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'tax_rate_id']} label="Thuế GTGT">
+                                  <Select
+                                    allowClear
+                                    placeholder="Thuế"
+                                    suffixIcon={SELECT_SUFFIX_ICON}
+                                    options={(taxRates ?? []).map((t) => ({ value: t.id, label: t.name ?? t.code }))}
+                                  />
+                                </Form.Item>
+                              </div>
+                              <div className="miho-order-line-card-total">
+                                <span>Thành tiền</span>
+                                <b className="tabular-nums">{fmtNumber(lineAmount)}</b>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <Form.ErrorList errors={errors} />
+                  </>
+                )}
+              </Form.List>
+
+              <div className="miho-order-summary-grid">
+                <div className="miho-order-summary-notes">
+                  <div className="tabular-nums">
+                    Tổng cộng: <b>{lineCount}</b> mặt hàng · <b>{fmtNumber(totalQty)}</b> sản phẩm
+                  </div>
+                  {editable && lineCount > 0 && (
+                    <div>
+                      <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
+                        Thêm sản phẩm khác
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="miho-order-summary-card">
+                  <div className="miho-order-summary-row">
+                    <span>Tạm tính</span>
+                    <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.subtotal)}</span>
+                  </div>
+                  <div className="miho-order-summary-row">
+                    <span>Chiết khấu toàn đơn</span>
+                    <div className="miho-order-summary-control">
+                      <Form.Item name="discount_amount" noStyle>
+                        <InputNumber<number> min={0} className="miho-w-140 miho-num-right tabular-nums" {...money} />
+                      </Form.Item>
+                    </div>
+                  </div>
+                  <div className="miho-order-summary-row">
+                    <span>Thuế GTGT</span>
+                    <span className="miho-order-summary-value tabular-nums">{fmtNumber(calc.tax)}</span>
+                  </div>
+                  <div className="miho-order-summary-total">
+                    <span>Tổng thanh toán</span>
+                    <span className="miho-order-summary-total-amount tabular-nums">{fmtNumber(calc.total)}</span>
+                  </div>
+                </div>
+              </div>
             </FormSection>
           </Form>
         )}
       </CrudPopup>
+
+      <ProductPickerPopup
+        open={productPickerOpen}
+        warehouseId={warehouseId}
+        existingQuantities={existingQuantities}
+        defaultUnitMode="purchase"
+        title="Chọn sản phẩm vào đơn mua hàng"
+        confirmText={(count) => (count > 0 ? `Thêm ${count} sản phẩm vào đơn mua` : 'Thêm vào đơn mua')}
+        noWarehouseMessage="Chưa chọn Kho nhận — chọn kho nhận để xem tồn khả dụng tham khảo theo từng sản phẩm."
+        onClose={() => setProductPickerOpen(false)}
+        onConfirm={handleAddProducts}
+      />
 
       <ReceiveDrawer po={receiving} onClose={() => setReceiving(null)}
         onDone={async (d) => { setReceiving(null); await fill(d); reload(); }} />

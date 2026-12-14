@@ -247,7 +247,7 @@ export default function CodSettlementsPage() {
   return (
     <Card title="Đối soát COD / sàn"
       extra={can('sales.cod.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
-      <FilterBar placeholder="Số phiếu, mã bảng kê, đối tác, mã đơn, mã vận đơn"
+      <FilterBar placeholder="Tìm số phiếu, bảng kê, vận đơn"
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" className="miho-w-220"
           onChange={(v) => { setFilters({ ...filters, partner_id: v ?? undefined }); setPage(1); }} />

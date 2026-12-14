@@ -170,14 +170,14 @@ export default function ExpensesPage() {
   return (
     <Card title="Chi phí hoạt động"
       extra={can('expense.expense.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}>
-      <FilterBar placeholder="Số phiếu, diễn giải, số hoá đơn, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
+      <FilterBar placeholder="Tìm số phiếu, diễn giải, HĐ, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
         <ResponsiveRangePicker allowClear
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
-        <RefSelect catalog="expense-categories" placeholder="Danh mục" className="miho-w-200" onChange={(v) => setFilter('category_id', v)} />
-        <RefSelect catalog="departments" placeholder="Bộ phận" className="miho-w-160" onChange={(v) => setFilter('department_id', v)} />
-        <Select allowClear placeholder="Hình thức" className="miho-w-160" onChange={(v) => setFilter('settle_mode', v)}
+        <RefSelect catalog="expense-categories" placeholder="Danh mục" className="miho-w-160" onChange={(v) => setFilter('category_id', v)} />
+        <RefSelect catalog="departments" placeholder="Bộ phận" className="miho-w-140" onChange={(v) => setFilter('department_id', v)} />
+        <Select allowClear placeholder="Hình thức" className="miho-w-140" onChange={(v) => setFilter('settle_mode', v)}
           options={Object.entries(MODE).map(([value, label]) => ({ value, label }))} />
-        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('status', v)}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
       </FilterBar>
       <DataTable<ExpRow> tableKey="expenses"

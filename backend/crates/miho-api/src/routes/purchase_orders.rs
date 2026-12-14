@@ -25,6 +25,7 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::{doc_datetime, insert_lines, push_warehouse_scope, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -191,6 +192,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_id: u64,
     unit_name: String,
@@ -264,8 +269,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !warehouse_allowed(user, header.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let lines: Vec<LineOut> = sqlx::query_as(
-        "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, u.name AS unit_name,
+    let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
+        "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, l.unit_id, u.name AS unit_name,
                 l.factor, l.qty, l.received_qty, l.unit_price, l.discount_amount, l.order_discount_amount, l.tax_rate_id,
                 l.tax_rate, l.tax_amount, l.line_total, l.note
            FROM purchase_order_lines l
@@ -273,10 +278,13 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
            JOIN products p ON p.id = v.product_id
            JOIN units u ON u.id = l.unit_id
           WHERE l.po_id = ? ORDER BY l.line_no",
-    )
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    for l in lines.iter_mut() {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
+    }
     let receipts: Vec<ReceiptOut> = sqlx::query_as(
         "SELECT d.id, d.code, d.doc_date, d.status, d.total_value, d.supplier_invoice_no, d.supplier_invoice_date,
                 r.code AS reversal_of_code,

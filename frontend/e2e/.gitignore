@@ -1,0 +1,4 @@
+# Kết quả chạy Playwright (ảnh, trace, báo cáo) và trạng thái lượt chạy
+.results/
+.report/
+.run/

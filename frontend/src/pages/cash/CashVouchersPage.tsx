@@ -265,25 +265,27 @@ export default function CashVouchersPage() {
   const partnerKind = OBJECTS.find((o) => o.value === objectType)?.kind;
 
   return (
-    <Card title="Phiếu thu / chi">
+    <Card
+      title="Phiếu thu / chi"
+      extra={can('cash.voucher.create') && (
+        <Space wrap>
+          <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
+          <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
+          <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
+        </Space>
+      )}
+    >
       <FilterBar
-        placeholder="Tìm số phiếu, lý do, đối tượng"
+        placeholder="Tìm số phiếu, lý do"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('cash.voucher.create') && (
-          <Space wrap>
-            <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
-            <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
-            <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
-          </Space>
-        )}
       >
-        <Select allowClear placeholder="Loại phiếu" className="miho-w-140"
+        <Select allowClear placeholder="Loại phiếu" className="miho-w-120"
           options={(Object.keys(TYPE_LABEL) as VType[]).map((k) => ({ value: k, label: TYPE_LABEL[k] }))}
           onChange={(v) => { setFilters((f) => ({ ...f, voucher_type: v })); setPage(1); }} />
-        <RefSelect catalog="cash-accounts" placeholder="Quỹ" className="miho-w-180"
+        <RefSelect catalog="cash-accounts" placeholder="Quỹ" className="miho-w-160"
           onChange={(v) => { setFilters((f) => ({ ...f, cash_account_id: v })); setPage(1); }} />
-        <Select allowClear placeholder="Trạng thái" className="miho-w-140"
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120"
           options={Object.entries(STATUS).map(([k, [, l]]) => ({ value: k, label: l }))}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }} />
         <ResponsiveRangePicker allowClear value={range}

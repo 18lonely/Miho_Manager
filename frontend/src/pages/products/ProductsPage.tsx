@@ -15,6 +15,7 @@ import DataTable from '@/components/DataTable';
 import LazyImage from '@/components/ui/LazyImage';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import { useIsMobile } from '@/theme';
 
 interface ProductListItem {
   id: number;
@@ -75,6 +76,7 @@ const money = {
 
 export default function ProductsPage() {
   const { can } = useAuth();
+  const isMobile = useIsMobile();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
@@ -185,26 +187,28 @@ export default function ProductsPage() {
   };
 
   return (
-    <Card title="Sản phẩm">
+    <Card
+      title="Sản phẩm"
+      extra={can('product.product.create') && (
+        <Space wrap>
+          <ImportExcel kind="product" onDone={reload} />
+          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+        </Space>
+      )}
+    >
       <FilterBar
-        placeholder="Tìm mã, tên, SKU, barcode (không cần dấu)"
+        placeholder="Tìm mã, tên, SKU, barcode"
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
-        extra={can('product.product.create') && (
-          <>
-            <ImportExcel kind="product" onDone={reload} />
-            <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
-          </>
-        )}
       >
-        <RefSelect catalog="product-categories" placeholder="Danh mục" className="miho-w-180"
+        <RefSelect catalog="product-categories" placeholder="Danh mục" className="miho-w-140"
           onChange={(v) => setFilter('category_id', v)} />
-        <LookupSelect type="BRAND" placeholder="Thương hiệu" className="miho-w-160" onChange={(v) => setFilter('brand_id', v)} />
-        <Select allowClear placeholder="Kiểu theo dõi" className="miho-w-160" options={TRACKING}
+        <LookupSelect type="BRAND" placeholder="Thương hiệu" className="miho-w-140" onChange={(v) => setFilter('brand_id', v)} />
+        <Select allowClear placeholder="Kiểu theo dõi" className="miho-w-140" options={TRACKING}
           onChange={(v) => setFilter('tracking_type', v)} />
-        <Select allowClear placeholder="Trạng thái" className="miho-w-140" onChange={(v) => setFilter('is_active', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('is_active', v)}
           options={[{ value: true, label: 'Đang bán' }, { value: false, label: 'Ngưng bán' }]} />
-        <Select allowClear placeholder="Ảnh" className="miho-w-140" onChange={(v) => setFilter('has_image', v)}
+        <Select allowClear placeholder="Ảnh" className="miho-w-120" onChange={(v) => setFilter('has_image', v)}
           options={[{ value: true, label: 'Có ảnh' }, { value: false, label: 'Chưa có ảnh' }]} />
       </FilterBar>
       <DataTable<ProductListItem> tableKey="products"
@@ -406,6 +410,59 @@ export default function ProductsPage() {
           >
             <Form.List name="variants">
               {(fields) => (
+                isMobile ? (
+                  <div className="miho-dt-mobile-list">
+                    {fields.map((f) => {
+                      const v: VariantForm = form.getFieldValue(['variants', f.name]);
+                      const vals: string[] = v?.values ?? [];
+                      return (
+                        <div key={f.key} className="miho-mobile-card">
+                          <div className="miho-mobile-card-head">
+                            <span className="miho-mobile-card-title">
+                              {vals.length ? vals.join(' / ') : '(không có thuộc tính)'}
+                            </span>
+                            <Space size={8}>
+                              <Form.Item name={[f.name, 'is_active']} valuePropName="checked" noStyle>
+                                <Switch size="small" />
+                              </Form.Item>
+                              {v?.id && (
+                                <Button size="small" icon={<Warehouse />} disabled={false}
+                                  aria-label="Vị trí & tồn tối thiểu theo kho"
+                                  onClick={() => setStockFor({ id: v.id!, sku: v.sku ?? '' })} />
+                              )}
+                            </Space>
+                          </div>
+                          <Row gutter={[8, 0]}>
+                            <Col span={12}>
+                              <Form.Item name={[f.name, 'sku']} label="SKU">
+                                <Input placeholder="Tự sinh" />
+                              </Form.Item>
+                            </Col>
+                            <Col span={12}>
+                              <Form.Item name={[f.name, 'barcode']} label="Barcode">
+                                <Input />
+                              </Form.Item>
+                            </Col>
+                            <Col span={14}>
+                              <Form.Item name={[f.name, 'list_price']} label="Giá niêm yết (chưa VAT)">
+                                <InputNumber min={0} className="miho-full-width tabular-nums" {...money} />
+                              </Form.Item>
+                            </Col>
+                            <Col span={10}>
+                              <Form.Item name={[f.name, 'image_file_id']} label="Ảnh">
+                                <Select allowClear placeholder="Chung" className="miho-full-width" disabled={!editable || images.length === 0}
+                                  options={images.map((img) => ({
+                                    value: img.file_id,
+                                    label: <img src={img.thumb_url} alt="" loading="lazy" decoding="async" width={28} height={28} className="miho-thumb-sm" />,
+                                  }))} />
+                              </Form.Item>
+                            </Col>
+                          </Row>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
                 <Table
                   size="small"
                   rowKey="key"
@@ -449,6 +506,7 @@ export default function ProductsPage() {
                     } },
                   ]}
                 />
+                )
               )}
             </Form.List>
           </FormSection>

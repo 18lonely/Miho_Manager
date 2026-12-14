@@ -1,18 +1,21 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag,
+  Alert, App, Button, Card, Col, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Tooltip,
   Typography,
 } from 'antd';
-import { MinusCircle, Plus, Trash } from '@phosphor-icons/react';
+import { MinusCircle, Package, Plus, Trash } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
+import EmptyState from '@/components/ui/EmptyState';
+import FormSection from '@/components/ui/FormSection';
 import { useAuth } from '@/auth/AuthContext';
 import FileUpload from '@/components/FileUpload';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
-import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 
@@ -39,6 +42,7 @@ interface ReportLine {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   tracking_type: string;
   unit_name: string;
   lot_id: number | null;
@@ -103,12 +107,16 @@ export default function DamagesPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReportDetail | null>(null);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
   const [fileNames, setFileNames] = useState<Record<number, string>>({});
   /** Hộp nhập lý do khi trả về / huỷ phiếu. */
   const [asking, setAsking] = useState<'reject' | 'cancel' | null>(null);
@@ -117,6 +125,22 @@ export default function DamagesPage() {
   const disposition = Form.useWatch('disposition', form) as Disposition | undefined;
   const lines = Form.useWatch('lines', form) as Record<string, unknown>[] | undefined;
   const fromStatus = disposition === 'MARK_DEFECTIVE' ? 'GOOD' : 'DEFECTIVE';
+
+  const existingQuantities = useMemo(() => {
+    const out: Record<number, number> = {};
+    for (const l of lines ?? []) {
+      const vid = Number(l?.variant_id);
+      if (vid > 0) out[vid] = (out[vid] ?? 0) + Number(l?.qty ?? 0);
+    }
+    return out;
+  }, [lines]);
+
+  const lineCount = lines?.length ?? 0;
+  const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
+  const hasTrackedLine = useMemo(() => (lines ?? []).some((l) => {
+    const v = variants[Number(l?.variant_id)];
+    return v && v.tracking_type !== 'NONE';
+  }), [lines, variants]);
 
   const list = usePaged<ReportRow>('/damage-reports', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/damage-reports'] });
@@ -140,14 +164,47 @@ export default function DamagesPage() {
     form.resetFields();
     if (id === 'new') {
       setDetail(null);
-      form.setFieldsValue({ disposition: 'MARK_DEFECTIVE', lines: [{ serial_nos: [] }] });
+      form.setFieldsValue({ disposition: 'MARK_DEFECTIVE', lines: [] });
     } else {
       await fill((await api.get<ReportDetail>(`/damage-reports/${id}`)).data);
     }
     setEditing(id);
   };
-  const close = () => { setEditing(null); setDetail(null); };
+  const close = () => {
+    setEditing(null);
+    setDetail(null);
+    setProductPickerOpen(false);
+  };
   useOpenParam(open);
+
+  const handleAddProducts = (pickedItems: PickedProduct[]) => {
+    if (pickedItems.length === 0) return;
+    remember(pickedItems.map((p) => p.variant));
+    setVariantMeta((m) => ({
+      ...m,
+      ...Object.fromEntries(pickedItems.map((p) => [p.variant.id, {
+        image_thumb_url: p.variant.image_thumb_url,
+        available_qty: p.variant.available_qty,
+      }])),
+    }));
+
+    const current = [...((form.getFieldValue('lines') as Record<string, unknown>[] | undefined) ?? [])];
+    for (const item of pickedItems) {
+      const idx = item.variant.tracking_type === 'NONE'
+        ? current.findIndex((l) => Number(l?.variant_id) === item.variant.id)
+        : -1;
+      if (idx >= 0) {
+        current[idx] = { ...current[idx], qty: Number(current[idx].qty ?? 0) + item.qty };
+      } else {
+        current.push({
+          variant_id: item.variant.id,
+          qty: item.qty,
+          serial_nos: [],
+        });
+      }
+    }
+    form.setFieldValue('lines', current);
+  };
 
   /** Lưu nháp, rồi tuỳ chọn xử lý ngay (ghi nhận lỗi / sửa xong) hoặc gửi duyệt (huỷ hàng). */
   const save = useMutation({
@@ -285,14 +342,18 @@ export default function DamagesPage() {
               <Descriptions.Item label="Ghi chú" span={3}>{detail.note}</Descriptions.Item>
             </Descriptions>
             <Table<ReportLine>
-              rowKey="id" size="small" pagination={false} dataSource={detail.lines}
+              rowKey="id" size="small" className="miho-detail-table" pagination={false} scroll={{ x: 'max-content' }} dataSource={detail.lines}
               columns={[
-                { title: 'SKU', dataIndex: 'sku', width: 140 },
-                { title: 'Tên', dataIndex: 'variant_name' },
+                {
+                  title: 'Sản phẩm / SKU',
+                  key: 'product',
+                  width: 260,
+                  render: (_, l) => <ProductLineCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
                 { title: 'Lô', dataIndex: 'lot_no', width: 110 },
                 { title: 'Serial', dataIndex: 'serial_nos', width: 180, render: (s: string[] | null) => s?.join(', ') },
-                { title: 'Số lượng', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
+                { title: 'Số lượng', dataIndex: 'qty', width: 90, align: 'right', className: 'tabular-nums', render: fmtNumber },
                 { title: 'Lý do', dataIndex: 'reason_name', width: 140 },
                 { title: 'Ảnh', dataIndex: 'file_url', width: 140,
                   render: (u: string | null, l) => (u ? <a href={u} target="_blank" rel="noreferrer">{l.file_name ?? 'Xem'}</a> : '') },
@@ -319,61 +380,232 @@ export default function DamagesPage() {
               <Col span={12}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
             </Row>
             {disposition && <Alert type="info" showIcon className="miho-mb-3" message={DISPOSITION[disposition].hint} />}
-            <Typography.Title level={5}>Dòng hàng (số lượng theo ĐVT cơ sở)</Typography.Title>
-            <Form.List name="lines">
-              {(fields, { add, remove: del }) => (
-                <>
-                  {fields.map((f) => {
-                    const line = lines?.[f.name] ?? {};
-                    const v = variants[line.variant_id as number];
-                    const tracking = v?.tracking_type ?? 'NONE';
-                    return (
-                      <Card key={f.key} size="small" className="miho-mb-2">
-                        <Space wrap align="start">
-                          <Form.Item name={[f.name, 'variant_id']} label="SKU" rules={[{ required: true, message: 'Chọn SKU' }]}>
-                            <VariantSelect width={320} onPicked={(p) => {
-                              remember([p]);
-                              form.setFieldValue(['lines', f.name, 'lot_id'], undefined);
-                              form.setFieldValue(['lines', f.name, 'serial_nos'], []);
-                            }} />
-                          </Form.Item>
-                          <Form.Item name={[f.name, 'qty']} label={`SL (${v?.units?.find((u) => u.is_base)?.name ?? 'ĐVT cơ sở'})`}
-                            rules={[{ required: true, message: 'Nhập SL' }]}>
-                            <InputNumber<number> min={0} className="miho-w-100" />
-                          </Form.Item>
-                          {tracking === 'LOT' && (
-                            <Form.Item name={[f.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
-                              <LotSelect variantId={line.variant_id as number} warehouseId={wh} stockStatus={fromStatus}
-                                fallback={line.lot_no as string | null} />
-                            </Form.Item>
-                          )}
-                          {tracking === 'SERIAL' && (
-                            <Form.Item name={[f.name, 'serial_nos']} label="Serial" rules={[{ required: true, message: 'Chọn serial' }]}>
-                              <SerialPick variantId={line.variant_id as number} warehouseId={wh} lotId={line.lot_id as number | undefined}
-                                stockStatus={fromStatus} />
-                            </Form.Item>
-                          )}
-                          <Form.Item name={[f.name, 'reason_id']} label="Lý do"
-                            rules={[{ required: disposition === 'MARK_DEFECTIVE', message: 'Chọn lý do' }]}>
-                            <LookupSelect type="DAMAGE_REASON" className="miho-w-180" />
-                          </Form.Item>
-                          <Form.Item name={[f.name, 'file_id']} label="Ảnh / minh chứng">
-                            <PhotoField names={fileNames} onName={(id, n) => setFileNames((m) => ({ ...m, [id]: n }))} />
-                          </Form.Item>
-                          {editable && fields.length > 1 && <MinusCircle className="miho-form-row-action-labeled" onClick={() => del(f.name)} />}
-                        </Space>
-                      </Card>
-                    );
-                  })}
-                  {editable && (
-                    <Button type="dashed" icon={<Plus />} onClick={() => add({ serial_nos: [] })}>Thêm dòng</Button>
-                  )}
-                </>
+            <FormSection
+              title="Chi tiết hàng lỗi"
+              description="Chọn sản phẩm xử lý (số lượng tính theo ĐVT cơ sở), lý do và ảnh minh chứng"
+              icon={<Package weight="duotone" />}
+              extra={editable && (
+                <Button type="primary" icon={<Plus size={15} />} onClick={() => setProductPickerOpen(true)}>
+                  Chọn sản phẩm
+                </Button>
               )}
-            </Form.List>
+            >
+              <Form.List
+                name="lines"
+                rules={[{
+                  validator: async (_, val) => {
+                    if (!Array.isArray(val) || val.length === 0) {
+                      throw new Error('Vui lòng chọn ít nhất 1 sản phẩm cho phiếu hàng lỗi');
+                    }
+                  },
+                }]}
+              >
+                {(fields, { remove: del }, { errors }) => (
+                  <>
+                    {fields.length === 0 ? (
+                      <div className="miho-order-lines-frame">
+                        <div className="miho-order-lines-empty">
+                          <EmptyState
+                            description="Chưa có sản phẩm trong phiếu hàng lỗi. Bấm Chọn sản phẩm để tìm kiếm, lọc theo danh mục và thêm nhiều mặt hàng cùng lúc."
+                            actionLabel={editable ? 'Chọn sản phẩm' : undefined}
+                            onAction={editable ? () => setProductPickerOpen(true) : undefined}
+                          />
+                        </div>
+                      </div>
+                    ) : !isMobile ? (
+                      <div className="miho-order-lines-frame">
+                        <table className="miho-order-lines-table">
+                          <thead>
+                            <tr>
+                              <th className="miho-order-lines-col-idx">#</th>
+                              <th className="miho-order-lines-col-product">Sản phẩm / SKU</th>
+                              <th className="miho-order-lines-col-qty">SL (ĐVT cơ sở)</th>
+                              {hasTrackedLine && <th>Lô / Serial</th>}
+                              <th>Lý do</th>
+                              <th>Ảnh / minh chứng</th>
+                              {editable && <th className="miho-order-lines-col-act" aria-label="Thao tác" />}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {fields.map((f, i) => {
+                              const line = lines?.[f.name] ?? {};
+                              const vid = Number(line.variant_id);
+                              const v = variants[vid];
+                              const meta = variantMeta[vid];
+                              const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                              const tracking = v?.tracking_type ?? detailLine?.tracking_type ?? 'NONE';
+                              const baseUnitName = v?.units?.find((u) => u.is_base)?.name ?? detailLine?.unit_name ?? '';
+
+                              return (
+                                <tr key={f.key}>
+                                  <td className="miho-order-lines-col-idx tabular-nums">{i + 1}</td>
+                                  <td className="miho-order-lines-col-product">
+                                    <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                      <Input />
+                                    </Form.Item>
+                                    <ProductLineCell
+                                      sku={v?.code ?? detailLine?.sku ?? ''}
+                                      name={v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
+                                      imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                      extra={(
+                                        <>
+                                          {baseUnitName && <span>· ĐVT: {baseUnitName}</span>}
+                                          {tracking !== 'NONE' && (
+                                            <Tag>{tracking === 'LOT' ? 'Theo lô' : 'Serial'}</Tag>
+                                          )}
+                                        </>
+                                      )}
+                                    />
+                                  </td>
+                                  <td className="miho-order-lines-col-qty">
+                                    <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                      <InputNumber<number> min={0} placeholder="SL" className="miho-w-full miho-num-right tabular-nums" />
+                                    </Form.Item>
+                                  </td>
+                                  {hasTrackedLine && (
+                                    <td>
+                                      {tracking === 'LOT' && (
+                                        <Form.Item name={[f.name, 'lot_id']} rules={[{ required: true, message: 'Chọn lô' }]}>
+                                          <LotSelect variantId={vid} warehouseId={wh} stockStatus={fromStatus}
+                                            fallback={line.lot_no as string | null} />
+                                        </Form.Item>
+                                      )}
+                                      {tracking === 'SERIAL' && (
+                                        <Form.Item name={[f.name, 'serial_nos']} rules={[{ required: true, message: 'Chọn serial' }]}>
+                                          <SerialPick variantId={vid} warehouseId={wh} lotId={line.lot_id as number | undefined}
+                                            stockStatus={fromStatus} />
+                                        </Form.Item>
+                                      )}
+                                      {tracking === 'NONE' && <Typography.Text type="secondary">—</Typography.Text>}
+                                    </td>
+                                  )}
+                                  <td>
+                                    <Form.Item name={[f.name, 'reason_id']}
+                                      rules={[{ required: disposition === 'MARK_DEFECTIVE', message: 'Chọn lý do' }]}>
+                                      <LookupSelect type="DAMAGE_REASON" className="miho-w-180" />
+                                    </Form.Item>
+                                  </td>
+                                  <td>
+                                    <Form.Item name={[f.name, 'file_id']}>
+                                      <PhotoField names={fileNames} onName={(id, n) => setFileNames((m) => ({ ...m, [id]: n }))} />
+                                    </Form.Item>
+                                  </td>
+                                  {editable && (
+                                    <td className="miho-order-lines-col-act">
+                                      <Tooltip title="Xoá dòng sản phẩm">
+                                        <Button
+                                          type="text"
+                                          size="small"
+                                          danger
+                                          icon={<Trash size={15} />}
+                                          aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                          onClick={() => del(f.name)}
+                                        />
+                                      </Tooltip>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="miho-order-lines-mobile">
+                        {fields.map((f, i) => {
+                          const line = lines?.[f.name] ?? {};
+                          const vid = Number(line.variant_id);
+                          const v = variants[vid];
+                          const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
+                          const tracking = v?.tracking_type ?? detailLine?.tracking_type ?? 'NONE';
+                          const baseUnitName = v?.units?.find((u) => u.is_base)?.name ?? detailLine?.unit_name ?? 'ĐVT cơ sở';
+
+                          return (
+                            <div key={f.key} className="miho-order-line-card">
+                              <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                <Input />
+                              </Form.Item>
+                              <div className="miho-order-line-card-head">
+                                <ProductLineCell
+                                  sku={v?.code ?? detailLine?.sku ?? ''}
+                                  name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
+                                  imageUrl={variantMeta[vid]?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                />
+                                {editable && (
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    danger
+                                    icon={<Trash size={16} />}
+                                    aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                    onClick={() => del(f.name)}
+                                  />
+                                )}
+                              </div>
+                              <div className="miho-order-line-card-grid">
+                                <Form.Item name={[f.name, 'qty']} label={`SL (${baseUnitName})`} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                  <InputNumber<number> min={0} className="miho-w-full miho-num-right tabular-nums" />
+                                </Form.Item>
+                                <Form.Item name={[f.name, 'reason_id']} label="Lý do"
+                                  rules={[{ required: disposition === 'MARK_DEFECTIVE', message: 'Chọn lý do' }]}>
+                                  <LookupSelect type="DAMAGE_REASON" />
+                                </Form.Item>
+                                {tracking === 'LOT' && (
+                                  <Form.Item name={[f.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
+                                    <LotSelect variantId={vid} warehouseId={wh} stockStatus={fromStatus}
+                                      fallback={line.lot_no as string | null} />
+                                  </Form.Item>
+                                )}
+                                {tracking === 'SERIAL' && (
+                                  <Form.Item name={[f.name, 'serial_nos']} label="Serial" rules={[{ required: true, message: 'Chọn serial' }]}>
+                                    <SerialPick variantId={vid} warehouseId={wh} lotId={line.lot_id as number | undefined}
+                                      stockStatus={fromStatus} />
+                                  </Form.Item>
+                                )}
+                                <Form.Item name={[f.name, 'file_id']} label="Ảnh / minh chứng">
+                                  <PhotoField names={fileNames} onName={(id, n) => setFileNames((m) => ({ ...m, [id]: n }))} />
+                                </Form.Item>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <Form.ErrorList errors={errors} />
+                  </>
+                )}
+              </Form.List>
+
+              {lineCount > 0 && (
+                <div className="miho-order-lines-footer">
+                  <div className="tabular-nums">
+                    Tổng cộng: <b>{lineCount}</b> dòng · <b>{fmtNumber(totalQty)}</b> sản phẩm
+                  </div>
+                  {editable && (
+                    <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
+                      Thêm sản phẩm khác
+                    </Button>
+                  )}
+                </div>
+              )}
+            </FormSection>
           </Form>
         )}
       </CrudPopup>
+
+      <ProductPickerPopup
+        open={productPickerOpen}
+        warehouseId={wh}
+        existingQuantities={existingQuantities}
+        defaultUnitMode="base"
+        showUnit={false}
+        showPrice={false}
+        title="Chọn sản phẩm báo hàng lỗi"
+        confirmText={(count) => (count > 0 ? `Thêm ${count} sản phẩm vào phiếu` : 'Thêm vào phiếu')}
+        noWarehouseMessage="Chưa chọn Kho — chọn kho để xem số tồn khả dụng tham khảo theo từng sản phẩm."
+        onClose={() => setProductPickerOpen(false)}
+        onConfirm={handleAddProducts}
+      />
 
       <CrudPopup open={asking !== null} variant="confirm" title={asking === 'reject' ? 'Trả phiếu về nháp' : 'Huỷ phiếu hàng lỗi'}
         okText={asking === 'reject' ? 'Trả về' : 'Huỷ phiếu'} cancelText="Đóng" okDanger={asking === 'cancel'} okDisabled={!reason.trim()}

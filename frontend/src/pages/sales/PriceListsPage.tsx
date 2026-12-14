@@ -8,12 +8,11 @@ import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, SELECT_SUFFIX_ICON, applyFormErrors, fmtNumber } from '@/components/common';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
-import ProductPickerPopup, { type PickedProduct } from '@/components/ProductPickerPopup';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import CrudPopup from '@/components/ui/CrudPopup';
 import DataTable from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
-import LazyImage from '@/components/ui/LazyImage';
 import ImportExcel from '@/components/ImportExcel';
 import { useIsMobile } from '@/theme';
 
@@ -32,6 +31,7 @@ interface PriceListItemDetail {
   variant_id: number;
   sku: string;
   variant_name: string;
+  image_thumb_url?: string | null;
   unit_id: number;
   unit_name: string;
   price: string;
@@ -47,6 +47,7 @@ interface PriceListItemForm {
   price?: number;
   sku?: string;
   variant_name?: string;
+  image_thumb_url?: string | null;
   unit_name?: string;
 }
 
@@ -119,6 +120,7 @@ export default function PriceListsPage() {
           price: Number(i.price),
           sku: i.sku,
           variant_name: i.variant_name,
+          image_thumb_url: i.image_thumb_url,
           unit_name: i.unit_name,
         })),
       });
@@ -382,24 +384,14 @@ export default function PriceListsPage() {
                                   <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
                                     <Input />
                                   </Form.Item>
-                                  <div className="miho-order-line-product">
-                                    <div className="miho-order-line-thumb">
-                                      {meta?.image_thumb_url ? (
-                                        <LazyImage src={meta.image_thumb_url} alt={displayName} width={36} height={36} radius="var(--radius-sm)" />
-                                      ) : (
-                                        <Package size={16} weight="duotone" className="miho-text-muted" aria-hidden="true" />
-                                      )}
-                                    </div>
-                                    <div className="miho-order-line-meta">
-                                      <div className="miho-order-line-name">{displayName}</div>
-                                      <div className="miho-order-line-sub">
-                                        <span className="miho-picker-code tabular-nums">{displaySku}</span>
-                                        {meta?.list_price != null && (
-                                          <span className="tabular-nums">· Niêm yết: {fmtNumber(meta.list_price)}</span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
+                                  <ProductLineCell
+                                    sku={displaySku}
+                                    name={displayName}
+                                    imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? rowVal?.image_thumb_url}
+                                    extra={meta?.list_price != null ? (
+                                      <span className="tabular-nums">· Niêm yết: {fmtNumber(meta.list_price)}</span>
+                                    ) : undefined}
+                                  />
                                 </td>
                                 <td className="miho-order-lines-col-unit">
                                   <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
@@ -457,19 +449,14 @@ export default function PriceListsPage() {
                               <Input />
                             </Form.Item>
                             <div className="miho-order-line-card-head">
-                              <div className="miho-order-line-product">
-                                <div className="miho-order-line-meta">
-                                  <div className="miho-order-line-name">
-                                    {i + 1}. {displayName}
-                                  </div>
-                                  <div className="miho-order-line-sub tabular-nums">
-                                    <span>{displaySku}</span>
-                                    {meta?.list_price != null && (
-                                      <span>· Niêm yết: {fmtNumber(meta.list_price)}</span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
+                              <ProductLineCell
+                                sku={displaySku}
+                                name={`${i + 1}. ${displayName}`}
+                                imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? rowVal?.image_thumb_url}
+                                extra={meta?.list_price != null ? (
+                                  <span className="tabular-nums">· Niêm yết: {fmtNumber(meta.list_price)}</span>
+                                ) : undefined}
+                              />
                               {editable && (
                                 <Button
                                   type="text"

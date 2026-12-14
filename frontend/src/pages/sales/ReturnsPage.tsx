@@ -1,21 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Tag,
-  Typography,
+  Tooltip, Typography,
 } from 'antd';
-import { MinusCircle, Package, Plus, Trash } from '@phosphor-icons/react';
+import { Package, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
-import LazyImage from '@/components/ui/LazyImage';
+import EmptyState from '@/components/ui/EmptyState';
+import FormSection from '@/components/ui/FormSection';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import SalesOrderPickerPopup, { SalesOrderPickerTrigger, type SalesOrderPickerItem, type SalesOrderSummary } from '@/components/SalesOrderPickerPopup';
-import { VariantSelect, fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import DataTable from '@/components/DataTable';
+import { useIsMobile } from '@/theme';
 
 type Kind = 'customer' | 'exchange' | 'supplier';
 type Status = 'DRAFT' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
@@ -65,6 +68,7 @@ interface ReturnLine {
 interface ReturnDetail extends ReturnRow {
   return_type: string;
   partner_id: number;
+  warehouse_id: number;
   reason_id: number | null;
   refund_cash_account_id: number | null;
   refund_voucher_id: number | null;
@@ -99,9 +103,15 @@ interface OriginLine {
 interface Origin {
   partner_id: number;
   partner_name: string;
+  warehouse_id: number;
   code: string;
   lines: OriginLine[];
 }
+
+const money = {
+  formatter: (x?: number) => fmtNumber(x as number),
+  parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
+};
 
 /** Dòng đang nhập trên form: id dòng gốc → SL, tình trạng, lô, serial. */
 type Picks = Record<number, { qty: number | null; item_condition: 'GOOD' | 'DEFECTIVE'; lot_id?: number; serial_nos: string[] }>;
@@ -141,29 +151,6 @@ function diffText(v: string | number) {
   if (n > 0) return `Khách trả thêm ${fmtNumber(n)}`;
   if (n < 0) return `Hoàn lại / giảm nợ ${fmtNumber(-n)}`;
   return 'Ngang giá';
-}
-
-/** Ô hiển thị ảnh sản phẩm kèm tên và SKU trong bảng dòng phiếu trả. */
-function ProductCell({ sku, name, imageUrl }: { sku: string; name: string; imageUrl?: string | null }) {
-  return (
-    <div className="miho-picker-product-cell">
-      <div className="miho-picker-thumb">
-        {imageUrl ? (
-          <LazyImage src={imageUrl} alt={name} width={40} height={40} radius="var(--radius-sm)" />
-        ) : (
-          <Package size={18} weight="duotone" className="miho-text-muted" aria-hidden="true" />
-        )}
-      </div>
-      <div className="miho-picker-entity-cell">
-        <div className="miho-picker-entity-title">
-          <span className="miho-picker-entity-name" title={name}>{name}</span>
-        </div>
-        <div className="miho-picker-entity-sub">
-          <span className="miho-picker-code tabular-nums">{sku}</span>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** Ô chọn chứng từ gốc: phiếu nhập kho theo PO (tìm trên máy chủ). */
@@ -206,16 +193,46 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<SalesOrderSummary | null>(null);
   const [orderPickerOpen, setOrderPickerOpen] = useState(false);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const originId = Form.useWatch('origin_id', form) as number | undefined;
   const settlement = Form.useWatch('settlement', form) as string | undefined;
   const exchange = kind === 'exchange';
-  const newLines = Form.useWatch('new_lines', form) as { variant_id?: number }[] | undefined;
+  const newLines = Form.useWatch('new_lines', form) as Record<string, number | undefined>[] | undefined;
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
+  const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
   const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
   const canOverride = can('sales.order.price_override');
+  const isMobile = useIsMobile();
+  const exchangeWarehouseId = origin?.warehouse_id ?? detail?.warehouse_id ?? null;
+
+  const existingNewQuantities = useMemo(() => {
+    const map: Record<number, number> = {};
+    for (const l of newLines ?? []) {
+      const vid = Number(l?.variant_id);
+      if (vid) map[vid] = (map[vid] ?? 0) + Number(l?.qty ?? 0);
+    }
+    return map;
+  }, [newLines]);
+
+  const newLinesSummary = useMemo(() => {
+    const rows = newLines ?? [];
+    let totalQty = 0;
+    let subtotal = 0;
+    let overStockCount = 0;
+    for (const l of rows) {
+      const vid = Number(l?.variant_id);
+      const qty = Number(l?.qty ?? 0);
+      const price = Number(l?.unit_price ?? 0);
+      totalQty += qty;
+      subtotal += qty * price;
+      const avail = variantMeta[vid]?.available_qty ?? null;
+      if (avail != null && qty > Number(avail)) overStockCount += 1;
+    }
+    return { lineCount: rows.length, totalQty, subtotal, overStockCount };
+  }, [newLines, variantMeta]);
 
   const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
@@ -231,6 +248,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     setPicks(Object.fromEntries((d?.lines ?? []).filter((l) => l.origin_line_id != null).map((l) => [l.origin_line_id, {
       qty: Number(l.qty), item_condition: l.item_condition, lot_id: l.lot_id ?? undefined, serial_nos: l.serial_nos ?? [],
     }])));
+    return o;
   };
 
   const fill = async (d: ReturnDetail) => {
@@ -242,6 +260,10 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
         variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
       })) });
       remember(await fetchVariants([...new Set(out.map((l) => l.variant_id))]));
+      setVariantMeta((m) => ({
+        ...m,
+        ...Object.fromEntries(out.map((l) => [l.variant_id, { ...m[l.variant_id], image_thumb_url: l.image_thumb_url }])),
+      }));
     }
     if (d.status === 'DRAFT') await loadOrigin(d.origin_id, d).catch(() => setOrigin(null));
   };
@@ -250,10 +272,11 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     setOrigin(null);
     setSelectedOrder(null);
     setOrderPickerOpen(false);
+    setProductPickerOpen(false);
     setPicks({});
     if (id === 'new') {
       setDetail(null);
-      form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom, ...(exchange ? { new_lines: [{}] } : {}) });
+      form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom, ...(exchange ? { new_lines: [] } : {}) });
       if (originFrom) await loadOrigin(originFrom).catch((e) => message.error(problemOf(e).title));
     } else {
       await fill((await api.get<ReturnDetail>(`/returns/${id}`)).data);
@@ -265,12 +288,19 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     setDetail(null);
     setSelectedOrder(null);
     setOrderPickerOpen(false);
+    setProductPickerOpen(false);
   };
   const handleSelectOrder = (o: SalesOrderPickerItem) => {
     setSelectedOrder({ id: o.id, code: o.code, customer_name: o.customer_name });
     form.setFieldValue('origin_id', o.id);
     setPicks({});
-    loadOrigin(o.id).catch((e) => { setOrigin(null); fail(e); });
+    loadOrigin(o.id)
+      .then(async (loaded) => {
+        if (!exchange) return;
+        const rows = (form.getFieldValue('new_lines') as unknown[] | undefined) ?? [];
+        await Promise.all(rows.map((_, i) => loadPrice(i, loaded.partner_id)));
+      })
+      .catch((e) => { setOrigin(null); fail(e); });
   };
   const handleClearOrder = () => {
     setSelectedOrder(null);
@@ -338,13 +368,57 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const docLink = (path: string, id: number | null, code: string | null) =>
     id ? <a onClick={() => navigate(`${path}?open=${id}`)}>{code}</a> : null;
   /** Giá theo bảng giá hiện hành của khách cho dòng hàng giao mới. */
-  const loadPrice = async (row: number) => {
+  const loadPrice = async (row: number, partnerIdOverride?: number) => {
     const l = form.getFieldValue(['new_lines', row]) as Record<string, number> | undefined;
     if (!l?.variant_id || !l.unit_id) return;
-    const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
-      params: { partner_id: origin?.partner_id ?? detail?.partner_id, variant_id: l.variant_id, unit_id: l.unit_id },
-    });
-    form.setFieldValue(['new_lines', row, 'unit_price'], Number(data.price));
+    try {
+      const { data } = await api.get<{ price: string }>('/price-lists/resolve', {
+        params: {
+          partner_id: partnerIdOverride ?? origin?.partner_id ?? detail?.partner_id ?? undefined,
+          variant_id: l.variant_id,
+          unit_id: l.unit_id,
+        },
+      });
+      form.setFieldValue(['new_lines', row, 'unit_price'], Number(data.price));
+    } catch {
+      /* Giữ nguyên đơn giá niêm yết nếu chưa có cấu hình bảng giá / ĐVT quy đổi */
+    }
+  };
+
+  const handleAddNewProducts = async (pickedItems: PickedProduct[]) => {
+    if (pickedItems.length === 0) return;
+    remember(pickedItems.map((p) => p.variant));
+    setVariantMeta((m) => ({
+      ...m,
+      ...Object.fromEntries(pickedItems.map((p) => [p.variant.id, {
+        image_thumb_url: p.variant.image_thumb_url,
+        available_qty: p.variant.available_qty,
+      }])),
+    }));
+
+    const current = [...((form.getFieldValue('new_lines') as Record<string, unknown>[] | undefined) ?? [])];
+    const priceRows: number[] = [];
+
+    for (const item of pickedItems) {
+      const idx = current.findIndex(
+        (l) => Number(l?.variant_id) === item.variant.id && Number(l?.unit_id) === item.unit_id,
+      );
+      if (idx >= 0) {
+        current[idx] = { ...current[idx], qty: Number(current[idx].qty ?? 0) + item.qty };
+      } else {
+        const nextIdx = current.length;
+        current.push({
+          variant_id: item.variant.id,
+          unit_id: item.unit_id,
+          qty: item.qty,
+          unit_price: Number(item.variant.list_price),
+        });
+        priceRows.push(nextIdx);
+      }
+    }
+
+    form.setFieldValue('new_lines', current);
+    await Promise.all(priceRows.map((row) => loadPrice(row)));
   };
 
   return (
@@ -454,7 +528,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   title: 'Sản phẩm',
                   key: 'product',
                   width: 280,
-                  render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                  render: (_, l) => <ProductLineCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                 },
                 { title: 'ĐVT', dataIndex: 'unit_name', width: 80 },
                 { title: 'Lô', dataIndex: 'lot_no', width: 110 },
@@ -479,7 +553,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                       title: 'Sản phẩm',
                       key: 'product',
                       width: 280,
-                      render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                      render: (_, l) => <ProductLineCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                     },
                     { title: 'ĐVT', dataIndex: 'unit_name', width: 80 },
                     { title: 'SL', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
@@ -560,7 +634,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                     title: 'Sản phẩm',
                     key: 'product',
                     width: 260,
-                    render: (_, l) => <ProductCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
+                    render: (_, l) => <ProductLineCell sku={l.sku} name={l.variant_name} imageUrl={l.image_thumb_url} />,
                   },
                   { title: 'ĐVT', dataIndex: 'unit_name', width: 70 },
                   { title: kind !== 'supplier' ? 'SL bán' : 'SL nhập', dataIndex: 'qty', width: 90, align: 'right', render: fmtNumber },
@@ -590,42 +664,239 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
               <Typography.Text type="secondary">Chọn {t.origin.toLowerCase()} để hiện các dòng còn trả được.</Typography.Text>
             )}
             {exchange && (
-              <>
-                <Typography.Title level={5} className="miho-mt-4">Hàng giao mới (giá theo bảng giá hiện hành)</Typography.Title>
-                <Form.List name="new_lines">
-                  {(fields, { add, remove }) => (
-                    <>
-                      {fields.map((f) => {
-                        const v = variants[newLines?.[f.name]?.variant_id as number];
-                        return (
-                          <Space key={f.key} align="start" className="miho-flex">
-                            <Form.Item name={[f.name, 'variant_id']} rules={[{ required: true, message: 'Chọn SKU' }]}>
-                              <VariantSelect width={360} onPicked={(p) => {
-                                remember([p]);
-                                const unit = p.units?.find((u) => u.is_default_sale) ?? p.units?.find((u) => u.is_base);
-                                form.setFieldValue(['new_lines', f.name, 'unit_id'], unit?.unit_id);
-                                loadPrice(f.name).catch(fail);
-                              }} />
-                            </Form.Item>
-                            <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
-                              <Select placeholder="ĐVT" className="miho-w-100" onChange={() => setTimeout(() => loadPrice(f.name).catch(fail))}
-                                options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))} />
-                            </Form.Item>
-                            <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
-                              <InputNumber<number> min={0} placeholder="SL" className="miho-w-100" />
-                            </Form.Item>
-                            <Form.Item name={[f.name, 'unit_price']}
-                              tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}>
-                              <InputNumber<number> min={0} placeholder="Đơn giá" className="miho-w-140" disabled={!canOverride || !editable} />
-                            </Form.Item>
-                            {editable && <MinusCircle className="miho-form-row-action" onClick={() => remove(f.name)} />}
-                          </Space>
-                        );
-                      })}
-                      {editable && <Button type="dashed" icon={<Plus />} onClick={() => add({})}>Thêm hàng giao mới</Button>}
-                    </>
+              <div className="miho-mt-4">
+                <FormSection
+                  title="Hàng giao mới"
+                  description="Chọn sản phẩm giao mới cho khách (giá theo bảng giá hiện hành)"
+                  icon={<Package weight="duotone" />}
+                  extra={editable && (
+                    <Button type="primary" icon={<Plus size={15} />} onClick={() => setProductPickerOpen(true)}>
+                      Chọn sản phẩm
+                    </Button>
                   )}
-                </Form.List>
+                >
+                  <Form.List
+                    name="new_lines"
+                    rules={[{
+                      validator: async (_, val) => {
+                        if (!Array.isArray(val) || val.length === 0) {
+                          throw new Error('Vui lòng chọn ít nhất 1 sản phẩm giao mới');
+                        }
+                      },
+                    }]}
+                  >
+                    {(fields, { remove }, { errors }) => (
+                      <>
+                        {fields.length === 0 ? (
+                          <div className="miho-order-lines-frame">
+                            <div className="miho-order-lines-empty">
+                              <EmptyState
+                                description="Chưa có sản phẩm giao mới. Bấm Chọn sản phẩm để tìm kiếm, lọc theo danh mục và thêm nhiều mặt hàng cùng lúc."
+                                actionLabel={editable ? 'Chọn sản phẩm' : undefined}
+                                onAction={editable ? () => setProductPickerOpen(true) : undefined}
+                              />
+                            </div>
+                          </div>
+                        ) : !isMobile ? (
+                          <div className="miho-order-lines-frame">
+                            <table className="miho-order-lines-table">
+                              <thead>
+                                <tr>
+                                  <th className="miho-order-lines-col-idx">#</th>
+                                  <th className="miho-order-lines-col-product">Sản phẩm / SKU</th>
+                                  <th className="miho-order-lines-col-unit">ĐVT</th>
+                                  <th className="miho-order-lines-col-qty">Số lượng</th>
+                                  <th className="miho-order-lines-col-price">Đơn giá</th>
+                                  <th className="miho-order-lines-col-total">Thành tiền</th>
+                                  {editable && <th className="miho-order-lines-col-act" aria-label="Thao tác" />}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {fields.map((f, i) => {
+                                  const lineVal = newLines?.[f.name];
+                                  const vid = Number(lineVal?.variant_id);
+                                  const v = variants[vid];
+                                  const meta = variantMeta[vid];
+                                  const detailOutLines = detail?.lines.filter((l) => l.origin_line_id == null);
+                                  const detailLine = detailOutLines?.[i]?.variant_id === vid ? detailOutLines[i] : undefined;
+                                  const avail = meta?.available_qty ?? null;
+                                  const qty = Number(lineVal?.qty ?? 0);
+                                  const price = Number(lineVal?.unit_price ?? 0);
+                                  const overStock = avail != null && qty > Number(avail);
+                                  const lineAmount = qty * price;
+
+                                  return (
+                                    <tr key={f.key}>
+                                      <td className="miho-order-lines-col-idx tabular-nums">{i + 1}</td>
+                                      <td className="miho-order-lines-col-product">
+                                        <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                          <Input />
+                                        </Form.Item>
+                                        <ProductLineCell
+                                          sku={v?.code ?? detailLine?.sku ?? ''}
+                                          name={v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}
+                                          imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                          extra={avail != null ? (
+                                            <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
+                                              · Tồn: {fmtNumber(avail)}
+                                            </span>
+                                          ) : undefined}
+                                        />
+                                      </td>
+                                      <td className="miho-order-lines-col-unit">
+                                        <Form.Item name={[f.name, 'unit_id']} rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                          <Select
+                                            placeholder="ĐVT"
+                                            suffixIcon={SELECT_SUFFIX_ICON}
+                                            className="miho-w-full"
+                                            onChange={() => window.setTimeout(() => loadPrice(f.name), 0)}
+                                            options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                          />
+                                        </Form.Item>
+                                      </td>
+                                      <td className="miho-order-lines-col-qty">
+                                        <Form.Item name={[f.name, 'qty']} rules={[{ required: true, message: 'Nhập SL' }]}>
+                                          <InputNumber<number> min={1} placeholder="SL" className="miho-w-full miho-num-right tabular-nums" />
+                                        </Form.Item>
+                                      </td>
+                                      <td className="miho-order-lines-col-price">
+                                        <Form.Item
+                                          name={[f.name, 'unit_price']}
+                                          tooltip={canOverride ? undefined : 'Giá theo bảng giá; cần quyền sửa giá để đổi'}
+                                        >
+                                          <InputNumber<number>
+                                            min={0}
+                                            placeholder="Đơn giá"
+                                            className="miho-w-full miho-num-right tabular-nums"
+                                            disabled={!canOverride || !editable}
+                                            {...money}
+                                          />
+                                        </Form.Item>
+                                      </td>
+                                      <td className="miho-order-lines-col-total tabular-nums">
+                                        {fmtNumber(lineAmount)}
+                                      </td>
+                                      {editable && (
+                                        <td className="miho-order-lines-col-act">
+                                          <Tooltip title="Xoá dòng sản phẩm">
+                                            <Button
+                                              type="text"
+                                              size="small"
+                                              danger
+                                              icon={<Trash size={15} />}
+                                              aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                              onClick={() => remove(f.name)}
+                                            />
+                                          </Tooltip>
+                                        </td>
+                                      )}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className="miho-order-lines-mobile">
+                            {fields.map((f, i) => {
+                              const lineVal = newLines?.[f.name];
+                              const vid = Number(lineVal?.variant_id);
+                              const v = variants[vid];
+                              const meta = variantMeta[vid];
+                              const detailOutLines = detail?.lines.filter((l) => l.origin_line_id == null);
+                              const detailLine = detailOutLines?.[i]?.variant_id === vid ? detailOutLines[i] : undefined;
+                              const avail = meta?.available_qty ?? null;
+                              const qty = Number(lineVal?.qty ?? 0);
+                              const price = Number(lineVal?.unit_price ?? 0);
+                              const lineAmount = qty * price;
+
+                              return (
+                                <div key={f.key} className="miho-order-line-card">
+                                  <Form.Item name={[f.name, 'variant_id']} hidden rules={[{ required: true, message: 'Thiếu SKU' }]}>
+                                    <Input />
+                                  </Form.Item>
+                                  <div className="miho-order-line-card-head">
+                                    <ProductLineCell
+                                      sku={v?.code ?? detailLine?.sku ?? ''}
+                                      name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
+                                      imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
+                                      extra={avail != null ? <span className="tabular-nums">· Tồn: {fmtNumber(avail)}</span> : undefined}
+                                    />
+                                    {editable && (
+                                      <Button
+                                        type="text"
+                                        size="small"
+                                        danger
+                                        icon={<Trash size={16} />}
+                                        aria-label={`Xoá ${v?.name ?? 'sản phẩm'}`}
+                                        onClick={() => remove(f.name)}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="miho-order-line-card-grid">
+                                    <Form.Item name={[f.name, 'unit_id']} label="ĐVT" rules={[{ required: true, message: 'Chọn ĐVT' }]}>
+                                      <Select
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        onChange={() => window.setTimeout(() => loadPrice(f.name), 0)}
+                                        options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                      />
+                                    </Form.Item>
+                                    <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
+                                      <InputNumber<number> min={1} className="miho-w-full miho-num-right tabular-nums" />
+                                    </Form.Item>
+                                    <Form.Item name={[f.name, 'unit_price']} label="Đơn giá">
+                                      <InputNumber<number>
+                                        min={0}
+                                        className="miho-w-full miho-num-right tabular-nums"
+                                        disabled={!canOverride || !editable}
+                                        {...money}
+                                      />
+                                    </Form.Item>
+                                  </div>
+                                  <div className="miho-order-line-card-total">
+                                    <span>Thành tiền</span>
+                                    <b className="tabular-nums">{fmtNumber(lineAmount)}</b>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <Form.ErrorList errors={errors} />
+                      </>
+                    )}
+                  </Form.List>
+
+                  {newLinesSummary.lineCount > 0 && (
+                    <div className="miho-order-summary-grid">
+                      <div className="miho-order-summary-notes">
+                        <div className="tabular-nums">
+                          Tổng cộng: <b>{newLinesSummary.lineCount}</b> mặt hàng · <b>{fmtNumber(newLinesSummary.totalQty)}</b> sản phẩm
+                        </div>
+                        {newLinesSummary.overStockCount > 0 && (
+                          <Typography.Text type="danger">
+                            <WarningCircle size={14} weight="fill" /> Có {newLinesSummary.overStockCount} dòng có số lượng vượt tồn khả dụng tại kho xuất.
+                          </Typography.Text>
+                        )}
+                        {editable && (
+                          <div>
+                            <Button size="small" icon={<Plus size={14} />} onClick={() => setProductPickerOpen(true)}>
+                              Thêm sản phẩm khác
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="miho-order-summary-card">
+                        <div className="miho-order-summary-row">
+                          <span>Tạm tính hàng giao mới (chưa VAT)</span>
+                          <span className="miho-order-summary-value tabular-nums">{fmtNumber(newLinesSummary.subtotal)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </FormSection>
+
                 {detail && (
                   <Alert type="info" showIcon className="miho-mt-3"
                     message={`Lần lưu gần nhất: hàng giao mới ${fmtNumber(detail.new_goods_amount)} (gồm VAT), giá trị hàng trả ${fmtNumber(detail.return_amount)} → ${diffText(detail.difference_amount)}.`} />
@@ -634,7 +905,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                   Xác nhận phiếu sẽ tạo đơn giao đổi đã giữ hàng, theo người nhận / ĐVVC của đơn gốc (đơn gốc COD thì COD chỉ thu phần chênh lệch).
                   Đơn giao đổi đi qua xuất kho và giao vận như đơn thường.
                 </Typography.Paragraph>
-              </>
+              </div>
             )}
           </Form>
         )}
@@ -646,6 +917,19 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           selectedId={selectedOrder?.id ?? originId ?? null}
           onClose={() => setOrderPickerOpen(false)}
           onSelect={handleSelectOrder}
+        />
+      )}
+
+      {exchange && (
+        <ProductPickerPopup
+          open={productPickerOpen}
+          warehouseId={exchangeWarehouseId}
+          existingQuantities={existingNewQuantities}
+          title="Chọn hàng giao mới"
+          confirmText={(count) => (count > 0 ? `Thêm ${count} sản phẩm giao mới` : 'Thêm hàng giao mới')}
+          noWarehouseMessage="Chưa chọn Đơn bán gốc — chọn đơn bán gốc để xem số tồn khả dụng chính xác theo kho của đơn."
+          onClose={() => setProductPickerOpen(false)}
+          onConfirm={handleAddNewProducts}
         />
       )}
 

@@ -30,6 +30,7 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -154,6 +155,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_name: String,
     location_code: Option<String>,
@@ -208,7 +213,7 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     }
     // Phiếu đã duyệt hiện số đã chốt; phiếu đang kiểm tính biến động và đơn giá hiện tại.
     let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
-        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, un.name AS unit_name, loc.code AS location_code,
+        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, un.name AS unit_name, loc.code AS location_code,
                 l.lot_id, lo.lot_no, lo.exp_date, l.stock_status, l.system_qty,
                 IF(c.status = 'APPROVED', l.moves_after_snapshot, {MOVES_AFTER}) AS moves_after_snapshot,
                 l.counted_qty, l.diff_qty, IF(c.status = 'APPROVED', l.unit_cost, ac.unit_cost) AS unit_cost, l.diff_value,
@@ -230,6 +235,7 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     .await?;
     let see_value = user.can("inventory.stock.view_value");
     for l in &mut lines {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
         if header.status != "APPROVED" {
             if let Some(counted) = l.counted_qty {
                 let (diff, value) =

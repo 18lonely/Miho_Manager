@@ -35,6 +35,7 @@ use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require
 use crate::error::{ApiError, ApiResult};
 use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -302,6 +303,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_id: u64,
     unit_name: String,
@@ -444,8 +449,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if header.source_return_id.is_some() {
         header.exchange_credit = exchange_credit(&state.db, id, header.total_amount).await?;
     }
-    let mut lines: Vec<LineOut> = sqlx::query_as(
-        "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, l.unit_id, u.name AS unit_name,
+    let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
+        "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, l.unit_id, u.name AS unit_name,
                 (SELECT bu.name FROM product_units pu JOIN units bu ON bu.id = pu.unit_id
                   WHERE pu.product_id = p.id AND pu.is_base = 1 LIMIT 1) AS base_unit_name,
                 l.factor, l.qty, l.base_qty, l.list_price, l.unit_price, l.discount_type, l.discount_value, l.discount_amount,
@@ -456,10 +461,13 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
            JOIN products p ON p.id = v.product_id
            JOIN units u ON u.id = l.unit_id
           WHERE l.order_id = ? ORDER BY l.line_no",
-    )
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    for l in lines.iter_mut() {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
+    }
     if matches!(header.status.as_str(), "DRAFT" | "PENDING_APPROVAL") {
         let today = vn_date(Utc::now());
         for l in lines.iter_mut() {

@@ -1129,6 +1129,21 @@
   font-weight: 500;
   color: var(--text-primary);
   line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-product-line-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-product-line-link:hover .miho-order-line-name {
+    color: var(--color-primary);
+  }
 }
 
 .miho-order-line-sub {
@@ -1294,11 +1309,12 @@
   word-break: break-word;
 }
 
-/* Bảng dòng sản phẩm có ảnh trong phiếu trả: đồng bộ padding trên/dưới với .miho-order-lines-table */
+/* Mọi bảng chứa ProductLineCell (tồn kho, chi tiết đơn/phiếu, phiếu trả): đồng bộ padding dọc thoáng và căn giữa */
+.ant-table-wrapper .ant-table-tbody > tr:has(.miho-order-line-product) > td,
 .ant-table-wrapper.miho-return-lines-table .ant-table-tbody > tr > td {
   height: auto;
-  padding-top: var(--space-3) !important;
-  padding-bottom: var(--space-3) !important;
+  padding-top: var(--space-2) !important;
+  padding-bottom: var(--space-2) !important;
   vertical-align: middle;
 }
 
@@ -1377,7 +1393,7 @@
 /* Bảng phụ trong popup chi tiết: giữ khoảng thở rõ giữa cột số căn phải và cột chữ liền kề */
 .miho-detail-table .ant-table-thead > tr > th,
 .miho-detail-table .ant-table-tbody > tr > td {
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-3) !important;
 }
 
 @media (max-width: 767px) {

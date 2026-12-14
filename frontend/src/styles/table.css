@@ -20,6 +20,7 @@
   --miho-cell-px: var(--space-3);
 }
 
+.miho-dt-root[data-size='large'] .ant-table-wrapper,
 .ant-table-wrapper .ant-table-large {
   --miho-row-h: 56px;
   --miho-head-h: 48px;
@@ -41,6 +42,10 @@
 }
 
 /* Heading tinh gọn: nền cực dịu, chữ medium muted, chỉ viền ngang mảnh */
+.ant-table-wrapper .ant-table-thead > tr > th:not(.ant-table-cell-fix-left):not(.ant-table-cell-fix-right) {
+  position: relative;
+}
+
 .ant-table-wrapper .ant-table-thead > tr > th,
 .ant-table-wrapper .ant-table-thead > tr > td {
   height: var(--miho-head-h);
@@ -296,14 +301,14 @@
   }
 }
 
-/* Hàng được chọn: nền phủ hồng dịu xuyên suốt hàng */
+/* Hàng được chọn: nền đặc pha từ bề mặt để cột ghim (fixed left/right) không xuyên chữ khi cuộn ngang */
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {
-  background: var(--color-primary-soft) !important;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-surface)) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected:hover > td {
-    background: var(--bg-hover) !important;
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--bg-surface)) !important;
   }
 }
 
@@ -581,6 +586,7 @@
 
 /* Popover cài đặt cột & mật độ dòng */
 .miho-dt-settings-panel {
+  position: relative;
   width: 340px;
   display: flex;
   flex-direction: column;
@@ -628,9 +634,11 @@
   flex-shrink: 0;
 }
 
-/* Không cắt dấu 3 chấm (...) ở cột icon cài đặt và cột mở rộng dòng */
+/* Không cắt dấu 3 chấm (...) ở cột icon cài đặt, cột thao tác và cột mở rộng dòng */
 .ant-table-wrapper th.miho-dt-settings-col,
 .ant-table-wrapper td.miho-dt-settings-col,
+.ant-table-wrapper th.miho-dt-action-col,
+.ant-table-wrapper td.miho-dt-action-col,
 .ant-table-wrapper .ant-table-row-expand-icon-cell {
   text-overflow: clip !important;
   padding-inline: var(--space-1) !important;
@@ -666,8 +674,8 @@
 .miho-col-resizer {
   position: absolute;
   top: 0;
-  right: -4px;
-  width: 9px;
+  right: 0;
+  width: 8px;
   height: 100%;
   cursor: col-resize;
   z-index: 6;
@@ -680,7 +688,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
+  right: 1px;
   width: 2px;
   border-radius: var(--radius-pill);
   background: transparent;

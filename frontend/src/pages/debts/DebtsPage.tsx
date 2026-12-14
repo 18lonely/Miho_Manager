@@ -168,19 +168,21 @@ export default function DebtsPage({ side }: { side: Side }) {
   const l = ledger.data;
 
   return (
-    <Card title={t.title}>
+    <Card
+      title={t.title}
+      extra={can('debt.opening.create') && (
+        <Space wrap>
+          <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
+          <Button type="primary" icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
+            Nhập số dư đầu kỳ
+          </Button>
+        </Space>
+      )}
+    >
       <FilterBar
         placeholder="Tìm mã, tên, SĐT đối tác"
         onSearch={(v) => { setQ(v); setPage(1); }}
         onReload={() => summary.refetch()}
-        extra={can('debt.opening.create') && (
-          <Space wrap>
-            <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
-            <Button icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
-              Nhập số dư đầu kỳ
-            </Button>
-          </Space>
-        )}
       >
         <Checkbox checked={onlyOpen} onChange={(e) => { setOnlyOpen(e.target.checked); setPage(1); }}>Chỉ đối tác còn số dư</Checkbox>
       </FilterBar>

@@ -174,7 +174,6 @@ function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: Resiza
       ref={ref}
       title={title}
       onMouseEnter={handleMouseEnter}
-      style={{ ...rest.style, position: 'relative' }}
     >
       {rest.children}
       <span
@@ -219,6 +218,44 @@ function EllipsisBodyCell({ title, onMouseEnter, ...rest }: TdHTMLAttributes<HTM
 }
 
 /**
+ * Nút mở Popover "Cài đặt bảng" có state `open` cục bộ theo từng instance.
+ * Tránh lỗi đóng Popover khi Ant Design Table (`scroll.y`) nhân bản `title` vào `.ant-table-measure-row`.
+ */
+function TableSettingsTrigger({ content }: { content: ReactNode }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomRight"
+      title="Cài đặt bảng"
+      content={open ? content : null}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <Tooltip title="Cài đặt cột & mật độ" open={open ? false : undefined}>
+        <Button
+          type="text"
+          size="small"
+          className="miho-dt-settings-btn"
+          icon={<SlidersHorizontal />}
+          aria-label="Cài đặt cột"
+        />
+      </Tooltip>
+    </Popover>
+  );
+}
+
+/**
  * Bảng dữ liệu dùng chung của Miho Manager:
  * - Desktop: khung phân cấp rõ Heading/Value/Summary/Footer, kéo kích thước cột tự do có đường gióng 60fps,
  *   cố định 1 dòng + cắt dấu 3 chấm (...) kèm tooltip khi tràn, khóa đúng 1 màn hình với footer luôn ghim đáy.
@@ -246,20 +283,10 @@ export default function DataTable<T extends object>({
   const frameRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const [bodyHeight, setBodyHeight] = useState<number>(360);
   const [scrolled, setScrolled] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
-  // Đóng Popover Cài đặt bảng khi nhấn phím Esc
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen]);
 
   // Phân trang nội bộ khi caller truyền pagination={undefined} (client-side) nhưng vẫn cần hiển thị trên footer cố định
   const [localPage, setLocalPage] = useState(1);
@@ -459,12 +486,16 @@ export default function DataTable<T extends object>({
     return sum;
   }, [shown, props.rowSelection, props.expandable]);
 
-  const ids = ordered.map((b) => b.id);
+  const pinRank = (p: Pin) => (p === 'left' ? 0 : p === 'right' ? 2 : 1);
+  const panelItems = [...ordered].sort(
+    (a, b) => pinRank(pinOf(a.id, a.col)) - pinRank(pinOf(b.id, b.col)),
+  );
   const move = (id: string, d: -1 | 1) => {
-    const next = [...ids];
+    const next = panelItems.map((b) => b.id);
     const i = next.indexOf(id);
     const j = i + d;
-    if (j < 0 || j >= next.length) return;
+    if (i < 0 || j < 0 || j >= next.length) return;
+    if (pinOf(panelItems[i].id, panelItems[i].col) !== pinOf(panelItems[j].id, panelItems[j].col)) return;
     [next[i], next[j]] = [next[j], next[i]];
     update({ order: next });
   };
@@ -475,12 +506,14 @@ export default function DataTable<T extends object>({
     update({ hidden: [...h] });
   };
 
+  const resolvedSize: Density = saved.size ?? (sizeProp as Density | undefined) ?? 'middle';
+
   const panel = (
-    <div className="miho-dt-settings-panel">
+    <div ref={panelRef} className="miho-dt-settings-panel">
       <div className="miho-dt-settings-head">
         <Segmented<Density>
           size="small"
-          value={saved.size ?? (sizeProp as Density | undefined) ?? 'middle'}
+          value={resolvedSize}
           options={[
             { value: 'small', label: 'Gọn' },
             { value: 'middle', label: 'Vừa' },
@@ -493,46 +526,52 @@ export default function DataTable<T extends object>({
         </Button>
       </div>
       <div className="miho-dt-settings-list">
-        {ordered.map(({ id, col }, i) => (
-          <div key={id} className="miho-dt-settings-row">
-            <Checkbox
-              checked={!hidden.has(id)}
-              disabled={!hidden.has(id) && visible.length <= 1}
-              onChange={(e) => toggle(id, e.target.checked)}
-            />
-            <Typography.Text ellipsis className="miho-dt-settings-label">
-              {colLabel(col, id)}
-            </Typography.Text>
-            <Button
-              size="small"
-              type="text"
-              icon={<ArrowUp />}
-              aria-label="Di chuyển lên"
-              disabled={i === 0}
-              onClick={() => move(id, -1)}
-            />
-            <Button
-              size="small"
-              type="text"
-              icon={<ArrowDown />}
-              aria-label="Di chuyển xuống"
-              disabled={i === ordered.length - 1}
-              onClick={() => move(id, 1)}
-            />
-            <Select<Pin>
-              size="small"
-              className="miho-dt-settings-pin"
-              value={pinOf(id, col)}
-              options={[
-                { value: 'none', label: 'Không ghim' },
-                { value: 'left', label: 'Ghim trái' },
-                { value: 'right', label: 'Ghim phải' },
-              ]}
-              popupMatchSelectWidth={false}
-              onChange={(p) => update({ fixed: { ...saved.fixed, [id]: p } })}
-            />
-          </div>
-        ))}
+        {panelItems.map(({ id, col }, i) => {
+          const pin = pinOf(id, col);
+          const canMoveUp = i > 0 && pinOf(panelItems[i - 1].id, panelItems[i - 1].col) === pin;
+          const canMoveDown = i < panelItems.length - 1 && pinOf(panelItems[i + 1].id, panelItems[i + 1].col) === pin;
+          return (
+            <div key={id} className="miho-dt-settings-row">
+              <Checkbox
+                checked={!hidden.has(id)}
+                disabled={!hidden.has(id) && visible.length <= 1}
+                onChange={(e) => toggle(id, e.target.checked)}
+              />
+              <Typography.Text ellipsis className="miho-dt-settings-label">
+                {colLabel(col, id)}
+              </Typography.Text>
+              <Button
+                size="small"
+                type="text"
+                icon={<ArrowUp />}
+                aria-label="Di chuyển lên"
+                disabled={!canMoveUp}
+                onClick={() => move(id, -1)}
+              />
+              <Button
+                size="small"
+                type="text"
+                icon={<ArrowDown />}
+                aria-label="Di chuyển xuống"
+                disabled={!canMoveDown}
+                onClick={() => move(id, 1)}
+              />
+              <Select<Pin>
+                size="small"
+                className="miho-dt-settings-pin"
+                value={pin}
+                options={[
+                  { value: 'none', label: 'Không ghim' },
+                  { value: 'left', label: 'Ghim trái' },
+                  { value: 'right', label: 'Ghim phải' },
+                ]}
+                popupMatchSelectWidth={false}
+                getPopupContainer={() => panelRef.current ?? document.body}
+                onChange={(p) => update({ fixed: { ...saved.fixed, [id]: p } })}
+              />
+            </div>
+          );
+        })}
       </div>
       <span className="miho-dt-settings-hint">
         Kéo cạnh phải tiêu đề cột để đổi độ rộng; nhấp đúp để đặt lại.
@@ -547,26 +586,7 @@ export default function DataTable<T extends object>({
     className: 'miho-dt-settings-col',
     fixed: pinnedRight ? 'right' : undefined,
     ellipsis: false,
-    title: (
-      <Popover
-        trigger="click"
-        placement="bottomRight"
-        title="Cài đặt bảng"
-        content={panel}
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-      >
-        <Tooltip title="Cài đặt cột & mật độ" open={settingsOpen ? false : undefined}>
-          <Button
-            type="text"
-            size="small"
-            className="miho-dt-settings-btn"
-            icon={<SlidersHorizontal />}
-            aria-label="Cài đặt cột"
-          />
-        </Tooltip>
-      </Popover>
-    ),
+    title: <TableSettingsTrigger content={panel} />,
     render: () => null,
   };
 
@@ -795,7 +815,7 @@ export default function DataTable<T extends object>({
   };
 
   return (
-    <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`}>
+    <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`} data-size={resolvedSize}>
       {mobileSwitcher}
       <div ref={frameRef} className="miho-dt-frame" data-scrolled={scrolled}>
         <div ref={slotRef} className="miho-dt-body-slot">
@@ -807,7 +827,7 @@ export default function DataTable<T extends object>({
             footer={undefined}
             tableLayout="fixed"
             summary={summary}
-            size={saved.size ?? sizeProp ?? 'middle'}
+            size={resolvedSize}
             scroll={resolvedScroll}
             components={{
               ...props.components,

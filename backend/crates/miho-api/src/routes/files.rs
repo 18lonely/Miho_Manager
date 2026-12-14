@@ -67,6 +67,13 @@ pub(crate) fn thumb_url(state: &AppState, id: u64) -> String {
     format!("{}&size=200", signed_url(state, id))
 }
 
+/// Biểu thức SQL lấy `file_id` ảnh đại diện của SKU `v` (ưu tiên ảnh riêng của SKU, không có thì lấy ảnh chính của sản phẩm).
+pub(crate) const VARIANT_IMAGE_FILE_ID_SQL: &str = "COALESCE(
+    (SELECT i.file_id FROM product_images i WHERE i.variant_id = v.id LIMIT 1),
+    (SELECT i.file_id FROM product_images i WHERE i.product_id = v.product_id AND i.variant_id IS NULL
+     ORDER BY i.is_primary DESC, i.sort_order, i.id LIMIT 1)
+) AS image_file_id";
+
 async fn allowed_mimes(state: &AppState) -> ApiResult<Vec<String>> {
     let row: Option<(Value,)> =
         sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = 'upload'")

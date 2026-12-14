@@ -1,0 +1,41 @@
+# Stack riêng cho kiểm thử giao diện Playwright (frontend/e2e), tách hẳn khỏi stack chính:
+# project khác (volume CSDL / MinIO / Redis riêng), subnet khác, chỉ publish web ở 127.0.0.1:8090.
+#
+#   cd deploy
+#   docker compose -p miho-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d
+#   docker compose -p miho-e2e -f docker-compose.yml -f docker-compose.e2e.yml down -v   # xoá sạch dữ liệu thử
+#
+# api / web dùng tag riêng :e2e để build lại cho stack thử (thêm --build khi code đổi) không đụng tag :latest của stack chính.
+# Mật khẩu admin ban đầu cố định cho môi trường thử; các secret khác lấy từ deploy/.env như stack chính.
+
+networks:
+  miho:
+    ipam:
+      config: !override
+        - subnet: 172.29.0.0/16
+
+services:
+  mysql:
+    mem_limit: 1g
+    command: !override
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --innodb-buffer-pool-size=256M
+      - --max-connections=100
+      - --binlog-expire-logs-seconds=86400
+    ports: !reset []
+
+  minio:
+    ports: !reset []
+
+  api:
+    image: miho-api:e2e
+    environment:
+      ADMIN_INITIAL_PASSWORD: E2e-Init-2026
+      TRUSTED_PROXY_CIDR: 172.29.0.0/16
+
+  web:
+    image: miho-web:e2e
+    ports: !override
+      - "127.0.0.1:${E2E_WEB_PORT:-8090}:80"

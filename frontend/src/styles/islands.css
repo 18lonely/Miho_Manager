@@ -77,7 +77,15 @@
   gap: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
-  max-width: calc(100vw - 260px);
+  max-width: calc(100vw - 180px);
+}
+
+@media (max-width: 1366px) {
+  .miho-island-top-nav .miho-island-item {
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+    font-size: 13px;
+  }
 }
 
 .miho-island-top-nav::-webkit-scrollbar {

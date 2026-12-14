@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged, useOptions } from '@/api/hooks';
-import { fmtNumber } from '@/components/common';
+import { SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
@@ -161,7 +161,8 @@ export default function LedgerPage() {
   const ledgerTab = (
     <>
       <div className="miho-ledger-toolbar">
-        <Select className="miho-select-ledger" showSearch optionFilterProp="label" placeholder="Chọn tài khoản (gồm TK con)"
+        <Select className="miho-select-ledger" showSearch optionFilterProp="label" suffixIcon={SELECT_SUFFIX_ICON}
+          placeholder="Chọn tài khoản (gồm TK con)"
           value={account} onChange={setAccount}
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
       </div>

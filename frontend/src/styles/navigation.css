@@ -533,6 +533,11 @@
   .miho-content {
     padding: 12px 12px calc(80px + env(safe-area-inset-bottom, 0px));
   }
+  .miho-subtabs {
+    padding-right: var(--space-6);
+    -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent 100%);
+  }
   .miho-subtab-btn {
     min-height: 44px;
   }

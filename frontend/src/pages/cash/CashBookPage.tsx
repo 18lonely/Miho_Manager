@@ -4,7 +4,7 @@ import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
-import { fmtNumber } from '@/components/common';
+import { SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
@@ -89,11 +89,11 @@ export default function CashBookPage() {
   };
   return (
     <Card title="Sổ quỹ" extra={b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
-      <Space wrap className="miho-mb-3">
-        <Select className="miho-w-280" value={accountId} onChange={setAccount} placeholder="Chọn quỹ"
+      <div className="miho-toolbar-row">
+        <Select className="miho-w-280" value={accountId} onChange={setAccount} suffixIcon={SELECT_SUFFIX_ICON} placeholder="Chọn quỹ"
           options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
         <ResponsiveRangePicker value={range} onChange={setRange} />
-      </Space>
+      </div>
       {b && (
         <Descriptions size="small" bordered column={4} className="miho-mb-3">
           <Descriptions.Item label="Số dư đầu kỳ">{fmtNumber(b.opening)}</Descriptions.Item>

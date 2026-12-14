@@ -26,6 +26,7 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
@@ -242,6 +243,11 @@ struct AllocOut {
     receipt_code: String,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    #[sqlx(default)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     base_qty: Decimal,
     purchase_value: Decimal,
     qty_remaining: Decimal,
@@ -341,24 +347,40 @@ async fn load_detail(state: &AppState, id: u64) -> ApiResult<Detail> {
     .bind(id)
     .fetch_all(&state.db)
     .await?;
-    let allocations: Vec<AllocOut> = if header.status == "DRAFT" {
-        let mut lines: Vec<AllocOut> = sqlx::query_as(LINE_SQL).bind(id).fetch_all(&state.db).await?;
+    let mut allocations: Vec<AllocOut> = if header.status == "DRAFT" {
+        let mut lines: Vec<AllocOut> = sqlx::query_as(&format!(
+            "SELECT l.id AS receipt_line_id, d.code AS receipt_code, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, l.base_qty,
+                    l.total_cost AS purchase_value, COALESCE(cl.qty_remaining, 0) AS qty_remaining
+               FROM landed_cost_receipts r
+               JOIN stock_documents d ON d.id = r.stock_document_id
+               JOIN stock_document_lines l ON l.document_id = d.id
+               JOIN product_variants v ON v.id = l.variant_id
+               LEFT JOIN cost_layers cl ON cl.receipt_line_id = l.id
+              WHERE r.landed_cost_id = ?
+              ORDER BY d.id, l.line_no, l.id",
+        ))
+        .bind(id)
+        .fetch_all(&state.db)
+        .await?;
         preview(&header.basis, header.total_amount, &mut lines);
         lines
     } else {
-        sqlx::query_as(
-            "SELECT a.receipt_line_id, d.code AS receipt_code, v.sku, v.name AS variant_name, l.base_qty, l.total_cost AS purchase_value,
+        sqlx::query_as(&format!(
+            "SELECT a.receipt_line_id, d.code AS receipt_code, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, l.base_qty, l.total_cost AS purchase_value,
                     a.layer_qty_remaining AS qty_remaining, a.basis_value, a.allocated_amount, a.amount_to_inventory, a.amount_to_cogs
                FROM landed_cost_allocations a
                JOIN stock_document_lines l ON l.id = a.receipt_line_id
                JOIN stock_documents d ON d.id = l.document_id
                JOIN product_variants v ON v.id = l.variant_id
               WHERE a.landed_cost_id = ? ORDER BY a.id",
-        )
+        ))
         .bind(id)
         .fetch_all(&state.db)
         .await?
     };
+    for a in allocations.iter_mut() {
+        a.image_thumb_url = a.image_file_id.map(|f| thumb_url(state, f));
+    }
     let journal_codes: Vec<(String,)> = sqlx::query_as(
         "SELECT code FROM journal_entries WHERE source_type = 'LANDED_COST' AND source_id = ? ORDER BY id",
     )

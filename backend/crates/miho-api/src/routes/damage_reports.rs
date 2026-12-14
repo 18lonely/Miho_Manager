@@ -29,7 +29,7 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
-use crate::routes::files::signed_url;
+use crate::routes::files::{signed_url, thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -156,6 +156,10 @@ struct LineOut {
     variant_id: u64,
     sku: String,
     variant_name: String,
+    #[serde(skip)]
+    image_file_id: Option<u64>,
+    #[sqlx(skip)]
+    image_thumb_url: Option<String>,
     tracking_type: String,
     unit_name: String,
     lot_id: Option<u64>,
@@ -199,8 +203,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if !warehouse_allowed(user, header.warehouse_id) {
         return Err(AppError::Forbidden.into());
     }
-    let mut lines: Vec<LineOut> = sqlx::query_as(
-        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, p.tracking_type, un.name AS unit_name, l.lot_id, lo.lot_no,
+    let mut lines: Vec<LineOut> = sqlx::query_as(&format!(
+        "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, un.name AS unit_name, l.lot_id, lo.lot_no,
                 lo.exp_date, l.qty, l.serial_nos, l.reason_id, rv.name AS reason_name, l.file_id, f.original_name AS file_name
            FROM damage_report_lines l
            JOIN product_variants v ON v.id = l.variant_id
@@ -210,11 +214,12 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
            LEFT JOIN lookup_values rv ON rv.id = l.reason_id
            LEFT JOIN files f ON f.id = l.file_id
           WHERE l.report_id = ? ORDER BY l.id",
-    )
+    ))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
     for l in &mut lines {
+        l.image_thumb_url = l.image_file_id.map(|f| thumb_url(state, f));
         l.file_url = l.file_id.map(|f| signed_url(state, f));
     }
     Ok(Detail { header, lines })

@@ -14,7 +14,7 @@ use sqlx::{MySql, QueryBuilder};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
-use crate::routes::files::thumb_url;
+use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -117,7 +117,7 @@ struct VariantQ {
 
 /// SKU đang bán, kèm kiểu theo dõi (lô/serial) và các ĐVT của sản phẩm (để chọn ĐVT trên dòng chứng từ / bảng giá).
 async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Query<VariantQ>) -> ApiResult<Json<Value>> {
-    let mut qb = QueryBuilder::<MySql>::new(
+    let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT JSON_OBJECT('id', v.id, 'code', v.sku, 'name', v.name, 'list_price', v.list_price,
                 'tracking_type', p.tracking_type, 'purchase_tax_rate_id', p.purchase_tax_rate_id,
                 'sale_tax_rate_id', p.sale_tax_rate_id,
@@ -125,10 +125,11 @@ async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
                                                             'is_base', pu.is_base = 1,
                                                             'is_default_purchase', pu.is_default_purchase = 1,
                                                             'is_default_sale', pu.is_default_sale = 1))
-                            FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = v.product_id))
+                            FROM product_units pu JOIN units u ON u.id = pu.unit_id WHERE pu.product_id = v.product_id)),
+                {VARIANT_IMAGE_FILE_ID_SQL}
            FROM product_variants v JOIN products p ON p.id = v.product_id
           WHERE (v.is_active = 1 AND p.is_active = 1",
-    );
+    ));
     if let Some(s) = non_empty(p.q.as_deref()) {
         qb.push(" AND (v.search_text LIKE ")
             .push_bind(like_pattern(&normalize_search(s)))
@@ -158,8 +159,20 @@ async fn variants(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
         qb.push(") DESC, ");
     }
     qb.push("v.sku LIMIT ").push_bind(50 + ids.len() as u64);
-    let rows: Vec<(Value,)> = qb.build_query_as().fetch_all(&state.db).await?;
-    Ok(Json(json!({ "items": rows.into_iter().map(|(v,)| v).collect::<Vec<_>>() })))
+    let rows: Vec<(Value, Option<u64>)> = qb.build_query_as().fetch_all(&state.db).await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(mut v, image_file_id)| {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert(
+                    "image_thumb_url".into(),
+                    image_file_id.map(|f| Value::String(thumb_url(&state, f))).unwrap_or(Value::Null),
+                );
+            }
+            v
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
 }
 
 #[derive(Deserialize)]

@@ -120,12 +120,14 @@ export default function UsersPage() {
   };
 
   return (
-    <Card title="Người dùng">
+    <Card
+      title="Người dùng"
+      extra={can('admin.user.create') && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
+    >
       <FilterBar
-        placeholder="Tìm tên đăng nhập, họ tên, email, SĐT"
+        placeholder="Tìm tài khoản, họ tên, email, SĐT"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
-        extra={can('admin.user.create') && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm người dùng</Button>}
       >
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           onChange={(status) => { setFilters((f) => ({ ...f, status })); setPage(1); }}
@@ -152,7 +154,7 @@ export default function UsersPage() {
           { title: 'Trạng thái', key: 'st', width: 170, render: (_, r) => status(r) },
           { title: 'Đăng nhập gần nhất', dataIndex: 'last_login_at', width: 160, render: fmtDateTime },
           {
-            key: 'a', width: 56, align: 'center', ellipsis: false,
+            key: 'a', width: 56, align: 'center', ellipsis: false, className: 'miho-dt-action-col',
             render: (_, r) => {
               const isTempLocked = Boolean(r.locked_until && new Date(r.locked_until) > new Date());
               const items = [
