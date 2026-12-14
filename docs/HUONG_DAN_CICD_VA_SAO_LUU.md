@@ -50,7 +50,7 @@ Ghi chú:
 
 ### 3.2 Script `deploy/deploy.ps1`
 
-File [deploy/deploy.ps1](../deploy/deploy.ps1) nằm trong repo, nên máy chủ nhận bản mới của chính nó qua lần deploy. Tham số đầu file: `-Repo` (mặc định `D:\MihoManager`), `-LogDir` (mặc định `D:\MihoManager-logs`, tự tạo), `-Force`.
+File [deploy/deploy.ps1](../deploy/deploy.ps1) nằm trong repo, nên máy chủ nhận bản mới của chính nó qua lần deploy. Tham số đầu file: `-Repo` (mặc định: thư mục repo chứa chính script, vd `D:\MihoManager`), `-LogDir` (mặc định: cạnh repo, thêm hậu tố `-logs`, vd `D:\MihoManager-logs`, tự tạo), `-Force`.
 
 File lưu UTF-8 **có BOM**: PowerShell 5.1 đọc file không BOM theo mã ANSI, làm hỏng chữ tiếng Việt trong log. Sửa file bằng editor thì giữ nguyên mã hoá này.
 

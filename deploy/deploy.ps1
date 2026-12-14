@@ -2,9 +2,10 @@
 # Task Scheduler chạy mỗi 5 phút; không có gì mới thì thoát ngay. Hướng dẫn: docs/HUONG_DAN_CICD_VA_SAO_LUU.md mục 3.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File D:\MihoManager\deploy\deploy.ps1
 #   ... deploy.ps1 -Force    # deploy lại dù không có commit mới, kể cả commit từng deploy hỏng
+# Mặc định repo là thư mục cha của thư mục chứa script, log nằm cạnh repo (vd G:\MihoManager → G:\MihoManager-logs).
 param(
-    [string]$Repo = 'D:\MihoManager',
-    [string]$LogDir = 'D:\MihoManager-logs',
+    [string]$Repo = (Split-Path -Parent $PSScriptRoot),
+    [string]$LogDir = "$Repo-logs",
     [string]$GithubRepo = '18lonely/Miho_Manager',
     [switch]$Force
 )
