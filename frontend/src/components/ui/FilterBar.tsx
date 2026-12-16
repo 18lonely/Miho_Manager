@@ -11,10 +11,17 @@ import {
   type ReactNode,
 } from 'react';
 import { Badge, Button, Drawer, Input, Select, Tooltip, type InputRef } from 'antd';
-import { ArrowClockwise, CaretDown, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
+import { ArrowClockwise, CaretDown, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { useIsMobile } from '@/theme';
 
 const SELECT_ARROW = <CaretDown size={14} weight="regular" className="miho-select-arrow" aria-hidden="true" />;
+
+export interface ActiveFilterChip {
+  key: string;
+  label: string;
+  value: string;
+  onRemove: () => void;
+}
 
 export interface FilterBarProps {
   search?: string;
@@ -25,7 +32,9 @@ export interface FilterBarProps {
   extra?: ReactNode;
   /** Số bộ lọc đang bật (nếu bỏ trống sẽ tự đếm từ các control con có `value`/`checked`). */
   activeFilterCount?: number;
-  /** Nút Đặt lại bộ lọc trong Mobile Filter Sheet. */
+  /** Danh sách chip bộ lọc đang áp dụng (hiển thị dạng pill có nút xoá lẻ kiểu Arc UI FilterToolbar). */
+  activeFilters?: ActiveFilterChip[];
+  /** Nút Đặt lại bộ lọc (dùng cho hàng chip và Mobile Filter Sheet). */
   onReset?: () => void;
 }
 
@@ -89,6 +98,7 @@ export default function FilterBar({
   onReload,
   extra,
   activeFilterCount,
+  activeFilters,
   onReset,
 }: FilterBarProps) {
   const isMobile = useIsMobile();
@@ -97,7 +107,7 @@ export default function FilterBar({
   const spinTimerRef = useRef<number | null>(null);
   const inputRef = useRef<InputRef>(null);
   const hasFilters = Children.toArray(children).some(Boolean);
-  const filterCount = activeFilterCount ?? countActiveChildren(children);
+  const filterCount = activeFilterCount ?? (activeFilters ? activeFilters.length : countActiveChildren(children));
   const enhancedChildren = enhanceFilterChildren(children);
 
   useEffect(() => {
@@ -140,10 +150,47 @@ export default function FilterBar({
         />
       }
       onPressEnter={(e) => onSearch(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && e.currentTarget.value) {
+          e.preventDefault();
+          const nativeInput = inputRef.current?.input;
+          if (nativeInput) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+            setter?.call(nativeInput, '');
+            nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          onSearch('');
+        }
+      }}
       onChange={(e) => {
         if (e.target.value === '') onSearch('');
       }}
     />
+  );
+
+  const activeChipsRow = activeFilters && activeFilters.length > 0 && (
+    <div className="miho-filterbar-chips" role="region" aria-label="Bộ lọc đang áp dụng">
+      {activeFilters.map((chip) => (
+        <span key={chip.key} className="miho-filter-chip">
+          <span className="miho-filter-chip-label">{chip.label}</span>
+          <span className="miho-filter-chip-sep" aria-hidden="true">·</span>
+          <span className="miho-filter-chip-val">{chip.value}</span>
+          <button
+            type="button"
+            className="miho-filter-chip-remove"
+            onClick={chip.onRemove}
+            aria-label={`Bỏ lọc ${chip.label}: ${chip.value}`}
+          >
+            <X size={12} weight="bold" aria-hidden="true" />
+          </button>
+        </span>
+      ))}
+      {onReset && activeFilters.length > 1 && (
+        <button type="button" className="miho-filter-chip-clear" onClick={onReset}>
+          Xoá tất cả
+        </button>
+      )}
+    </div>
   );
 
   if (isMobile) {
@@ -176,6 +223,7 @@ export default function FilterBar({
             </Tooltip>
           )}
         </div>
+        {activeChipsRow}
         {extra && <div className="miho-filterbar-mobile-extra">{extra}</div>}
         {hasFilters && (
           <Drawer
@@ -212,23 +260,26 @@ export default function FilterBar({
   }
 
   return (
-    <div className="miho-filterbar">
-      <div className="miho-filterbar-controls">
-        {searchInput('miho-filterbar-search')}
-        {enhancedChildren}
-        {onReload && (
-          <Tooltip title="Tải lại">
-            <Button
-              className="miho-filterbar-reload"
-              data-spinning={spinning ? 'true' : 'false'}
-              icon={<ArrowClockwise />}
-              onClick={handleReload}
-              aria-label="Tải lại"
-            />
-          </Tooltip>
-        )}
+    <div className="miho-filterbar-wrap">
+      <div className="miho-filterbar">
+        <div className="miho-filterbar-controls">
+          {searchInput('miho-filterbar-search')}
+          {enhancedChildren}
+          {onReload && (
+            <Tooltip title="Tải lại">
+              <Button
+                className="miho-filterbar-reload"
+                data-spinning={spinning ? 'true' : 'false'}
+                icon={<ArrowClockwise />}
+                onClick={handleReload}
+                aria-label="Tải lại"
+              />
+            </Tooltip>
+          )}
+        </div>
+        {extra && <div className="miho-filterbar-extra">{extra}</div>}
       </div>
-      {extra && <div className="miho-filterbar-extra">{extra}</div>}
+      {activeChipsRow}
     </div>
   );
 }

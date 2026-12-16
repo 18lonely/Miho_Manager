@@ -5,39 +5,6 @@
   background: var(--bg-canvas);
 }
 
-.miho-sidebar {
-  position: sticky;
-  top: 0;
-  height: 100dvh;
-  width: var(--sidebar-width);
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm);
-  z-index: 20;
-  user-select: none;
-}
-
-.miho-sidebar[data-collapsed='true'] {
-  width: var(--sidebar-collapsed-width);
-}
-
-.miho-sidebar-head {
-  height: var(--header-height);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.miho-sidebar[data-collapsed='true'] .miho-sidebar-head {
-  justify-content: center;
-  padding: 0 var(--space-2);
-}
-
 .miho-brand-btn {
   display: flex;
   align-items: center;
@@ -73,162 +40,6 @@
   font-size: 16px;
   color: var(--text-primary);
   white-space: nowrap;
-}
-
-.miho-sidebar-nav {
-  flex: 1;
-  overflow-y: auto;
-  padding: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.miho-sidebar[data-collapsed='true'] .miho-sidebar-nav {
-  padding: var(--space-3) var(--space-2);
-  align-items: center;
-}
-
-.miho-sidebar-foot {
-  padding: var(--space-2);
-  display: flex;
-  justify-content: center;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.miho-nav-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-3);
-  height: 44px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  width: 100%;
-  text-align: left;
-  transition: color 0.16s ease, background-color 0.16s ease;
-}
-
-/* Chế độ thu gọn (Icon-only Rail): ô vuông 44x44px bo góc --radius-sm căn giữa icon */
-.miho-sidebar[data-collapsed='true'] .miho-nav-item {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .miho-nav-item:hover {
-    color: var(--text-primary);
-  }
-}
-
-.miho-nav-item[data-active='true'] {
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
-.miho-nav-hover {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-sm);
-  background: var(--bg-hover);
-  z-index: 0;
-}
-
-.miho-nav-indicator {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-primary-soft);
-  border: 1px solid var(--border-strong);
-  z-index: 0;
-}
-
-.miho-nav-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-3);
-  min-width: 0;
-  width: 100%;
-}
-
-.miho-sidebar[data-collapsed='true'] .miho-nav-content {
-  justify-content: center;
-}
-
-.miho-nav-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.miho-nav-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.miho-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 19;
-  min-height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) var(--space-4) 0;
-  background: var(--bg-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.miho-topbar-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.miho-topbar-title {
-  font-size: 17px;
-  color: var(--text-primary);
-}
-
-.miho-search-btn {
-  border-radius: var(--radius-pill) !important;
-  color: var(--text-secondary) !important;
-  background: var(--bg-subtle) !important;
-  border-color: var(--border-subtle) !important;
-  min-width: 200px;
-  justify-content: space-between;
-}
-
-.miho-search-btn-compact {
-  min-width: 140px;
-}
-
-.miho-kbd {
-  font-size: 11px;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-xs);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  margin-left: var(--space-3);
 }
 
 .miho-user-btn {
@@ -330,84 +141,13 @@
   padding: var(--space-4);
 }
 
-/* Sub-tab ngang dạng Pill trong ModuleWorkspace */
-.miho-subtabs {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  margin-bottom: var(--space-3);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-}
-
-.miho-subtab-btn {
-  position: relative;
-  flex-shrink: 0;
-  scroll-snap-align: center;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.15s ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .miho-subtab-btn:hover {
-    color: var(--text-primary);
-  }
-}
-
-.miho-subtab-btn[data-active='true'] {
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
-.miho-subtab-pill {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  border: 1px solid var(--border-subtle);
-  z-index: 0;
-}
-
-.miho-subtab-label {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.miho-subtab-soon {
-  font-size: 11px;
-  line-height: 1.2;
-  padding: 2px var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
 /* Bottom Navigation Bar cho Mobile (< 768px) — chia đều equal-width + top indicator + soft-tint */
 .miho-bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: var(--z-bottom-nav);
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
@@ -531,26 +271,18 @@
 
 @media (max-width: 767px) {
   .miho-content {
-    padding: 12px 12px calc(80px + env(safe-area-inset-bottom, 0px));
-  }
-  .miho-subtabs {
-    padding-right: var(--space-6);
-    -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent 100%);
-    mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent 100%);
-  }
-  .miho-subtab-btn {
-    min-height: 44px;
+    padding: var(--space-3) var(--space-3) calc(80px + env(safe-area-inset-bottom, 0px));
   }
   .ant-card .ant-card-body {
-    padding: 12px;
+    padding: var(--space-3);
   }
   .ant-card .ant-card-head {
-    padding: 0 12px;
+    padding: 0 var(--space-3);
   }
   /* Đảm bảo toàn bộ Modal / Drawer ở 37+ trang không bao giờ tràn ngang trên Mobile 375px */
   .ant-modal {
-    max-width: calc(100vw - 16px) !important;
-    margin: 8px auto !important;
+    max-width: calc(100vw - var(--space-4)) !important;
+    margin: var(--space-2) auto !important;
   }
   .ant-drawer-right .ant-drawer-content-wrapper {
     width: 100vw !important;

@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { App, Button, Card, Descriptions, Select, Space, Typography } from 'antd';
 import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
-import { SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
+import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import FilterBar from '@/components/ui/FilterBar';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
 
@@ -68,6 +69,7 @@ export default function CashBookPage() {
   const { data: accounts } = useCashAccounts();
   const [account, setAccount] = useState<number>();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
+  const [q, setQ] = useState('');
   const accountId = account ?? accounts?.find((a) => a.is_default)?.id ?? accounts?.[0]?.id;
   const { message } = App.useApp();
   const [printing, setPrinting] = useState(false);
@@ -76,6 +78,17 @@ export default function CashBookPage() {
   const book = useCursorPaged<BookRow, BookHead>(url, { ...params, page_size: 100 },
     { cursorParam: 'after', enabled: !!accountId });
   const b = book.data;
+  const filteredItems = useMemo(() => {
+    const items = b?.items ?? [];
+    const term = q.trim().toLowerCase();
+    if (!term) return items;
+    return items.filter(
+      (r) =>
+        r.code.toLowerCase().includes(term) ||
+        r.reason.toLowerCase().includes(term) ||
+        (r.object_name ?? '').toLowerCase().includes(term),
+    );
+  }, [b?.items, q]);
   // In cả kỳ: tải hết các trang (500 dòng / lần).
   const print = async () => {
     setPrinting(true);
@@ -89,11 +102,26 @@ export default function CashBookPage() {
   };
   return (
     <Card title="Sổ quỹ" extra={b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
-      <div className="miho-toolbar-row">
-        <Select className="miho-w-280" value={accountId} onChange={setAccount} suffixIcon={SELECT_SUFFIX_ICON} placeholder="Chọn quỹ"
-          options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
+      <FilterBar
+        search={q}
+        onSearch={setQ}
+        placeholder="Tìm số phiếu, diễn giải, đối tượng…"
+        onReload={() => book.refetch()}
+        onReset={() => {
+          setQ('');
+          setAccount(undefined);
+          setRange([dayjs().startOf('month'), dayjs()]);
+        }}
+      >
+        <Select
+          className="miho-w-280"
+          value={accountId}
+          onChange={setAccount}
+          placeholder="Chọn quỹ"
+          options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))}
+        />
         <ResponsiveRangePicker value={range} onChange={setRange} />
-      </div>
+      </FilterBar>
       {b && (
         <Descriptions size="small" bordered column={4} className="miho-mb-3">
           <Descriptions.Item label="Số dư đầu kỳ">{fmtNumber(b.opening)}</Descriptions.Item>
@@ -104,7 +132,7 @@ export default function CashBookPage() {
       )}
       <DataTable<BookRow>
         tableKey="cash-book"
-        rowKey="id" size="small" loading={book.isFetching} dataSource={b?.items} pagination={false}
+        rowKey="id" size="small" loading={book.isFetching} dataSource={filteredItems} pagination={false}
         footer={() => (
           <Space className="miho-flex-end-full">
             <Typography.Text type="secondary">Trang {book.pageNo} (100 dòng / trang)</Typography.Text>

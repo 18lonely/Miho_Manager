@@ -139,7 +139,11 @@ export default function LedgerPage() {
       rowKey="id" size="small" bordered loading={tb.isFetching} dataSource={tb.data?.items} pagination={false}
       columns={[
         { title: 'Số hiệu TK', dataIndex: 'code', width: 110, render: (v, r) => (
-          <a style={{ fontWeight: r.level === 1 ? 600 : undefined, paddingLeft: (r.level - 1) * 12 }} onClick={() => openLedger(r.id)}>{v}</a>
+          <a
+            className={r.level === 1 ? 'miho-tree-indent miho-font-semibold' : 'miho-tree-indent'}
+            style={{ '--miho-tree-depth': r.level - 1 } as React.CSSProperties}
+            onClick={() => openLedger(r.id)}
+          >{v}</a>
         ) },
         { title: 'Tên tài khoản', dataIndex: 'name', ellipsis: true, render: (v, r) => (r.level === 1 ? <b>{v}</b> : v) },
         { title: 'Số dư đầu kỳ', children: [amountCol('Nợ', 'opening_debit'), amountCol('Có', 'opening_credit')] },

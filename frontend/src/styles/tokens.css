@@ -8,6 +8,7 @@
   /* Surfaces (Light — Rose-Tinted Neutrals) */
   --bg-canvas: #fff8fa;
   --bg-surface: #ffffff;
+  --bg-surface-raised: #ffffff;
   --bg-subtle: #fdf2f6;
   --bg-hover: #fce7f3;
   --bg-glass: rgba(255, 255, 255, 0.96);
@@ -20,6 +21,7 @@
 
   /* Borders */
   --border-subtle: #f3dce5;
+  --border-hover: #e5b8ca;
   --border-strong: #e8c2d2;
   --border-focus: #e11d48;
 
@@ -100,9 +102,12 @@
   /* Z-index layers */
   --z-sticky: 10;
   --z-header: 20;
+  --z-bottom-nav: 30;
   --z-island: 40;
   --z-island-trigger: 41;
-  --z-bottom-nav: 30;
+  --z-selection-bar: 45;
+  --z-popup: 1000;
+  --z-toast: 1100;
 
   /* Data Table tokens (Light — Modern Minimal, Rose Berry) */
   --table-frame-border: var(--border-subtle);
@@ -127,6 +132,7 @@
   /* Surfaces (Dark — Warm Plum Charcoal) */
   --bg-canvas: #120d11;
   --bg-surface: #1c141a;
+  --bg-surface-raised: #241921;
   --bg-subtle: #261b23;
   --bg-hover: rgba(251, 113, 133, 0.12);
   --bg-glass: rgba(28, 20, 26, 0.96);
@@ -139,6 +145,7 @@
 
   /* Borders */
   --border-subtle: #382734;
+  --border-hover: #63455c;
   --border-strong: #52394c;
   --border-focus: #fb7185;
 

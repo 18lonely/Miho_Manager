@@ -3,12 +3,15 @@ import { App, Button, Drawer, Modal } from 'antd';
 import { useIsMobile } from '@/theme';
 
 export type CrudPopupVariant = 'compact' | 'wide' | 'confirm';
+export type CrudPopupDesktopMode = 'modal' | 'drawer';
 
 export interface CrudPopupProps {
   open: boolean;
   onClose: () => void;
   title?: ReactNode;
   variant?: CrudPopupVariant;
+  /** Chế độ hiển thị trên Desktop: `modal` (căn giữa, mặc định) hoặc `drawer` (trượt cạnh phải kiểu Arc UI). */
+  desktopMode?: CrudPopupDesktopMode;
   width?: number;
   extra?: ReactNode;
   footer?: ReactNode;
@@ -36,6 +39,7 @@ export default function CrudPopup({
   onClose,
   title,
   variant = 'compact',
+  desktopMode = 'modal',
   width,
   extra,
   footer,
@@ -134,8 +138,27 @@ export default function CrudPopup({
     );
   }
 
-  // Desktop: tất cả biến thể đều dùng Modal căn chính giữa màn hình
+  // Desktop: mặc định Modal căn giữa; khi desktopMode="drawer" dùng Slide-over Drawer cạnh phải (Arc UI pattern)
   const resolvedWidth = width ?? (variant === 'wide' ? 860 : variant === 'confirm' ? 420 : 560);
+
+  if (desktopMode === 'drawer') {
+    return (
+      <Drawer
+        placement="right"
+        open={open}
+        onClose={handleClose}
+        destroyOnHidden
+        loading={loading}
+        width={resolvedWidth}
+        className="miho-crud-drawer"
+        title={title}
+        extra={headerExtra}
+        footer={defaultFooter}
+      >
+        {open ? children : null}
+      </Drawer>
+    );
+  }
 
   return (
     <Modal

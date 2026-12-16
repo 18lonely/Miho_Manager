@@ -758,13 +758,524 @@
   height: var(--miho-chart-h, 240px);
 }
 
+/* Thụt lề phân cấp động qua CSS custom property (thay cho inline paddingLeft) */
+.miho-tree-indent {
+  display: inline-block;
+  padding-left: calc(var(--miho-tree-depth, 0) * var(--space-3));
+}
+
+/* Phản hồi nhấn nút tinh tế (Arc UI tactile button press) */
+.ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text) {
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-snappy);
+}
+
+.ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text):active {
+  transform: scale(0.97);
+}
+
+/* ============================================================================
+ * FilterBar Active Filter Chips (tham chiếu Arc UI FilterToolbar, Rose Berry)
+ * ============================================================================ */
+.miho-filterbar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.miho-filterbar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.miho-filter-chip-label {
+  color: var(--text-secondary);
+}
+
+.miho-filter-chip-sep {
+  color: var(--text-muted);
+}
+
+.miho-filter-chip-val {
+  color: var(--color-primary);
+  font-weight: 500;
+}
+
+.miho-filter-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: var(--space-1);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-filter-chip-remove:hover {
+    background: var(--bg-surface);
+    color: var(--color-primary);
+  }
+}
+
+.miho-filter-chip-clear {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-filter-chip-clear:hover {
+    color: var(--color-primary);
+    background: var(--bg-hover);
+  }
+}
+
+/* ============================================================================
+ * Floating Selection Toolbar cho DataTable (Arc UI Selection Toolbar)
+ * ============================================================================ */
+.miho-selection-bar {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: var(--z-selection-bar);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: calc(100% - var(--space-4));
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popup);
+}
+
+.miho-selection-bar-info {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.miho-selection-bar-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.miho-selection-bar-summary {
+  color: var(--text-secondary);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.miho-selection-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ============================================================================
+ * MoneyInput & QuantityStepper (ERP Special Inputs — Arc UI inspired)
+ * ============================================================================ */
+.miho-money-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.miho-money-input-field {
+  width: 100%;
+}
+
+.miho-money-input-field .ant-input-number-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.miho-money-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.miho-money-quick-chip {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-snappy);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-money-quick-chip:hover {
+    background: var(--color-primary-soft);
+    border-color: var(--border-hover);
+    color: var(--color-primary);
+  }
+}
+
+.miho-money-quick-chip:active {
+  transform: scale(0.96);
+}
+
+.miho-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.miho-qty-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+@media (max-width: 767px) {
+  .miho-qty-stepper-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-qty-stepper-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--color-primary);
+  }
+}
+
+.miho-qty-stepper-btn:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.miho-qty-stepper-input {
+  width: 64px;
+  border: none;
+  border-inline: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  padding: var(--space-1);
+  outline: none;
+}
+
+/* ============================================================================
+ * SplitBar (tái hiện Arc UI split-bar Pro, bảng màu Rose Berry)
+ * ============================================================================ */
+.miho-splitbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.miho-splitbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.miho-splitbar-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-splitbar-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.miho-splitbar-readout-val {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-splitbar-track {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  gap: var(--space-1);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--bg-subtle);
+  padding: var(--space-1);
+}
+
+.miho-splitbar-seg {
+  flex: var(--miho-seg-flex, 1) 0 0;
+  min-width: 6px;
+  height: 100%;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: var(--miho-seg-color, var(--color-primary));
+  color: var(--color-on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease, transform var(--dur-fast) var(--ease-snappy);
+}
+
+.miho-splitbar-seg:first-child {
+  border-top-left-radius: var(--radius-pill);
+  border-bottom-left-radius: var(--radius-pill);
+}
+
+.miho-splitbar-seg:last-child {
+  border-top-right-radius: var(--radius-pill);
+  border-bottom-right-radius: var(--radius-pill);
+}
+
+.miho-splitbar-seg[data-dimmed='true'] {
+  opacity: 0.35;
+}
+
+.miho-splitbar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.miho-splitbar-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease, border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-splitbar-legend-btn:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-subtle);
+  }
+}
+
+.miho-splitbar-legend-btn[data-hidden='true'] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.miho-splitbar-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--miho-seg-color, var(--color-primary));
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * UsageMeter (tái hiện Arc UI usage-meter, Rose Berry + sọc chéo vượt ngưỡng)
+ * ============================================================================ */
+.miho-usage-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-usage-meter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.miho-usage-meter-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-usage-meter-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-usage-meter-readout {
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.miho-usage-meter-limit {
+  color: var(--text-muted);
+}
+
+.miho-usage-meter-track {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 12px;
+  gap: 2px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-usage-meter-seg {
+  width: var(--miho-meter-w, 0%);
+  height: 100%;
+  background: var(--miho-meter-color, var(--color-primary));
+  transition: width var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-usage-meter-overage {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--miho-meter-limit-pos, 100%);
+  right: 0;
+  border-left: 2px solid var(--text-primary);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0,
+    transparent 4px,
+    var(--color-danger-soft) 4px,
+    var(--color-danger-soft) 8px
+  );
+  pointer-events: none;
+}
+
+.miho-usage-meter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.miho-usage-meter-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* ============================================================================
+ * FileUpload Paste Hint (Ctrl+V dán ảnh chứng từ)
+ * ============================================================================ */
+.miho-upload-paste-zone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+.miho-upload-paste-zone:focus-within {
+  border-color: var(--border-focus);
+  background: var(--bg-surface);
+}
+
+.miho-upload-paste-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text),
   .miho-odometer-track,
   .miho-pw-bar::after,
   .miho-pw-strength-label,
-  .miho-lazy-image-img {
+  .miho-lazy-image-img,
+  .miho-splitbar-seg,
+  .miho-money-quick-chip {
     transition: none;
   }
+  .ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text):active,
+  .miho-money-quick-chip:active,
   .miho-hold-btn[data-holding='true'] {
     transform: none;
   }

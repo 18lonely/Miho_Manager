@@ -78,27 +78,23 @@ Mọi `padding`, `margin`, `gap` bắt buộc dùng đúng các bậc trong than
    - Hiệu ứng hover chỉ áp trong `@media (hover: hover) and (pointer: fine)` để không bị dính trạng thái trên màn hình cảm ứng.
 7. **Đầy đủ 7 trạng thái tương tác**: mọi nút, ô nhập, thẻ bấm được đều thể hiện rõ `default`, `hover`, `focus-visible`, `active`, `disabled`, `loading`, `error`.
 
-### 3.2 Ngôn ngữ thiết kế điều hướng & Icon (tham chiếu Dribbble *Navigation Styles*, giữ nguyên bộ màu Rose Berry)
-Áp dụng các kinh nghiệm thị giác từ mẫu tham chiếu [Dribbble — Navigation Styles](https://dribbble.com/shots/18191016-Navigation-Styles) cho cả Laptop và Mobile, **giữ nguyên 100% bảng màu Rose Berry (Light/Dark) trong `tokens.css`** (không mang màu xanh dương/tím rời rạc của ảnh mẫu vào app):
+### 3.2 Ngôn ngữ thiết kế điều hướng & Icon (Kiến trúc 3 Ốc đảo nổi — Floating Islands, giữ nguyên bộ màu Rose Berry)
+Hệ thống điều hướng vận hành theo kiến trúc **3 Ốc đảo nổi kính mờ (`TopNavIsland`, `SubNavIsland`, `UtilityIsland`)** trên Desktop/Tablet và **2 Ốc đảo nổi (`MobileTopIsland`, `MobileBottomNav`)** trên Mobile, **giữ nguyên 100% bảng màu Rose Berry (Light/Dark) trong `tokens.css`** (`--island-bg`, `--bg-surface-raised`, `--island-border`, `--island-shadow`):
 
 - **Hệ thống Icon (`@phosphor-icons/react`)**:
-  - **Mặc định**: dùng icon outline nét mảnh bo tròn (`18–20px`, `weight="regular"` trên Sidebar Desktop; `weight="regular"` hoặc `weight="duotone"` dịu trên Mobile Bottom Bar).
-  - **Khi Active**: chuyển đổi rõ ràng để tăng độ nhận diện — đổi sang `weight="fill"` màu `--color-primary` trên nền sáng/soft-tint, hoặc giữ nét trắng rõ (`#fff` qua token tương phản) khi nằm trên pill active nền `--color-primary`.
+  - **Mặc định**: dùng icon outline nét mảnh bo tròn (`18–20px`, `weight="regular"` trên Desktop; `weight="regular"` hoặc `weight="duotone"` dịu trên Mobile Bottom Bar).
+  - **Khi Active**: chuyển đổi rõ ràng để tăng độ nhận diện — đổi sang `weight="fill"` màu `--color-primary` trên nền sáng/soft-tint, hoặc giữ nét trắng rõ (`--color-on-primary`) khi nằm trên pill active nền `--color-primary`.
   - **Chấm trạng thái (Status Dot)**: gắn chấm tròn nhỏ ngay góc trên-phải icon (`--color-comp-emerald` cho cập nhật mới, `--color-danger` cho cảnh báo khẩn) cho thông báo/mục có hoạt động mới thay vì gắn badge đếm số cồng kềnh.
 - **Bề mặt nổi & Tỷ lệ bo góc**:
-  - Khối điều hướng (Sidebar, Toolbar, Bottom Bar, Card) nổi trên nền `--bg-canvas` bằng nền `--bg-surface` + bóng đổ mềm khuếch tán (`--shadow-sm`/`--shadow-md`) và viền mảnh `--border-subtle`.
-  - Phân cấp bo góc nhất quán: khung Sidebar/Card/Bottom Bar `--radius-md`–`--radius-lg` (`12–16px`), mục active pill & nút CTA `--radius-sm` (`8px`), checkbox/indicator nhỏ `4–6px`, nút tròn/chấm trạng thái `--radius-pill`.
-- **Thiết kế trên Laptop / Desktop**:
-  - **Mật độ thoáng, dễ quét mắt**: chiều cao mỗi hàng điều hướng `40–44px`, padding khối Sidebar `--space-3`–`--space-4`, khoảng cách icon–nhãn cố định `--space-3` (`12px`), nhãn `14px` `font-weight: 500`.
-  - **Trạng thái Active dứt khoát**: mục đang chọn dùng khối pill bo góc `--radius-sm` tương phản cao (nền `--color-primary` chữ/icon trắng hoặc nền `--color-primary-soft` + viền/chữ `--color-primary` đậm).
-  - **Chế độ thu gọn (Icon-only Rail)**: khi thu gọn Sidebar (Laptop nhỏ / Tablet), mục active hiển thị thành ô vuông bo góc `--radius-sm` căn giữa icon nổi bật.
-  - **Phân cấp con / cây danh mục (nếu có)**: nối trực quan bằng đường mảnh (`tree-line` bo góc L hoặc `stepper-line` với chấm tròn chuyển thành pill đặc khi active) màu `--border-strong` / `--color-primary`.
-  - **Điều khiển phụ gọn nhẹ**: icon chevron mở/đóng, tay cầm sắp xếp (`drag-handle`) hay checkbox chọn nhiều giữ nét mảnh đồng nhất, căn thẳng mép trái/phải.
-- **Thiết kế trên Mobile**:
-  - **Bottom Navigation Bar chia đều (`equal-width`)**: tối đa 5 mục, icon `20–22px` đặt phía trên nhãn ngắn (`11–12px`, `font-weight: 500`), vùng chạm `>= 44×44px`.
-  - **Trạng thái Active có điểm neo rõ**: kết hợp **thanh indicator ngang mảnh ở mép trên tab (`--color-primary`) + nền phủ nhẹ (`--color-primary-soft`) + icon `weight="fill"`** và nhãn màu `--color-primary`.
-  - **Nút hành động nhanh trung tâm (Quick Action `+`)**: với luồng tạo chứng từ nhanh, có thể đặt nút `+` nổi bật ở chính giữa Bottom Bar (dạng nút bo góc `--radius-sm` cùng hàng hoặc nút tròn nổi nhẹ), dùng màu `--color-primary` / `--gradient-brand` của hệ Rose Berry.
-  - **Phân tách tinh tế**: ngăn cách các tab ngang bằng khoảng thở đều hoặc đường chia dọc siêu mảnh `1px` (`--border-subtle`), không tạo cảm giác chật chội.
+  - Phân tầng bề mặt rõ ràng: `--bg-canvas` → `--bg-surface` (card/bảng) → `--bg-surface-raised` / `--island-bg` (popup, popover, floating islands nổi hẳn lên với viền mảnh `--border-subtle`/`--island-border` và bóng mềm `--shadow-popup`/`--island-shadow`).
+  - Phân cấp bo góc nhất quán: khung Card/Table `--radius-md`–`--radius-lg` (`12–16px`), mục active & CTA `--radius-sm` (`8px`), thanh Floating Islands & Selection Toolbar `--radius-pill`.
+- **Thiết kế trên Laptop / Desktop (`>= 768px`)**:
+  - **`TopNavIsland`**: nổi chính giữa mép trên chứa 10 phân hệ cấp 1 (chế độ Full / Compact icon-only + nút thu gọn tự ẩn `IslandEdgeTrigger`).
+  - **`SubNavIsland`**: nổi dọc cạnh trái khi phân hệ có > 1 tab (chế độ Full `216px` / Compact `56px` / Docked mép trái), hàng cao `40–44px`, khoảng cách icon–nhãn `--space-3` (`12px`).
+  - **`UtilityIsland`**: nổi dọc góc trên-phải chứa `CommandPalette` (`Ctrl+K`), `NotificationBell` (SSE), chuyển đổi Light/Dark và menu tài khoản.
+- **Thiết kế trên Mobile (`< 768px`)**:
+  - **`MobileTopIsland`**: thanh kính mờ nổi ở mép trên (logo + tên phân hệ + tìm kiếm + chuông + theme + avatar), cộng `env(safe-area-inset-top)`.
+  - **`MobileBottomNav`**: Ốc đảo pill nổi dưới đáy (4 mục ưu tiên + nút `Thêm` mở Drawer lưới 3 cột + vùng chạm `>= 44×44px`), cộng `env(safe-area-inset-bottom)`.
 
 ### 3.3 Ngôn ngữ thiết kế bảng dữ liệu (tham chiếu Dribbble *Modern Data Table UI*, giữ nguyên bộ màu Rose Berry)
 Áp dụng cho toàn bộ `DataTable` và bảng phụ `<Table>` trên hệ thống, tham chiếu [Dribbble — Modern Data Table UI Design](https://dribbble.com/shots/27501424-Modern-Data-Table-UI-Design) nhưng giữ nguyên 100% bảng màu Rose Berry (Light/Dark):

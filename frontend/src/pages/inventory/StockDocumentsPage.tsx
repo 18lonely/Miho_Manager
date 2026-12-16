@@ -750,7 +750,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
                                   {hasTrackedLine && (
                                     <td>
                                       {tracking === 'LOT' && kind === 'receipt' && (
-                                        <Space size={6} wrap>
+                                        <Space size={8} wrap>
                                           <Form.Item name={[f.name, 'lot_no']} rules={[{ required: true, message: 'Nhập số lô' }]}>
                                             <Input placeholder="Số lô" className="miho-w-120" />
                                           </Form.Item>

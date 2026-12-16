@@ -10,6 +10,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { LookupTag, fmtDateTime, fmtNumber } from '@/components/common';
 import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import UsageMeter from '@/components/ui/UsageMeter';
 import { DOC_LABEL, agingLabels } from '@/pages/debts/DebtsPage';
 import type { PartnerKind } from './PartnersPage';
 
@@ -118,6 +119,7 @@ export default function PartnerDetail({ kind, id, onClose, onEdit }: {
     <CrudPopup
       open={id !== null}
       variant="wide"
+      desktopMode="drawer"
       width={1100}
       onClose={onClose}
       loading={partner.isLoading}
@@ -203,9 +205,23 @@ function DebtTab({ p, side }: { p: Partner; side: Side }) {
   }, { cursorParam: 'after' });
   const s = summary.data?.row;
   const balance = Number(s?.balance ?? 0);
+  const overdue = Number(s?.overdue ?? 0);
+  const inTerm = Math.max(0, balance - overdue);
+  const creditLimit = p.credit_limit != null ? Number(p.credit_limit) : 0;
   const l = ledger.data;
   return (
     <>
+      {side === 'AR' && creditLimit > 0 && (
+        <UsageMeter
+          title="Mức sử dụng hạn mức công nợ"
+          limit={creditLimit}
+          formatValue={(v) => `${fmtNumber(v)} ₫`}
+          segments={[
+            { key: 'in-term', label: 'Nợ trong hạn', value: inTerm, color: 'var(--color-triadic-azure)' },
+            { key: 'overdue', label: 'Nợ quá hạn', value: overdue, color: 'var(--color-danger)' },
+          ]}
+        />
+      )}
       <Row gutter={16} className="miho-mb-4">
         <Col span={6}><Statistic title={side === 'AR' ? 'Dư nợ hiện tại' : 'Còn nợ NCC'} value={fmtNumber(balance)} loading={summary.isLoading} /></Col>
         <Col span={6}>

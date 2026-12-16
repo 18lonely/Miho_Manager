@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
-import { Button, Card, Col, Empty, Row, Space, Tag, Typography } from 'antd';
+import { Button, Card, Col, Row, Segmented, Space, Tag, Typography } from 'antd';
 import {
   ArrowRight,
   ArrowsLeftRight,
@@ -20,6 +20,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
 import EmptyState from '@/components/ui/EmptyState';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import SplitBar from '@/components/ui/SplitBar';
 import { PressableCard, SlidingNumber } from '@/motion/primitives';
 
 const OverviewCharts = lazy(() => import('./OverviewCharts'));
@@ -44,6 +45,13 @@ const PRESETS: { label: string; value: [Dayjs, Dayjs] }[] = [
   { label: 'Tháng trước', value: [dayjs().subtract(1, 'month').startOf('month'), dayjs().subtract(1, 'month').endOf('month')] },
   { label: 'Quý này', value: [dayjs().startOf('month').subtract(dayjs().month() % 3, 'month'), dayjs()] },
   { label: 'Năm nay', value: [dayjs().startOf('year'), dayjs()] },
+];
+
+const QUICK_PERIODS: { label: string; value: string; range: () => [Dayjs, Dayjs] }[] = [
+  { label: '7 ngày', value: '7d', range: () => [dayjs().subtract(6, 'day'), dayjs()] },
+  { label: '30 ngày', value: '30d', range: () => [dayjs().subtract(29, 'day'), dayjs()] },
+  { label: 'Tháng này', value: 'month', range: () => [dayjs().startOf('month'), dayjs()] },
+  { label: 'Quý này', value: 'quarter', range: () => [dayjs().startOf('month').subtract(dayjs().month() % 3, 'month'), dayjs()] },
 ];
 
 const money = (v?: Num | null) => (v == null ? '—' : fmtNumber(v));
@@ -101,6 +109,7 @@ export default function DashboardPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
+  const [quickPeriod, setQuickPeriod] = useState<string>('month');
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
   const allowed = can('report.dashboard.view');
@@ -113,7 +122,7 @@ export default function DashboardPage() {
   if (!allowed) {
     return (
       <Card title="Tổng quan">
-        <Empty description="Bạn chưa được cấp quyền xem Tổng quan" />
+        <EmptyState description="Bạn chưa được cấp quyền xem báo cáo tổng quan kinh doanh. Liên hệ quản trị viên để được cấp quyền." />
       </Card>
     );
   }
@@ -159,11 +168,27 @@ export default function DashboardPage() {
             Kỳ xem: {range[0].format('DD/MM/YYYY')} — {range[1].format('DD/MM/YYYY')}
           </Typography.Text>
         </div>
-        <ResponsiveRangePicker
-          value={range}
-          presets={PRESETS}
-          onChange={setRange}
-        />
+        <Space size={8} wrap>
+          <Segmented
+            size="small"
+            value={quickPeriod}
+            options={QUICK_PERIODS.map((p) => ({ label: p.label, value: p.value }))}
+            onChange={(val) => {
+              const key = String(val);
+              setQuickPeriod(key);
+              const found = QUICK_PERIODS.find((p) => p.value === key);
+              if (found) setRange(found.range());
+            }}
+          />
+          <ResponsiveRangePicker
+            value={range}
+            presets={PRESETS}
+            onChange={(next) => {
+              setQuickPeriod('');
+              setRange(next);
+            }}
+          />
+        </Space>
       </div>
 
       {isFetching && !d && <Card loading />}
@@ -225,6 +250,19 @@ export default function DashboardPage() {
             )}
           </Row>
         </section>
+      )}
+
+      {d?.cash && d.cash.accounts.filter((a) => Number(a.balance) > 0).length > 1 && (
+        <SplitBar
+          title="Cơ cấu nguồn tiền theo quỹ"
+          totalLabel="Tổng quỹ"
+          formatValue={(v) => `${fmtNumber(v)} ₫`}
+          items={d.cash.accounts.map((a) => ({
+            key: String(a.id),
+            label: a.name,
+            value: Math.max(0, Number(a.balance) || 0),
+          }))}
+        />
       )}
 
       {(d?.cash || d?.receivable || d?.payable || d?.stock_value != null) && (

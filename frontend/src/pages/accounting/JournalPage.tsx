@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Card, Input, Popconfirm, Select, Space, Tag } from 'antd';
+import { App, Button, Card, Popconfirm, Select, Space, Tag } from 'antd';
 import { ArrowsClockwise, Printer } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -7,8 +7,9 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { useOptions } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
+import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import FilterBar, { type ActiveFilterChip } from '@/components/ui/FilterBar';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface JLine {
@@ -119,6 +120,17 @@ export default function JournalPage() {
   };
 
   const span = (r: Row) => ({ rowSpan: r.first ? r.span : 0 });
+  const selectedAccount = accounts?.find((a) => a.id === account);
+  const activeFilters: ActiveFilterChip[] = [
+    ...(selectedAccount
+      ? [{
+        key: 'account',
+        label: 'Tài khoản',
+        value: `${selectedAccount.code} - ${selectedAccount.name}`,
+        onRemove: () => { setAccount(undefined); setPage(1); },
+      }]
+      : []),
+  ];
 
   return (
     <Card title="Sổ nhật ký chung"
@@ -134,16 +146,33 @@ export default function JournalPage() {
           <Button icon={<Printer />} onClick={print} disabled={!d?.total}>In sổ</Button>
         </Space>
       }>
-      <div className="miho-toolbar-row">
-        <ResponsiveRangePicker value={range}
-          onChange={(r) => { setRange(r); setPage(1); }} />
-        <Select className="miho-w-280" allowClear showSearch optionFilterProp="label" suffixIcon={SELECT_SUFFIX_ICON}
+      <FilterBar
+        search={q}
+        onSearch={(v) => { setQ(v); setPage(1); }}
+        placeholder="Số bút toán, chứng từ, diễn giải"
+        activeFilters={activeFilters}
+        onReload={() => journal.refetch()}
+        onReset={() => {
+          setAccount(undefined);
+          setRange([dayjs().startOf('month'), dayjs()]);
+          setPage(1);
+        }}
+      >
+        <ResponsiveRangePicker
+          value={range}
+          onChange={(r) => { setRange(r); setPage(1); }}
+        />
+        <Select
+          className="miho-w-280"
+          allowClear
+          showSearch
+          optionFilterProp="label"
           placeholder="Lọc theo TK (gồm TK con)"
-          value={account} onChange={(v) => { setAccount(v); setPage(1); }}
-          options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))} />
-        <Input.Search allowClear placeholder="Số bút toán, chứng từ, diễn giải" className="miho-w-280"
-          onSearch={(v) => { setQ(v); setPage(1); }} />
-      </div>
+          value={account}
+          onChange={(v) => { setAccount(v); setPage(1); }}
+          options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} - ${a.name}` }))}
+        />
+      </FilterBar>
       <DataTable<Row> tableKey="journal"
         rowKey="key" size="small" bordered loading={journal.isFetching} dataSource={rowsOf(d?.items ?? [])}
         pagination={false}

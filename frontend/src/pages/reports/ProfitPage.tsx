@@ -76,7 +76,7 @@ export default function ProfitPage() {
     <Card title="Báo cáo lãi lỗ"
       extra={
         <Space wrap>
-          <Space size={6}>
+          <Space size={8}>
             <Switch size="small" checked={hideEmpty} onChange={setHideEmpty} />
             <Typography.Text type="secondary">Ẩn tháng trống</Typography.Text>
           </Space>

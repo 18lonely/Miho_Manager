@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { ActiveTag, applyFormErrors } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
+import FilterBar from '@/components/ui/FilterBar';
 
 export interface GlAccount {
   id: number;
@@ -98,9 +99,12 @@ export default function AccountsPage() {
   return (
     <Card title="Hệ thống tài khoản (TT99/2025)"
       extra={can('accounting.account.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm TK cấp 1</Button>}>
-      <div className="miho-toolbar-row">
-        <Input.Search allowClear placeholder="Tìm theo số hiệu, tên TK" className="miho-w-300" onSearch={setSearch} />
-      </div>
+      <FilterBar
+        search={search}
+        onSearch={setSearch}
+        placeholder="Tìm theo số hiệu, tên TK"
+        onReload={reload}
+      />
       <DataTable<Node>
         tableKey="gl-accounts"
         rowKey="id" size="small" loading={isFetching} dataSource={tree} pagination={false}

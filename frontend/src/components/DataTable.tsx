@@ -69,6 +69,10 @@ export interface DataTableProps<T extends object> extends TableProps<T> {
    * footer luôn ghim dưới đáy khung bảng. Đặt `false` cho bảng con trong popup hoặc trang nhiều khối.
    */
   fillViewport?: boolean;
+  /** Các nút thao tác hàng loạt hiển thị trong Floating Selection Toolbar khi chọn >= 1 dòng. */
+  selectionActions?: ReactNode;
+  /** Tóm tắt nhanh các dòng đang chọn (vd tổng tiền / tổng số lượng kiểu Arc UI DataGrid). */
+  selectionSummary?: ReactNode;
 }
 
 const QKEY = ['table-settings'];
@@ -267,6 +271,8 @@ export default function DataTable<T extends object>({
   totals,
   defaultHidden,
   fillViewport = true,
+  selectionActions,
+  selectionSummary,
   pagination,
   footer,
   scroll,
@@ -814,6 +820,24 @@ export default function DataTable<T extends object>({
     ...(activeFill ? { y: bodyHeight } : {}),
   };
 
+  const clearSelection = useCallback(() => {
+    props.rowSelection?.onChange?.([], [], { type: 'none' });
+  }, [props.rowSelection]);
+
+  useEffect(() => {
+    if (selectedCount === 0 || !props.rowSelection?.onChange) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCount, props.rowSelection?.onChange, clearSelection]);
+
+  const showSelectionBar = selectedCount > 0 && Boolean(selectionActions || selectionSummary);
+
   return (
     <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`} data-size={resolvedSize}>
       {mobileSwitcher}
@@ -840,6 +864,27 @@ export default function DataTable<T extends object>({
 
         {/* Đường gióng dọc hiện lên khi kéo đổi độ rộng cột */}
         <div ref={guideRef} className="miho-dt-guide" data-visible="false" />
+
+        {/* Thanh thao tác nổi khi chọn nhiều dòng (Arc UI Floating Selection Toolbar) */}
+        {showSelectionBar && (
+          <div className="miho-selection-bar" role="toolbar" aria-label="Thao tác cho các dòng đã chọn">
+            <div className="miho-selection-bar-info">
+              <span className="miho-selection-bar-count tabular-nums">{selectedCount}</span>
+              <span>dòng đã chọn</span>
+              {selectionSummary && (
+                <span className="miho-selection-bar-summary tabular-nums">{selectionSummary}</span>
+              )}
+            </div>
+            <div className="miho-selection-bar-actions">
+              {selectionActions}
+              {props.rowSelection?.onChange && (
+                <Button size="small" type="text" onClick={clearSelection}>
+                  Bỏ chọn (Esc)
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Thanh Footer luôn ghim cố định ở đáy khung bảng */}
         <div className="miho-dt-footer">

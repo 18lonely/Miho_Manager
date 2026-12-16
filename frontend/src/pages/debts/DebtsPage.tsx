@@ -266,8 +266,8 @@ export default function DebtsPage({ side }: { side: Side }) {
               columns={[
                 { title: 'Số phiếu', dataIndex: 'code', width: 130 },
                 { title: 'Ngày', dataIndex: 'offset_date', width: 100, render: fmtDate },
-                { title: 'Chi tiết', key: 'lines', render: (_, r) => r.lines.map((x, i) => (
-                  <div key={i}>{x.source_code} → {x.target_code}: {fmtNumber(x.amount)}</div>
+                { title: 'Chi tiết', key: 'lines', render: (_, r) => r.lines.map((x) => (
+                  <div key={`${x.source_code}-${x.target_code}-${x.amount}`}>{x.source_code} → {x.target_code}: {fmtNumber(x.amount)}</div>
                 )) },
                 { title: 'Ghi chú', dataIndex: 'note', render: (v, r) => (r.status === 'CANCELLED' ? `Huỷ: ${r.cancel_reason ?? ''}` : v) },
                 { title: 'Người lập', dataIndex: 'created_by_name', width: 140 },
