@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
-import { Button, Card, DatePicker, Space, Switch, Typography } from 'antd';
-import { Printer } from '@phosphor-icons/react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { Button, Card, DatePicker, Segmented, Space, Switch, Typography } from 'antd';
+import { ChartPieSlice, Printer, Table as TableIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
 import { DATE_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
+
+const ProfitAnalytics = lazy(() => import('./ProfitAnalytics'));
 
 interface PnlRow {
   key: string;
@@ -47,6 +49,7 @@ export default function ProfitPage() {
   const navigate = useNavigate();
   const [year, setYear] = useState<Dayjs>(dayjs());
   const [hideEmpty, setHideEmpty] = useState(true);
+  const [viewMode, setViewMode] = useState<'table' | 'analytics'>('table');
   const y = year.year();
   const { data, isFetching } = useQuery({
     queryKey: ['report-pnl', y],
@@ -76,28 +79,45 @@ export default function ProfitPage() {
     <Card title="Báo cáo lãi lỗ"
       extra={
         <Space wrap>
-          <Space size={8}>
-            <Switch size="small" checked={hideEmpty} onChange={setHideEmpty} />
-            <Typography.Text type="secondary">Ẩn tháng trống</Typography.Text>
-          </Space>
+          <Segmented
+            size="small"
+            value={viewMode}
+            onChange={(v) => setViewMode(v as 'table' | 'analytics')}
+            options={[
+              { value: 'table', label: 'Bảng Lãi lỗ', icon: <TableIcon size={14} /> },
+              { value: 'analytics', label: 'Biểu đồ & Tỷ trọng', icon: <ChartPieSlice size={14} /> },
+            ]}
+          />
+          {viewMode === 'table' && (
+            <Space size={8}>
+              <Switch size="small" checked={hideEmpty} onChange={setHideEmpty} />
+              <Typography.Text type="secondary">Ẩn tháng trống</Typography.Text>
+            </Space>
+          )}
           <DatePicker picker="year" value={year} allowClear={false} suffixIcon={DATE_SUFFIX_ICON} onChange={(v) => v && setYear(v)} />
           <Button icon={<Printer />} disabled={!data} onClick={() => data && printPnl(data.items, y)}>In</Button>
         </Space>
       }>
-      <DataTable<PnlRow>
-        tableKey="report-profit"
-        rowKey="key" size="small" loading={isFetching} dataSource={data?.items} pagination={false}
-        rowClassName={(r) => (r.kind === 'RESULT' ? 'ant-table-row-selected' : '')}
-        columns={[
-          { title: 'Chỉ tiêu', key: 'label', fixed: 'left', width: 340, render: (_, r) => (
-            r.kind === 'ACCOUNT' ? <span className="miho-pnl-indent">{label(r)}</span> : <b>{label(r)}</b>
-          ) },
-          ...activeMonths.map((m) => ({
-            title: `T${m + 1}`, key: `m${m}`, width: 120, align: 'right' as const, render: (_: unknown, r: PnlRow) => cell(r, m),
-          })),
-          { title: 'Cả năm', key: 'total', fixed: 'right', width: 135, align: 'right', render: (_, r) => <b>{cell(r, 12)}</b> },
-        ]}
-      />
+      {viewMode === 'analytics' ? (
+        <Suspense fallback={<Card loading />}>
+          <ProfitAnalytics rows={data?.items ?? []} />
+        </Suspense>
+      ) : (
+        <DataTable<PnlRow>
+          tableKey="report-profit"
+          rowKey="key" size="small" loading={isFetching} dataSource={data?.items} pagination={false}
+          rowClassName={(r) => (r.kind === 'RESULT' ? 'ant-table-row-selected' : '')}
+          columns={[
+            { title: 'Chỉ tiêu', key: 'label', fixed: 'left', width: 340, render: (_, r) => (
+              r.kind === 'ACCOUNT' ? <span className="miho-pnl-indent">{label(r)}</span> : <b>{label(r)}</b>
+            ) },
+            ...activeMonths.map((m) => ({
+              title: `T${m + 1}`, key: `m${m}`, width: 120, align: 'right' as const, render: (_: unknown, r: PnlRow) => cell(r, m),
+            })),
+            { title: 'Cả năm', key: 'total', fixed: 'right', width: 135, align: 'right', render: (_, r) => <b>{cell(r, 12)}</b> },
+          ]}
+        />
+      )}
     </Card>
   );
 }

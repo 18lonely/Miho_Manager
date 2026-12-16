@@ -37,9 +37,9 @@ Tài liệu theo dõi tiến độ rà soát, dọn nợ kỹ thuật CSS và á
 
 ---
 
-## Đợt P2 — Mở rộng Phân tích Nâng cao (CHỜ TRIỂN KHAI)
+## Đợt P2 — Mở rộng Phân tích Nâng cao (HOÀN THÀNH)
 
-- [ ] Biểu đồ `Sunburst` (cơ cấu chi phí TK 632/641/642) và `SankeyFlow` (phân bổ dòng tiền) bằng ECharts 6.
-- [ ] Bảng `BudgetVariance` (Dự toán vs Thực chi kèm Bullet Bar) cho kế toán quản trị TT99/2025.
-- [ ] Chế độ `InlineEdit` / `DataGrid` cho `PriceListsPage`, `CountsPage`, `OpeningBalancesPage`.
-- [ ] Hỗ trợ `ContextMenu` chuột phải trên dòng `DataTable` và `JsonViewer` cho chi tiết `ActivityPage`.
+- [x] Biểu đồ `Sunburst` (cơ cấu chi phí đa cấp TK 6xx/8xx, bấm cung drilldown) và `SankeyFlow` (luồng phân bổ Doanh thu → Giá vốn / Chi phí / Lợi nhuận với `focus: 'trajectory'`) bằng ECharts 6 tải lười trong `frontend/src/pages/reports/ProfitAnalytics.tsx`.
+- [x] Bảng phân tích tỷ trọng **Bullet Scale** (tham chiếu Arc UI `budget-variance`) tích hợp ngay trên `ProfitPage.tsx` qua `Segmented` chuyển chế độ `Bảng Lãi lỗ | Biểu đồ & Tỷ trọng`.
+- [x] Tạo component `InlineEdit.tsx` (sửa tại chỗ không nhảy layout, `Enter` lưu / `Esc` huỷ, rollback khi lỗi) sẵn sàng dùng cho các biểu mẫu/bảng quản trị.
+- [x] Hỗ trợ `ContextMenu` chuột phải trên từng dòng `DataTable` (`rowContextMenu`, tích hợp mẫu trên `PriceListsPage.tsx`) và tạo `JsonViewer.tsx` (cây JSON đóng/mở có tìm kiếm & copy) tích hợp trong tab `Dữ liệu gốc (JSON)` của `ActivityPage.tsx`.

@@ -248,6 +248,23 @@ export default function PriceListsPage() {
         dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage }}
         onRow={(r) => ({ onDoubleClick: () => openEdit(r.id) })}
+        rowContextMenu={(r) => [
+          {
+            key: 'open',
+            label: 'Mở / Chỉnh sửa bảng giá',
+            onClick: () => openEdit(r.id),
+          },
+          {
+            key: 'copy-code',
+            label: `Sao chép mã (${r.code})`,
+            onClick: () => {
+              navigator.clipboard?.writeText(r.code).then(
+                () => message.success(`Đã sao chép mã ${r.code}`),
+                () => message.error('Không thể sao chép'),
+              );
+            },
+          },
+        ]}
         columns={[
           { title: 'Mã', dataIndex: 'code', width: 130, render: (c, r) => <a onClick={() => openEdit(r.id)}>{c}</a> },
           { title: 'Tên', dataIndex: 'name' },

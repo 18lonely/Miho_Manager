@@ -1264,6 +1264,202 @@
   color: var(--text-muted);
 }
 
+/* ============================================================================
+ * ContextMenu Anchor cho DataTable (Arc UI ContextMenu)
+ * ============================================================================ */
+.miho-ctx-anchor {
+  position: fixed;
+  left: var(--miho-ctx-x, 0px);
+  top: var(--miho-ctx-y, 0px);
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  z-index: var(--z-popup);
+}
+
+/* ============================================================================
+ * JsonViewer (Arc UI json-viewer, màu Rose Berry semantic)
+ * ============================================================================ */
+.miho-json-viewer {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.miho-json-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.miho-json-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-json-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.miho-json-search {
+  width: 200px;
+}
+
+.miho-json-body {
+  padding: var(--space-3);
+  max-height: 320px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.miho-json-branch {
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-json-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.miho-json-children {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border-subtle);
+  margin-left: var(--space-1);
+}
+
+.miho-json-line {
+  word-break: break-word;
+}
+
+.miho-json-key {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.miho-json-meta {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.miho-json-string {
+  color: var(--color-comp-emerald);
+}
+
+.miho-json-number {
+  color: var(--color-triadic-azure);
+}
+
+.miho-json-bool {
+  color: var(--color-analog-orchid);
+}
+
+.miho-json-null {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ============================================================================
+ * InlineEdit (Arc UI inline-edit)
+ * ============================================================================ */
+.miho-inline-edit-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+.miho-inline-edit-icon {
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-inline-edit-trigger:hover {
+    background: var(--bg-subtle);
+    border-color: var(--border-subtle);
+  }
+  .miho-inline-edit-trigger:hover .miho-inline-edit-icon {
+    opacity: 1;
+  }
+}
+
+.miho-inline-edit-box {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* ============================================================================
+ * ProfitAnalytics & Bullet Scale (Arc UI budget-variance)
+ * ============================================================================ */
+.miho-profit-analytics {
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-bullet-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.miho-bullet-track {
+  flex: 1;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.miho-bullet-fill {
+  width: var(--miho-bullet-w, 0%);
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--miho-bullet-color, var(--color-primary));
+  transition: width var(--dur-base) var(--ease-out-expo);
+}
+
+.miho-bullet-pct {
+  min-width: 48px;
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.miho-activity-json-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text),
   .miho-odometer-track,

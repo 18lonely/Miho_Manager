@@ -15,6 +15,7 @@ import {
   App,
   Button,
   Checkbox,
+  Dropdown,
   Pagination,
   Popover,
   Segmented,
@@ -24,7 +25,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
-import type { TablePaginationConfig, TableProps } from 'antd';
+import type { MenuProps, TablePaginationConfig, TableProps } from 'antd';
 import type { ColumnGroupType, ColumnType } from 'antd/es/table';
 import {
   ArrowDown,
@@ -73,6 +74,8 @@ export interface DataTableProps<T extends object> extends TableProps<T> {
   selectionActions?: ReactNode;
   /** Tóm tắt nhanh các dòng đang chọn (vd tổng tiền / tổng số lượng kiểu Arc UI DataGrid). */
   selectionSummary?: ReactNode;
+  /** Menu chuột phải trên từng dòng bảng (tham chiếu Arc UI ContextMenu). */
+  rowContextMenu?: (record: T) => MenuProps['items'];
 }
 
 const QKEY = ['table-settings'];
@@ -273,6 +276,7 @@ export default function DataTable<T extends object>({
   fillViewport = true,
   selectionActions,
   selectionSummary,
+  rowContextMenu,
   pagination,
   footer,
   scroll,
@@ -293,6 +297,12 @@ export default function DataTable<T extends object>({
 
   const [bodyHeight, setBodyHeight] = useState<number>(360);
   const [scrolled, setScrolled] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ open: boolean; x: number; y: number; items: MenuProps['items'] }>({
+    open: false,
+    x: 0,
+    y: 0,
+    items: [],
+  });
 
   // Phân trang nội bộ khi caller truyền pagination={undefined} (client-side) nhưng vẫn cần hiển thị trên footer cố định
   const [localPage, setLocalPage] = useState(1);
@@ -838,6 +848,22 @@ export default function DataTable<T extends object>({
 
   const showSelectionBar = selectedCount > 0 && Boolean(selectionActions || selectionSummary);
 
+  const mergedOnRow: TableProps<T>['onRow'] = rowContextMenu
+    ? (record, index) => {
+      const base = props.onRow?.(record, index) ?? {};
+      return {
+        ...base,
+        onContextMenu: (e) => {
+          base.onContextMenu?.(e);
+          const items = rowContextMenu(record);
+          if (!items || items.length === 0) return;
+          e.preventDefault();
+          setCtxMenu({ open: true, x: e.clientX, y: e.clientY, items });
+        },
+      };
+    }
+    : props.onRow;
+
   return (
     <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`} data-size={resolvedSize}>
       {mobileSwitcher}
@@ -845,6 +871,7 @@ export default function DataTable<T extends object>({
         <div ref={slotRef} className="miho-dt-body-slot">
           <Table<T>
             {...props}
+            onRow={mergedOnRow}
             className={`miho-dt-inner${props.className ? ` ${props.className}` : ''}`}
             dataSource={displayedRows}
             pagination={false}
@@ -926,6 +953,25 @@ export default function DataTable<T extends object>({
           )}
         </div>
       </div>
+      {rowContextMenu && (
+        <Dropdown
+          open={ctxMenu.open}
+          onOpenChange={(open) => {
+            if (!open) setCtxMenu((prev) => ({ ...prev, open: false }));
+          }}
+          menu={{
+            items: ctxMenu.items,
+            onClick: () => setCtxMenu((prev) => ({ ...prev, open: false })),
+          }}
+          trigger={['contextMenu']}
+        >
+          <span
+            className="miho-ctx-anchor"
+            style={{ '--miho-ctx-x': `${ctxMenu.x}px`, '--miho-ctx-y': `${ctxMenu.y}px` } as React.CSSProperties}
+            aria-hidden="true"
+          />
+        </Dropdown>
+      )}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Button, Card, Descriptions, Select, Space, Table, Tag, Typography } from 'antd';
+import { Button, Card, Descriptions, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import { useCursorPaged } from '@/api/hooks';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
 import DataTable from '@/components/DataTable';
+import JsonViewer from '@/components/ui/JsonViewer';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 interface Row {
@@ -177,7 +178,26 @@ export default function ActivityPage() {
           columnWidth: 48,
           expandedRowRender: (r) => (
             <div className="miho-activity-expand">
-              <Diff before={r.before_data} after={r.after_data} />
+              <Tabs
+                size="small"
+                items={[
+                  {
+                    key: 'diff',
+                    label: 'Thay đổi (Diff)',
+                    children: <Diff before={r.before_data} after={r.after_data} />,
+                  },
+                  {
+                    key: 'json',
+                    label: 'Dữ liệu gốc (JSON)',
+                    children: (
+                      <div className="miho-activity-json-grid">
+                        <JsonViewer title="Trước (before_data)" data={r.before_data} />
+                        <JsonViewer title="Sau (after_data)" data={r.after_data} />
+                      </div>
+                    ),
+                  },
+                ]}
+              />
               <Descriptions size="small" column={1} className="miho-mt-2">
                 <Descriptions.Item label="Thiết bị"><span className="miho-break-all">{r.user_agent}</span></Descriptions.Item>
                 <Descriptions.Item label="Mã yêu cầu">{r.request_id}</Descriptions.Item>
