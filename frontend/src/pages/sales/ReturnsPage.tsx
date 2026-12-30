@@ -277,7 +277,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     if (id === 'new') {
       setDetail(null);
       form.setFieldsValue({ settlement: 'DEBT_OFFSET', origin_id: originFrom, ...(exchange ? { new_lines: [] } : {}) });
-      if (originFrom) await loadOrigin(originFrom).catch((e) => message.error(problemOf(e).title));
+      if (originFrom) await loadOrigin(originFrom).catch((e) => void message.error(problemOf(e).title));
     } else {
       await fill((await api.get<ReturnDetail>(`/returns/${id}`)).data);
     }
@@ -323,7 +323,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     reload();
     if (d) { setEditing(d.id); fill(d); } else close();
   };
-  const fail = (e: unknown) => message.error(problemOf(e).title);
+  const fail = (e: unknown) => void message.error(problemOf(e).title);
 
   const save = useMutation({
     mutationFn: async ({ v, thenConfirm }: { v: Record<string, unknown>; thenConfirm: boolean }) => {

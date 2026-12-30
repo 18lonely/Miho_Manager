@@ -94,13 +94,13 @@ export default function MappingsPage() {
       setEditing(null);
       qc.invalidateQueries({ queryKey: ['account-mappings'] });
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const remove = useMutation({
     mutationFn: (id: number) => api.delete(`/accounting/mappings/${id}`),
     onSuccess: () => { message.success('Đã xoá'); qc.invalidateQueries({ queryKey: ['account-mappings'] }); },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   return (

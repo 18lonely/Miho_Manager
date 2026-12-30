@@ -114,7 +114,7 @@ export default function ImportExcel({ kind, onDone, label = 'Import Excel', pric
       a.click();
       URL.revokeObjectURL(url);
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const close = () => {

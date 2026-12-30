@@ -96,12 +96,12 @@ export default function BackupsPage() {
   const run = useMutation({
     mutationFn: async () => (await api.post('/monitor/backups/run')).data,
     onSuccess: () => done('Đã gửi yêu cầu sao lưu, dịch vụ sao lưu sẽ chạy trong khoảng 20 giây'),
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const check = useMutation({
     mutationFn: async (id: number) => (await api.post(`/monitor/backups/runs/${id}/restore-check`)).data,
     onSuccess: () => done('Đã gửi yêu cầu kiểm tra khôi phục'),
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const download = useMutation({
     mutationFn: async (r: Run) => {
@@ -113,7 +113,7 @@ export default function BackupsPage() {
       a.click();
       URL.revokeObjectURL(url);
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const runs = data?.runs ?? [];

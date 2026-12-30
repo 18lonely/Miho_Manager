@@ -240,7 +240,7 @@ export default function DamagesPage() {
       if (d) await fill(d);
       else close();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const submit = (then: 'process' | 'submit' | null) =>

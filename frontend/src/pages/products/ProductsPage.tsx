@@ -173,7 +173,7 @@ export default function ProductsPage() {
       message.success('Đã xoá sản phẩm');
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const setFilter = (k: string, v: unknown) => {
@@ -590,7 +590,7 @@ function StockSettingsModal({ variant, readOnly, onClose }: { variant: { id: num
       message.success('Đã lưu');
       onClose();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const patch = (wh: number, p: Partial<StockSetting>) =>

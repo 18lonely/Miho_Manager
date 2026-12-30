@@ -50,13 +50,13 @@ export default function IpRulesPage() {
       setEditing(null);
       qc.invalidateQueries({ queryKey: ['ip-rules'] });
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const remove = useMutation({
     mutationFn: (id: number) => api.delete(`/monitor/ip-rules/${id}`),
     onSuccess: () => { message.success('Đã xoá'); qc.invalidateQueries({ queryKey: ['ip-rules'] }); },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   return (

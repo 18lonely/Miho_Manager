@@ -477,7 +477,7 @@ export default function PayrollsPage() {
       fillDetail(d);
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const deleteMutation = useMutation({
@@ -487,7 +487,7 @@ export default function PayrollsPage() {
       reload();
       close();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const payMutation = useMutation({
@@ -533,7 +533,7 @@ export default function PayrollsPage() {
       fillDetail(d);
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const cancelPayrollMutation = useMutation({
@@ -548,7 +548,7 @@ export default function PayrollsPage() {
       fillDetail(d);
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const submitForm = (post: boolean) => {

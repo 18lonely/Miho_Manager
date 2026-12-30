@@ -123,6 +123,7 @@ Hệ thống điều hướng vận hành theo kiến trúc **3 Ốc đảo nổ
   - Danh sách chứng từ, tồn kho, công nợ: `staleTime: 30_000` để chuyển tab qua lại tức thì không gọi trùng API.
 - **Giữ dữ liệu cũ khi chuyển trang/lọc**: dùng `placeholderData: keepPreviousData` cho các bảng phân trang để tránh nháy trắng giao diện.
 - **Tải theo nhu cầu (`enabled`)**: query chi tiết trong `CrudPopup` bắt buộc đặt `enabled: open && !!id` — không gọi API khi popup đang đóng.
+- **Callback của `useMutation` không trả về `message.*`**: `message.error(...)` trả về một promise chỉ xong khi thông báo tắt (3 giây) và TanStack Query chờ nó, nên `isPending` kẹt, nút Lưu bỏ qua mọi lần bấm. Viết `onError: (e) => void message.error(...)` hoặc dùng thân hàm `{ }`.
 - **Huỷ request cũ**: truyền `signal` của TanStack Query xuống `api/client.ts` ở các truy vấn tìm kiếm/lọc nhanh để tránh race condition và lãng phí băng thông.
 - **`invalidateQueries` đúng phạm vi**: sau mutation chỉ làm mới đúng `queryKey` liên quan, tránh xoá sạch toàn bộ cache.
 - **Chống gửi trùng**: mọi thao tác ghi giữ nguyên `Idempotency-Key` (từ `api/client.ts`), gắn trạng thái `loading`/`disabled` cho nút Lưu theo `mutation.isPending`, và gửi kèm `version` cho khoá lạc quan.

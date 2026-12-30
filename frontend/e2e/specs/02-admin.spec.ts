@@ -420,9 +420,7 @@ test('TC-IP-01..04: quy tắc IP', async ({ page, run }) => {
   await expect(row(page, ip)).toHaveCount(0);
 });
 
-test('LỖI ĐÃ BIẾT: sửa và lưu lại ngay sau lỗi máy chủ bị bỏ qua âm thầm', async ({ page, run }) => {
-  test.fail(true, 'Sau khi API trả 400, bấm Lưu lại trong ~3 giây không gửi request nào và không báo gì '
-    + '(form.validateFields() reject bị .catch(() => undefined) nuốt). Đợi > 3,5 giây thì lưu được. Gỡ test.fail khi đã sửa.');
+test('TC-IP: sửa và lưu lại được ngay sau lỗi máy chủ (nút Lưu không kẹt ở trạng thái đang tải)', async ({ page, run }) => {
   const ip = `10.98.${parseInt(run, 36) % 250}.1`;
   await open(page, '/monitor/ip-rules');
   await click(page, 'Thêm quy tắc');
@@ -432,6 +430,7 @@ test('LỖI ĐÃ BIẾT: sửa và lưu lại ngay sau lỗi máy chủ bị b�
   await expectError(page, /CIDR/);
   await fill(d, 'IP hoặc dải CIDR', ip);
   await fill(d, 'Ghi chú', 'E2E');
+  await expect(btn(d, 'Lưu')).not.toHaveClass(/ant-btn-loading/, { timeout: 1000 });
   await click(d, 'Lưu');
   await expectToast(page, 'Đã lưu quy tắc IP');
 });

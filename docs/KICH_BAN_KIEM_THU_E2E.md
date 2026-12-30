@@ -728,10 +728,9 @@ Mục 14 (chuỗi số liệu tổng hợp) được kiểm từng phần trong 
 
 ### 17.4 Lỗi đã biết (test đánh dấu `test.fail`)
 
-Test `LỖI ĐÃ BIẾT: …` tái hiện lỗi của app và được Playwright tính là "qua" khi lỗi còn. Khi lỗi được sửa, test báo "Expected to fail, but passed": gỡ `test.fail` cho test đó.
+Hiện không còn. Test tái hiện lỗi chưa sửa của app thì đánh dấu `test.fail`: Playwright tính là "qua" khi lỗi còn, và báo "Expected to fail, but passed" khi lỗi đã được sửa (lúc đó gỡ `test.fail`).
 
-1. **Lưu lại ngay sau lỗi máy chủ bị bỏ qua âm thầm** (`02-admin`). Sau khi API trả 400, sửa rồi bấm Lưu trong khoảng 3 giây thì không gửi request nào và không báo gì; đợi hơn 3,5 giây thì lưu được. Gặp ở Quy tắc IP, Số dư đầu kỳ, Bút toán tay… (form `validateFields()` reject bị `.catch(() => undefined)` nuốt). Một số test khác chờ 3,5 giây để đi qua lỗi này.
-2. **Mở lại popup "Nhập kho theo đơn" giữ số thực nhận / lô / serial của lần nhập trước** thay vì số còn lại (`06-purchase`).
+Đã sửa 30/12: nút Lưu kẹt trạng thái đang tải 3 giây sau lỗi máy chủ (`02-admin`); popup Nhập kho theo đơn giữ số của lần mở trước (`06-purchase`), popup Xuất kho đơn bán cùng lỗi.
 
 ### 17.5 Quan sát khác khi chạy (chưa có test riêng)
 

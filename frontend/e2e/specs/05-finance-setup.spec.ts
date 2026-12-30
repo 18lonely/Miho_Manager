@@ -194,8 +194,6 @@ test('TC-OB-01..05: số dư đầu kỳ tài khoản', async ({ page }) => {
   expect(debit).toBeGreaterThan(0);
   await click(c, 'Lưu');
   await expectToast(page, /phải bằng tổng Có/);
-  // LỖI ĐÃ BIẾT (xem 02-admin): lưu lại trong ~3 giây sau lỗi máy chủ bị bỏ qua âm thầm; chờ qua khoảng đó.
-  await page.waitForTimeout(3500);
 
   await click(c, 'Thêm dòng');
   // Dòng vừa thêm là dòng cuối có ô số tiền; chốt chỉ số trước khi chọn TK (locator được đánh giá lại mỗi lần dùng)

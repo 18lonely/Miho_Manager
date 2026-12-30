@@ -65,7 +65,7 @@ export default function LookupsPage() {
       message.success('Đã xoá');
       refresh();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const open = (v: LookupValue | 'new') => {

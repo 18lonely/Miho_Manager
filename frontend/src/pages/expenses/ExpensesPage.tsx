@@ -162,7 +162,7 @@ export default function ExpensesPage() {
       reload();
       if (d) fill(d); else close();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const submit = (post: boolean) => form.validateFields().then((v) => save.mutate({ v, post })).catch(() => undefined);
   const status = detail?.status;

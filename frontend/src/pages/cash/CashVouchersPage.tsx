@@ -246,7 +246,7 @@ export default function CashVouchersPage() {
       fill(v);
       reload();
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ'),
   });
 
   const act = useMutation({
@@ -258,7 +258,7 @@ export default function CashVouchersPage() {
       if (v) fill(v); else close();
       reload();
     },
-    onError: (e) => message.error(applyFormErrors(cancelForm, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(cancelForm, e) ?? problemOf(e).title),
   });
 
   const allocTotal = Object.values(alloc).reduce((s, v) => s + (v || 0), 0);

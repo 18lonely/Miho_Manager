@@ -216,7 +216,7 @@ export default function PriceListsPage() {
       message.success('Đã xoá bảng giá');
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const fmtDate = (d: string | null) => (d ? dayjs(d).format('DD/MM/YYYY') : '…');

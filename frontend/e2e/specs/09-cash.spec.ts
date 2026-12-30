@@ -165,7 +165,6 @@ test('TC-CV-06..10: phiếu chi trả NCC, chi khác có TK đối ứng, chuy�
     await confirmPop(page, 'Xoá');
   }
   await closeAllDialogs(page);
-  await page.waitForTimeout(3500); // LỖI ĐÃ BIẾT: lưu lại ngay sau lỗi máy chủ bị bỏ qua
 
   d = await newVoucher(page, 'Chuyển quỹ');
   await pick(page, d, 'Quỹ chuyển', c.cashTM);
@@ -236,7 +235,6 @@ test('TC-EXP-01..07: chi phí hoạt động — chi ngay, ghi nợ NCC, danh m�
   await click(d, 'Lưu nháp');
   await expect(page.locator('.ant-message-notice-error, .ant-form-item-explain-error').first()).toBeVisible();
   await pick(page, section(d, 'Giá trị & hoá đơn'), 'Nhân viên liên quan', 'Quản trị hệ thống');
-  await page.waitForTimeout(3500); // LỖI ĐÃ BIẾT: lưu lại ngay sau lỗi máy chủ bị bỏ qua
   await click(d, 'Lưu nháp');
   await expectToast(page, /Đã lưu/);
   await expectTitleStatus(d, /Chi phí/);

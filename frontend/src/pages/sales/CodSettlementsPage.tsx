@@ -230,7 +230,7 @@ export default function CodSettlementsPage() {
       reload();
       if (d) fill(d); else close();
     },
-    onError: (e) => message.error(applyFormErrors(receiveForm, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(receiveForm, e) ?? problemOf(e).title),
   });
   const submit = (confirm: boolean) => form.validateFields().then((v) => save.mutate({ v, confirm })).catch(() => undefined);
 

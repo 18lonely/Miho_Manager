@@ -143,7 +143,7 @@ export default function RolesPage() {
       message.success('Đã xoá vai trò');
       qc.invalidateQueries({ queryKey: ['roles'] });
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   return (

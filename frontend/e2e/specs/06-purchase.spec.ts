@@ -43,7 +43,7 @@ async function newPo(page: Page, run: string, items: { sku: string; qty: number;
 async function receive(page: Page, d: Locator, qty: Record<string, number>, extra?: (rc: Locator) => Promise<void>) {
   await click(d, 'Nhập kho');
   const rc = dialog(page, /Nhập kho theo đơn/);
-  // Đặt rõ số cho MỌI dòng (dòng không nhận = 0): xem test LỖI ĐÃ BIẾT về popup giữ số của lần nhập trước.
+  // Đặt rõ số cho MỌI dòng (dòng không nhận = 0).
   const cards = rc.locator('.ant-card');
   await expect(cards.first()).toBeVisible(); // count() không tự chờ popup vẽ xong
   for (let i = 0; i < await cards.count(); i++) {
@@ -138,7 +138,6 @@ test('TC-PO-09..13: nhập kho một phần, nhận vượt, huỷ phiếu nhậ
   await receive(page, d, { [c.sku1d]: 6 });
   await expect(page.locator('.ant-message-notice-error').first()).toBeVisible();
   await closeAllDialogs(page);
-  await page.waitForTimeout(3500); // LỖI ĐÃ BIẾT: lưu lại ngay sau lỗi máy chủ bị bỏ qua
 
   await search(page, recall('po1'));
   await row(page, recall('po1')).first().locator('a').first().click();
@@ -183,9 +182,7 @@ test('TC-PO-14..16: xoá đơn nháp, huỷ đơn đã duyệt, công nợ phả
   await expect.poll(() => payable(page, c.ncc1)).toBe(Number(recall('ncc1Before')) + 4_000_000);
 });
 
-test('LỖI ĐÃ BIẾT: mở lại popup Nhập kho theo đơn giữ số thực nhận của lần trước', async ({ page, run }) => {
-  test.fail(true, 'ReceiveDrawer dùng chung một form instance và initialValues chỉ áp lần đầu: mở "Nhập kho" lần 2 hiện lại '
-    + 'số thực nhận / lô / serial của lần trước thay vì số còn lại. Gỡ test.fail khi đã sửa.');
+test('TC-PO: mở lại popup Nhập kho theo đơn gợi ý đúng số còn lại', async ({ page, run }) => {
   const c = codes(run);
   await open(page, '/purchase/orders');
   const d = await newPo(page, run, [{ sku: c.sku1x, qty: 3, price: 1000, unit: `Cái E2E ${run}` }]);

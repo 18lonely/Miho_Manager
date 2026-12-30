@@ -103,7 +103,7 @@ export default function JournalPage() {
       message.success(`Đã dựng lại sổ các kỳ đang mở: xoá ${r.deleted}, sinh ${r.created} bút toán`);
       qc.invalidateQueries({ queryKey: ['journal'] });
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   /** In toàn bộ bút toán theo bộ lọc (tải hết các trang). */

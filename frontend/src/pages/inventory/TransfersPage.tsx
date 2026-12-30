@@ -187,7 +187,7 @@ export default function TransfersPage() {
       await fill(d);
       reload();
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const action = useMutation({
@@ -203,7 +203,7 @@ export default function TransfersPage() {
       if (d) await fill(d);
       else close();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const submit = (thenShip: boolean) => form.validateFields().then((v) => save.mutate({ v, thenShip })).catch(() => undefined);

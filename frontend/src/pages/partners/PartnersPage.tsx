@@ -112,7 +112,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
       message.success('Đã xoá');
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const setFilter = (k: string, v: unknown) => {

@@ -109,7 +109,7 @@ export default function CatalogPage({ catalogKey, fixed, compact, title, topBar,
       qc.invalidateQueries({ queryKey: ['paged', url] });
       qc.invalidateQueries({ queryKey: ['options', catalogKey] });
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const columns: ColumnsType<Row> = useMemo(() => {

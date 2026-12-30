@@ -101,12 +101,12 @@ export default function OpeningBalancesPage() {
       })),
     })).data,
     onSuccess: (d) => after(d, `Đã lưu số dư đầu kỳ ${d.entry?.code ?? ''}`),
-    onError: (e) => message.error(applyFormErrors(form, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? problemOf(e).title),
   });
   const remove = useMutation({
     mutationFn: () => api.delete('/accounting/opening'),
     onSuccess: () => after(null, 'Đã xoá số dư đầu kỳ'),
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const suggest = async () => {
     try {

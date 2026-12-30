@@ -209,7 +209,7 @@ function OrderCosts({ detail, onChange }: { detail: SoDetail; onChange: (d: SoDe
       setEditing(null);
       onChange(d);
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? problemOf(e).title),
   });
   const open = (c: OrderCost | 'new') => {
     form.resetFields();
@@ -408,7 +408,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
       return (await api.post<SoDetail>(`/sales-orders/${so!.id}/ship`, { note: v.note, lines: picks })).data;
     },
     onSuccess: (d) => { message.success('Đã xuất kho cho đơn'); onDone(d); },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
   return (
     <CrudPopup open={!!so} variant="wide" width={1000} title={`Xuất kho đơn ${so?.code ?? ''} — kho ${so?.warehouse_name ?? ''}`} onClose={onClose}
@@ -509,7 +509,9 @@ export default function SalesOrdersPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<SoDetail | null>(null);
+  // Mỗi lần mở là một form mới: initialValues chỉ áp khi form còn trống nên dùng lại sẽ giữ số liệu của lần mở trước.
   const [shipping, setShipping] = useState<SoDetail | null>(null);
+  const [shipSeq, setShipSeq] = useState(0);
   const [modal, setModal] = useState<ActionModal>(null);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
   const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
@@ -726,7 +728,7 @@ export default function SalesOrdersPage() {
       if (d) await fill(d); else close();
       reload();
     },
-    onError: (e) => message.error(applyFormErrors(modalForm, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(modalForm, e) ?? problemOf(e).title),
   });
 
   const calc = preview(
@@ -885,7 +887,7 @@ export default function SalesOrdersPage() {
               </Popconfirm>
             )}
             {detail && (status === 'CONFIRMED' || failedReturned) && canShip && (
-              <Button type="primary" icon={<Package size={16} />} onClick={() => setShipping(detail)}>{failedReturned ? 'Xuất kho lại' : 'Xuất kho'}</Button>
+              <Button type="primary" icon={<Package size={16} />} onClick={() => { setShipSeq((n) => n + 1); setShipping(detail); }}>{failedReturned ? 'Xuất kho lại' : 'Xuất kho'}</Button>
             )}
             {id && (status === 'SHIPPED' || (status === 'DELIVERY_FAILED' && shipped)) && can('sales.order.ship') && (
               <Button icon={<Truck size={16} />} onClick={() => openModal('handover')}>{status === 'SHIPPED' ? 'Bàn giao ĐVVC' : 'Giao lại'}</Button>
@@ -1545,7 +1547,7 @@ export default function SalesOrdersPage() {
         onConfirm={handleAddProducts}
       />
 
-      <ShipDrawer so={shipping} onClose={() => setShipping(null)}
+      <ShipDrawer key={shipSeq} so={shipping} onClose={() => setShipping(null)}
         onDone={async (d) => { setShipping(null); await fill(d); reload(); }} />
 
       <CrudPopup

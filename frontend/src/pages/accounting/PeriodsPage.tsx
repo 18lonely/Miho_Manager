@@ -80,7 +80,7 @@ function CloseModal({ period, onClose }: { period: Period; onClose: () => void }
       qc.invalidateQueries({ queryKey: ['journal'] });
       onClose();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const d = check.data;
   const profit = Number(d?.profit ?? 0);

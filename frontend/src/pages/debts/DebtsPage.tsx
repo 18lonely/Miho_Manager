@@ -142,12 +142,12 @@ export default function DebtsPage({ side }: { side: Side }) {
       due_date: (v.due_date as Dayjs | null)?.format('YYYY-MM-DD') ?? null,
     }),
     onSuccess: () => { message.success('Đã nhập số dư đầu kỳ'); setAdding(false); refresh(); },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
   const removeOpening = useMutation({
     mutationFn: (id: number) => api.delete(`/debts/opening/${id}`),
     onSuccess: () => { message.success('Đã xoá số dư đầu kỳ'); refresh(); },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const createOffset = useMutation({
@@ -155,12 +155,12 @@ export default function DebtsPage({ side }: { side: Side }) {
       side, partner_id: partner, amount: v.amount == null ? null : String(v.amount), note: v.note,
     })).data,
     onSuccess: (r) => { message.success(`Đã cấn trừ ${fmtNumber(r.amount)} (phiếu ${r.code})`); setOffsetting(false); refresh(); },
-    onError: (e) => message.error(applyFormErrors(offsetForm, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(offsetForm, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
   const cancelOffset = useMutation({
     mutationFn: (v: { reason: string }) => api.post(`/debts/offsets/${cancelling?.id}/cancel`, v),
     onSuccess: () => { message.success('Đã huỷ phiếu cấn trừ'); setCancelling(null); refresh(); },
-    onError: (e) => message.error(applyFormErrors(cancelForm, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(cancelForm, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const bounds = summary.data?.aging_bounds ?? [0, 30, 60, 90];

@@ -181,7 +181,7 @@ function ReceiveDrawer({ po, onClose, onDone }: { po: PoDetail | null; onClose: 
       message.success('Đã nhập kho theo đơn mua');
       onDone(d);
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ, kiểm tra các ô báo đỏ'),
   });
   return (
     <CrudPopup
@@ -281,7 +281,9 @@ export default function PurchaseOrdersPage() {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [detail, setDetail] = useState<PoDetail | null>(null);
+  // Mỗi lần mở là một form mới: initialValues chỉ áp khi form còn trống nên dùng lại sẽ giữ số liệu của lần mở trước.
   const [receiving, setReceiving] = useState<PoDetail | null>(null);
+  const [receiveSeq, setReceiveSeq] = useState(0);
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
   const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
@@ -420,7 +422,7 @@ export default function PurchaseOrdersPage() {
       if (d) await fill(d); else close();
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const calc = preview(
@@ -507,7 +509,7 @@ export default function PurchaseOrdersPage() {
               <Button onClick={() => act.mutate({ path: `/purchase-orders/${id}/reject` })}>Trả về nháp</Button>
             )}
             {detail && (status === 'APPROVED' || status === 'PARTIAL') && can('inventory.receipt.create') && can('inventory.receipt.post') && (
-              <Button type="primary" onClick={() => setReceiving(detail)}>Nhập kho</Button>
+              <Button type="primary" onClick={() => { setReceiveSeq((n) => n + 1); setReceiving(detail); }}>Nhập kho</Button>
             )}
             {id && (status === 'PARTIAL' || status === 'RECEIVED') && can('purchase.order.close') && (
               <Popconfirm title="Đóng đơn? Đơn đóng không nhận thêm hàng." okText="Đóng đơn" cancelText="Không"
@@ -894,7 +896,7 @@ export default function PurchaseOrdersPage() {
         onConfirm={handleAddProducts}
       />
 
-      <ReceiveDrawer po={receiving} onClose={() => setReceiving(null)}
+      <ReceiveDrawer key={receiveSeq} po={receiving} onClose={() => setReceiving(null)}
         onDone={async (d) => { setReceiving(null); await fill(d); reload(); }} />
       {viewPartner !== null && (
         <Suspense fallback={null}>

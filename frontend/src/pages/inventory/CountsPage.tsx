@@ -137,7 +137,7 @@ export default function CountsPage() {
     reload();
     if (d) { setEditing(d.id); fill(d); } else close();
   };
-  const fail = (e: unknown) => message.error(problemOf(e).title);
+  const fail = (e: unknown) => void message.error(problemOf(e).title);
 
   const save = useMutation({
     mutationFn: async ({ v, thenStart }: { v: Record<string, unknown>; thenStart: boolean }) => {
@@ -148,7 +148,7 @@ export default function CountsPage() {
       return thenStart ? (await api.post<CountDetail>(`/stock-counts/${saved.id}/start`)).data : saved;
     },
     onSuccess: (d, { thenStart }) => done(d, thenStart ? `Đã chụp sổ, ${d.lines.length} dòng cần đếm` : `Đã lưu ${d.code}`),
-    onError: (e) => message.error(applyFormErrors(form, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? problemOf(e).title),
   });
 
   /** Lưu các số đếm đã sửa (nếu có), rồi tuỳ chọn gửi duyệt. */
@@ -182,7 +182,7 @@ export default function CountsPage() {
   const addLine = useMutation({
     mutationFn: async (v: Record<string, unknown>) => (await api.post<CountDetail>(`/stock-counts/${detail!.id}/lines`, v)).data,
     onSuccess: (d) => { setAdding(false); done(d, 'Đã thêm dòng'); },
-    onError: (e) => message.error(applyFormErrors(addForm, e) ?? problemOf(e).title),
+    onError: (e) => void message.error(applyFormErrors(addForm, e) ?? problemOf(e).title),
   });
 
   const counted = (l: CountLine) => (l.id in edits ? edits[l.id].counted_qty : l.counted_qty === null ? null : Number(l.counted_qty));

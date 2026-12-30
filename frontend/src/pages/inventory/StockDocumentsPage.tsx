@@ -442,7 +442,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
       close();
       reload();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   const submit = (post: boolean) => form.validateFields().then((values) => save.mutate({ values, post })).catch(() => undefined);

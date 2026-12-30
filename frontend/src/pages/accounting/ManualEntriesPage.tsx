@@ -176,7 +176,7 @@ export default function ManualEntriesPage() {
       reload();
       if (d) fill(d); else close();
     },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
   const submit = (send: boolean) => form.validateFields().then((v) => save.mutate({ v, send })).catch(() => undefined);
 

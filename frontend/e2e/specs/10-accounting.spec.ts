@@ -56,7 +56,6 @@ test('TC-MJ-01..10: bút toán thủ công — lệch, gửi duyệt, chặn t�
   // Lệch Nợ / Có: máy chủ không cho lưu, kể cả lưu nháp
   await click(d, 'Lưu nháp');
   await expectToast(page, /phải bằng tổng Có/);
-  await page.waitForTimeout(3500); // LỖI ĐÃ BIẾT: lưu lại ngay sau lỗi máy chủ bị bỏ qua
   await entryLine(page, d, 1, '1111', 'credit', 50_000);
   await click(d, 'Thêm dòng');
   await expect(d.locator('div.ant-row:not(.ant-form-item-row)').filter({ has: page.locator('.ant-input-number') })).toHaveCount(3);

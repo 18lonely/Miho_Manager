@@ -76,13 +76,13 @@ export default function CashAccountsPage() {
       qc.invalidateQueries({ queryKey: ['cash-accounts'] });
       qc.invalidateQueries({ queryKey: ['options', 'cash-accounts'] });
     },
-    onError: (e) => message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
+    onError: (e) => void message.error(applyFormErrors(form, e) ?? 'Dữ liệu chưa hợp lệ'),
   });
 
   const remove = useMutation({
     mutationFn: (id: number) => api.delete(`/cash-accounts/${id}`),
     onSuccess: () => { message.success('Đã xoá'); refetch(); },
-    onError: (e) => message.error(problemOf(e).title),
+    onError: (e) => void message.error(problemOf(e).title),
   });
 
   return (
