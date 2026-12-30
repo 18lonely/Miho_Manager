@@ -15,7 +15,8 @@
 .ant-dropdown,
 .ant-popover,
 .ant-tooltip,
-.ant-tag {
+.ant-tag,
+.ant-segmented {
   font-family: var(--font-sans);
 }
 

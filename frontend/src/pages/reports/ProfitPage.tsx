@@ -80,12 +80,19 @@ export default function ProfitPage() {
       extra={
         <Space wrap>
           <Segmented
-            size="small"
             value={viewMode}
             onChange={(v) => setViewMode(v as 'table' | 'analytics')}
             options={[
-              { value: 'table', label: 'Bảng Lãi lỗ', icon: <TableIcon size={14} /> },
-              { value: 'analytics', label: 'Biểu đồ & Tỷ trọng', icon: <ChartPieSlice size={14} /> },
+              {
+                value: 'table',
+                label: 'Bảng Lãi lỗ',
+                icon: <TableIcon size={16} weight={viewMode === 'table' ? 'fill' : 'regular'} />,
+              },
+              {
+                value: 'analytics',
+                label: 'Biểu đồ & Tỷ trọng',
+                icon: <ChartPieSlice size={16} weight={viewMode === 'analytics' ? 'fill' : 'regular'} />,
+              },
             ]}
           />
           {viewMode === 'table' && (

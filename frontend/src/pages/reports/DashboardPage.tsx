@@ -170,7 +170,6 @@ export default function DashboardPage() {
         </div>
         <Space size={8} wrap>
           <Segmented
-            size="small"
             value={quickPeriod}
             options={QUICK_PERIODS.map((p) => ({ label: p.label, value: p.value }))}
             onChange={(val) => {
