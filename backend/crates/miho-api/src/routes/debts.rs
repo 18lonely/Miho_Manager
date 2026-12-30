@@ -40,7 +40,7 @@ pub fn router() -> Router<AppState> {
 const FIRST_DAY: NaiveDate = NaiveDate::from_ymd_opt(1900, 1, 1).expect("ngày hợp lệ");
 const LAST_DAY: NaiveDate = NaiveDate::from_ymd_opt(9999, 12, 31).expect("ngày hợp lệ");
 
-fn parse_side(side: &str) -> Result<&'static str, AppError> {
+pub fn parse_side(side: &str) -> Result<&'static str, AppError> {
     match side {
         "AR" => Ok("AR"),
         "AP" => Ok("AP"),
@@ -48,19 +48,19 @@ fn parse_side(side: &str) -> Result<&'static str, AppError> {
     }
 }
 
-fn require_side(user: &AuthUser, side: &str) -> ApiResult<()> {
+pub fn require_side(user: &AuthUser, side: &str) -> ApiResult<()> {
     user.require(if side == "AR" { "debt.receivable.view" } else { "debt.payable.view" })
 }
 
 /// Sales (phạm vi OWN) chỉ thấy công nợ của KH mình phụ trách.
-fn push_owner_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser, side: &str) {
+pub fn push_owner_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser, side: &str) {
     if side == "AR" && user.authz.data_scope == DataScope::Own {
         qb.push(" AND p.owner_user_id = ").push_bind(user.id);
     }
 }
 
 /// Mốc nhóm tuổi nợ (`system_settings.aging_buckets`), mặc định [0, 30, 60, 90].
-async fn aging_bounds(state: &AppState) -> ApiResult<Vec<i64>> {
+pub async fn aging_bounds(state: &AppState) -> ApiResult<Vec<i64>> {
     let row: Option<(SqlJson<Vec<i64>>,)> =
         sqlx::query_as("SELECT setting_value FROM system_settings WHERE setting_key = 'aging_buckets'")
             .fetch_optional(&state.db)

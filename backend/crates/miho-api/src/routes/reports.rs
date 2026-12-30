@@ -59,7 +59,7 @@ async fn pnl_accounts(db: &MySqlPool) -> ApiResult<Vec<PnlAccount>> {
     Ok(rows.into_iter().map(|(id, code, name, level)| PnlAccount { id, code, name, level }).collect())
 }
 
-fn check_range(from: NaiveDate, to: NaiveDate) -> ApiResult<()> {
+pub fn check_range(from: NaiveDate, to: NaiveDate) -> ApiResult<()> {
     if from > to {
         return Err(AppError::field("from", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc").into());
     }
@@ -98,12 +98,12 @@ fn total_of(rows: &[PnlRow], key: &str) -> Decimal {
 }
 
 /// Tỷ lệ % làm tròn 2 chữ số; mẫu số 0 thì không có.
-fn percent(part: Decimal, whole: Decimal) -> Option<Decimal> {
+pub fn percent(part: Decimal, whole: Decimal) -> Option<Decimal> {
     (!whole.is_zero()).then(|| (part * Decimal::from(100) / whole).round_dp(2))
 }
 
 /// Lọc đơn bán theo phạm vi: kho được gán, Sales (OWN) chỉ đơn mình phụ trách.
-fn push_order_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+pub fn push_order_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     push_warehouse_scope(qb, user, "so.warehouse_id");
     if user.authz.data_scope == DataScope::Own {
         qb.push(" AND so.salesperson_id = ").push_bind(user.id);
