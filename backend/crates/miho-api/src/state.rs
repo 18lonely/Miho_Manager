@@ -18,7 +18,6 @@ pub struct RateLimitSettings {
     pub user_per_min: u64,
     pub login_per_15min: u64,
     pub upload_per_min: u64,
-    #[allow(dead_code)] // dùng khi làm chức năng xuất Excel
     pub export_per_min: u64,
     pub lockout_after_failures: i32,
     pub lockout_minutes: i64,
