@@ -23,6 +23,13 @@ test('TC-MOB-01..07: điều hướng dưới, tab cấp 2, tiện ích, thẻ /
   await page.goto('/inventory/stock');
   const tabs = page.locator('.miho-mobile-subtabs-island button');
   await expect(tabs.first()).toBeVisible();
+  // Nền của tab đang chọn không được che nhãn: phần tử trên cùng ở giữa nhãn phải thuộc nhãn
+  const label = page.locator('.miho-mobile-subtab-btn[data-active="true"] .miho-subtab-label');
+  await expect(label).toContainText('Tồn kho');
+  await expect.poll(() => label.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })).toBe(true);
   await tabs.nth(1).click();
   await expect(page).toHaveURL(/\/inventory\/receipts/);
 

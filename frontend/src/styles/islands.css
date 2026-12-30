@@ -655,6 +655,27 @@
   font-weight: 600;
 }
 
+.miho-subtab-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-subtab-soon {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 /* Ốc đảo Bottom Navigation nổi phía dưới trên Mobile */
 .miho-mobile-bottom-dock {
   position: fixed;
