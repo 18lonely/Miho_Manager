@@ -933,6 +933,19 @@ async fn cancel(
         )
         .into());
     }
+    let (payroll,): (Option<String>,) = sqlx::query_as(
+        "SELECT MIN(x.code) FROM payroll_lines l JOIN payrolls x ON x.id = l.payroll_id WHERE l.cash_voucher_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(code) = payroll {
+        return Err(AppError::business(
+            "VOUCHER_FROM_PAYROLL",
+            format!("Phiếu chi trả lương của {code}; huỷ bằng cách huỷ đợt chi trên bảng lương"),
+        )
+        .into());
+    }
     cancel_in_tx(&mut tx, &user, id, &reason).await?;
     tx.commit().await?;
     Ok(Json(load_detail(&state, id).await?))

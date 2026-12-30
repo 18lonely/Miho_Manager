@@ -60,6 +60,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("COD_SETTLEMENT_FEES", "Đối soát COD / sàn — phí ĐVVC / sàn trừ"),
     ("EXPENSE", "Chi phí vận hành (ghi nợ phải trả; TK Nợ mặc định khi danh mục chưa gắn TK)"),
     ("EXPENSE_VAT", "Chi phí vận hành — thuế GTGT đầu vào"),
+    ("PAYROLL", "Ghi sổ bảng lương (TK Nợ mặc định khi danh mục lương chưa gắn TK)"),
 ];
 
 /// Khoá điều kiện của quy tắc ánh xạ mà ngữ cảnh chứng từ cung cấp.
@@ -74,6 +75,7 @@ pub const SRC_LANDED: &str = "LANDED_COST";
 pub const SRC_ORDER_COST: &str = "ORDER_COST";
 pub const SRC_COD: &str = "COD_SETTLEMENT";
 pub const SRC_EXPENSE: &str = "EXPENSE";
+pub const SRC_PAYROLL: &str = "PAYROLL";
 
 /// Một quy tắc ánh xạ (đang dùng).
 #[derive(Debug, Clone)]
@@ -813,6 +815,10 @@ fn missing_mapping(event: &str) -> AppError {
 
 /// TK chi phí của danh mục chi phí vận hành; danh mục chưa gắn TK thì lấy TK Nợ của ánh xạ EXPENSE.
 pub async fn expense_account(tx: &mut Tx<'_>, category_id: u64) -> AppResult<u64> {
+    category_account(tx, category_id, "EXPENSE").await
+}
+
+async fn category_account(tx: &mut Tx<'_>, category_id: u64, event: &str) -> AppResult<u64> {
     let (gl, postable): (Option<u64>, Option<u64>) = sqlx::query_as(
         "SELECT c.gl_account_id, g.id FROM expense_categories c
            LEFT JOIN gl_accounts g ON g.id = c.gl_account_id AND g.is_postable = 1 AND g.is_active = 1
@@ -829,9 +835,9 @@ pub async fn expense_account(tx: &mut Tx<'_>, category_id: u64) -> AppResult<u64
         )),
         (None, _) => {
             let mappings = load_mappings(tx).await?;
-            resolve(&mappings, "EXPENSE", &BTreeMap::new())
+            resolve(&mappings, event, &BTreeMap::new())
                 .map(|m| m.debit_account_id)
-                .ok_or_else(|| missing_mapping("EXPENSE"))
+                .ok_or_else(|| missing_mapping(event))
         }
     }
 }
@@ -900,6 +906,62 @@ pub async fn cancel_expense(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Opt
     reverse_source(tx, SRC_EXPENSE, id, SRC_EXPENSE, id, &code, date, desc, user).await
 }
 
+/// Bút toán bảng lương đã ghi sổ (ngày cuối tháng lương): Nợ TK chi phí của danh mục lương từng dòng / Có 334 (TK Có của
+/// ánh xạ PAYROLL) theo thực lĩnh.
+pub async fn post_payroll(tx: &mut Tx<'_>, id: u64, user: Option<u64>) -> AppResult<()> {
+    let (code, date): (String, NaiveDate) =
+        sqlx::query_as("SELECT code, posting_date FROM payrolls WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let amounts: Vec<(u64, Decimal)> = sqlx::query_as(
+        "SELECT category_id, SUM(net_amount) FROM payroll_lines WHERE payroll_id = ? GROUP BY category_id ORDER BY category_id",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mappings = load_mappings(tx).await?;
+    let m = resolve(&mappings, "PAYROLL", &BTreeMap::new()).ok_or_else(|| missing_mapping("PAYROLL"))?;
+    let (mut lines, mut credits) = (Vec::new(), Vec::new());
+    for (category, amount) in amounts {
+        let account = category_account(tx, category, "PAYROLL").await?;
+        push_line(&mut lines, account, amount, Decimal::ZERO, None);
+        push_line(&mut credits, m.credit_account_id, Decimal::ZERO, amount, None);
+    }
+    lines.extend(credits);
+    let head = Head {
+        date,
+        source_type: SRC_PAYROLL,
+        source_id: id,
+        source_code: &code,
+        event_code: "PAYROLL",
+        description: format!("Lương tháng {} ({code})", date.format("%m/%Y")),
+        channel_id: None,
+        reversal_of: None,
+        user,
+    };
+    insert_entry(tx, head, &lines).await.map(|_| ())
+}
+
+/// TK phải trả người lao động đã ghi Có trên bút toán của bảng lương (phiếu chi lương ghi Nợ TK này).
+pub async fn payroll_payable_account(tx: &mut Tx<'_>, id: u64) -> AppResult<u64> {
+    let row: Option<(u64,)> = sqlx::query_as(
+        "SELECT l.gl_account_id FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+          WHERE e.source_type = ? AND e.source_id = ? AND e.status = 'POSTED' AND e.reversal_of_id IS NULL AND l.credit > 0
+          LIMIT 1",
+    )
+    .bind(SRC_PAYROLL)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|r| r.0).ok_or_else(|| AppError::Internal(anyhow::anyhow!("bảng lương {id} chưa có bút toán")))
+}
+
+/// Huỷ bảng lương: bút toán đảo.
+pub async fn cancel_payroll(tx: &mut Tx<'_>, id: u64, date: NaiveDate, user: Option<u64>) -> AppResult<()> {
+    let (code, reason): (String, Option<String>) =
+        sqlx::query_as("SELECT code, cancel_reason FROM payrolls WHERE id = ?").bind(id).fetch_one(&mut **tx).await?;
+    let desc = format!("Huỷ bảng lương {code}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
+    reverse_source(tx, SRC_PAYROLL, id, SRC_PAYROLL, id, &code, date, desc, user).await
+}
+
 // ---------------------------------------------------------------- dựng lại sổ
 
 enum Source {
@@ -916,6 +978,8 @@ enum Source {
     OrderCostCancel(u64, NaiveDate),
     ExpensePost(u64),
     ExpenseCancel(u64, NaiveDate),
+    PayrollPost(u64),
+    PayrollCancel(u64, NaiveDate),
 }
 
 /// Bút toán sinh tự động từ chứng từ (dựng lại sổ xoá và sinh lại): không phải bút toán tay, không phải số dư đầu kỳ.
@@ -1101,6 +1165,22 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             sources.push((c, 12, id, Source::ExpenseCancel(id, vn_date(c))));
         }
     }
+    let payrolls: Vec<(u64, DateTime<Utc>, NaiveDate, Option<DateTime<Utc>>, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT id, posted_at, posting_date, cancelled_at, cancel_date FROM payrolls
+          WHERE posted_at IS NOT NULL AND (posting_date >= ? OR cancel_date >= ?)",
+    )
+    .bind(first_day)
+    .bind(first_day)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, at, date, cancelled, cancel_date) in payrolls {
+        if in_open(date) {
+            sources.push((at, 13, id, Source::PayrollPost(id)));
+        }
+        if let (Some(c), Some(d)) = (cancelled, cancel_date.filter(|d| in_open(*d))) {
+            sources.push((c, 14, id, Source::PayrollCancel(id, d)));
+        }
+    }
     sources.sort_by_key(|s| (s.0, s.1, s.2));
 
     for (_, _, _, src) in sources {
@@ -1118,6 +1198,8 @@ pub async fn rebuild_open_periods(tx: &mut Tx<'_>, user: Option<u64>) -> AppResu
             Source::CodCancel(id, date) => cancel_cod_settlement(tx, id, date, user).await?,
             Source::ExpensePost(id) => post_expense(tx, id, user).await?,
             Source::ExpenseCancel(id, date) => cancel_expense(tx, id, date, user).await?,
+            Source::PayrollPost(id) => post_payroll(tx, id, user).await?,
+            Source::PayrollCancel(id, date) => cancel_payroll(tx, id, date, user).await?,
         }
     }
     let (created,): (i64,) =

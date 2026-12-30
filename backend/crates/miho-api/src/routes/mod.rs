@@ -28,6 +28,7 @@ pub mod notifications;
 pub mod opening_balances;
 pub mod options;
 pub mod partners;
+pub mod payrolls;
 pub mod periods;
 pub mod price_lists;
 pub mod products;
@@ -70,6 +71,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/cash-vouchers", cash_vouchers::router())
         .nest("/debts", debts::router())
         .nest("/expenses", expenses::router())
+        .nest("/payrolls", payrolls::router())
         .nest("/accounting", accounting::router())
         .nest("/reports", reports::router().merge(report_tables::router()))
         .nest("/notifications", notifications::router())
