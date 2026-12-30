@@ -1,14 +1,14 @@
-# Giao việc giao diện: 3 màn báo cáo (Bán hàng, Xuất nhập tồn, Công nợ)
+# Giao việc giao diện: 5 màn báo cáo (Bán hàng, Xuất nhập tồn, Công nợ, Dòng tiền, Chi phí)
 
-Dành cho Antigravity. API đã xong ở `backend/crates/miho-api/src/routes/report_tables.rs` và là nguồn đúng cho kiểu dữ liệu. Làm trên nhánh `feat/bao-cao-quan-tri`.
+Dành cho Antigravity. API đã xong ở `backend/crates/miho-api/src/routes/report_tables.rs` (mục 1–3), `report_finance.rs` (mục 4–5) và là nguồn đúng cho kiểu dữ liệu. Làm trên nhánh `feat/bao-cao-quan-tri`.
 
 ## Phạm vi
 
 - Chỉ sửa trong `frontend/`. Không sửa `backend/`; thấy API thiếu hoặc sai thì ghi lại để báo, không tự tính bù ở giao diện.
 - Tuân thủ [QUY_TAC_GIAO_DIEN.md](QUY_TAC_GIAO_DIEN.md): không inline CSS, màu và khoảng cách lấy từ token.
-- Tạo 3 trang trong `frontend/src/pages/reports/`: `SalesReportPage.tsx`, `InventoryReportPage.tsx`, `DebtReportPage.tsx`.
-- Khai báo route lazy trong `frontend/src/App.tsx`, gỡ `comingSoon` của 3 tab trong `frontend/src/layouts/navigation.tsx`.
-- Trong `frontend/e2e/specs/01-shell.spec.ts`, chuyển "Bán hàng", "Xuất nhập tồn", "Công nợ" của phân hệ Báo cáo từ `soon` sang `tabs`. "Dòng tiền" và "Chi phí" vẫn là Sắp có.
+- Tạo 5 trang trong `frontend/src/pages/reports/`: `SalesReportPage.tsx`, `InventoryReportPage.tsx`, `DebtReportPage.tsx`, `CashReportPage.tsx`, `ExpenseReportPage.tsx`.
+- Khai báo route lazy trong `frontend/src/App.tsx`, gỡ `comingSoon` của 5 tab trong `frontend/src/layouts/navigation.tsx`.
+- Trong `frontend/e2e/specs/01-shell.spec.ts`, chuyển "Bán hàng", "Xuất nhập tồn", "Công nợ", "Dòng tiền", "Chi phí" của phân hệ Báo cáo từ `soon` sang `tabs`.
 
 ## Quy ước chung
 
@@ -63,8 +63,38 @@ Dòng: `partner_id`, `code`, `name`, `owner_name`, `opening`, `increase`, `decre
 - `overdue` và `aging` là số **hiện tại** (`aging_as_of`), không theo kỳ đang chọn: phải ghi rõ trên màn.
 - `closing` âm nghĩa là đối tác trả trước / trả thừa.
 
+## 4. Dòng tiền — `/reports/cash`
+
+Quyền xem `report.cash.view`, xuất `report.cash.export`.
+`GET /reports/cash`, `GET /reports/cash/export`, `GET /reports/cash/forecast`
+
+Tham số: `group_by` bắt buộc (`day`, `month`, `account`, `type`); tuỳ chọn `cash_account_id` (danh sách quỹ: `GET /cash-accounts/options`).
+
+Dòng: `key` (chuỗi, dùng làm `rowKey`), `code`, `name`, `opening`, `receipts`, `payments`, `transfer_in`, `transfer_out`, `net`, `closing`.
+
+- `opening`, `closing` là `null` khi nhóm theo `type`: ẩn hai cột.
+- Chuyển quỹ nội bộ nằm ở cột riêng, không cộng vào Thu / Chi. Khi xem mọi quỹ, hai cột này bằng nhau.
+- Chỉ có dòng cho ngày / tháng có phát sinh.
+
+Khối "Dự kiến thu / chi" dùng `/reports/cash/forecast?days=30` (1–180), không phụ thuộc kỳ đang chọn. Phản hồi: `as_of`, `to`, `balance` (tiền hiện có), `overdue` và `totals` (mỗi cái có `receivable`, `payable`), `items` (`date`, `receivable`, `payable`).
+
+- `totals` không gồm phần đã quá hạn (`overdue`); hiện riêng.
+- Phía nào `null` là không có quyền xem công nợ phía đó: ẩn, không hiện 0.
+
+## 5. Chi phí — `/reports/expense`
+
+Quyền xem `report.expense.view`, xuất `report.expense.export`.
+`GET /reports/expense`, `GET /reports/expense/export`
+
+Tham số: `group_by` bắt buộc (`category`, `department`, `employee`, `account`, `month`); tuỳ chọn `category_id` (gồm danh mục con), `department_id`. Khoá `useOptions`: `expense-categories`, `departments`.
+
+Dòng: `key` (chuỗi), `code`, `name`, `selling` (TK 641), `admin` (TK 642), `amount`, `share` (%).
+
+- Số tiền có thể âm (kỳ chỉ có bút toán huỷ).
+- Chú thích trên màn: "Chi phí chưa VAT theo sổ kế toán (TK 641, 642), khớp báo cáo Lãi lỗ; không gồm giá vốn và chi phí tài chính."
+
 ## Xong khi
 
 1. `npm run build` không lỗi.
-2. Xem được cả 3 màn ở giao diện sáng, tối và mobile 390px.
+2. Xem được cả 5 màn ở giao diện sáng, tối và mobile 390px.
 3. Đổi bộ lọc, chuyển trang, xuất Excel chạy đúng; tổng trên màn khớp dòng tổng trong file Excel.

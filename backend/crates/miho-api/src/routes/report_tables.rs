@@ -47,7 +47,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Cắt trang từ danh sách đã tính đủ (dòng tổng cần mọi dòng nên không phân trang ở SQL).
-fn page_of<T: Serialize>(rows: Vec<T>, page: Option<u32>, page_size: Option<u32>) -> Page<T> {
+pub fn page_of<T: Serialize>(rows: Vec<T>, page: Option<u32>, page_size: Option<u32>) -> Page<T> {
     let pq = PageQuery { page, page_size };
     let total = rows.len() as i64;
     let items = rows.into_iter().skip(pq.offset() as usize).take(pq.size() as usize).collect();
@@ -66,7 +66,7 @@ fn push_category(qb: &mut QueryBuilder<'_, MySql>, category_id: Option<u64>) {
 
 // ---------------------------------------------------------------- xuất Excel
 
-enum Cell {
+pub enum Cell {
     Text(String),
     Num(Decimal),
     Empty,
@@ -79,7 +79,7 @@ impl From<Option<Decimal>> for Cell {
 }
 
 /// Một sheet: dòng tên báo cáo kèm kỳ, dòng tiêu đề cột, các dòng số liệu, dòng tổng cuối cùng (in đậm).
-fn build_xlsx(title: &str, columns: &[String], rows: &[Vec<Cell>], totals: &[Cell]) -> Result<Vec<u8>, XlsxError> {
+pub fn build_xlsx(title: &str, columns: &[String], rows: &[Vec<Cell>], totals: &[Cell]) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
     let bold = Format::new().set_bold();
     let num = Format::new().set_num_format("#,##0.##");
@@ -112,7 +112,12 @@ fn build_xlsx(title: &str, columns: &[String], rows: &[Vec<Cell>], totals: &[Cel
     wb.save_to_buffer()
 }
 
-fn xlsx_response(name: &str, from: NaiveDate, to: NaiveDate, bytes: Result<Vec<u8>, XlsxError>) -> ApiResult<Response> {
+pub fn xlsx_response(
+    name: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+    bytes: Result<Vec<u8>, XlsxError>,
+) -> ApiResult<Response> {
     let bytes = bytes.map_err(|e| AppError::Internal(anyhow::anyhow!("tạo file Excel: {e}")))?;
     let file = format!("{name}-{}-{}.xlsx", from.format("%Y%m%d"), to.format("%Y%m%d"));
     Ok((
@@ -125,16 +130,16 @@ fn xlsx_response(name: &str, from: NaiveDate, to: NaiveDate, bytes: Result<Vec<u
         .into_response())
 }
 
-async fn limit_export(state: &AppState, user: &AuthUser) -> ApiResult<()> {
+pub async fn limit_export(state: &AppState, user: &AuthUser) -> ApiResult<()> {
     let limit = state.rate.read().await.export_per_min;
     Ok(hit(state, &format!("rl:export:{}", user.id), limit, 60_000).await?)
 }
 
-fn period_label(from: NaiveDate, to: NaiveDate) -> String {
+pub fn period_label(from: NaiveDate, to: NaiveDate) -> String {
     format!("từ {} đến {}", from.format("%d/%m/%Y"), to.format("%d/%m/%Y"))
 }
 
-fn titles(names: &[&str]) -> Vec<String> {
+pub fn titles(names: &[&str]) -> Vec<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
 

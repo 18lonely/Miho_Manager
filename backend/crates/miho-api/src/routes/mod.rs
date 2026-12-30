@@ -33,6 +33,7 @@ pub mod periods;
 pub mod price_lists;
 pub mod products;
 pub mod purchase_orders;
+pub mod report_finance;
 pub mod report_tables;
 pub mod reports;
 pub mod returns;
@@ -73,7 +74,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/expenses", expenses::router())
         .nest("/payrolls", payrolls::router())
         .nest("/accounting", accounting::router())
-        .nest("/reports", reports::router().merge(report_tables::router()))
+        .nest("/reports", reports::router().merge(report_tables::router()).merge(report_finance::router()))
         .nest("/notifications", notifications::router())
         .nest("/me/table-settings", table_settings::router())
         .nest("/admin/users", users::router())
