@@ -670,6 +670,22 @@ export default function DataTable<T extends object>({
 
   const selectedCount = props.rowSelection?.selectedRowKeys?.length ?? 0;
 
+  const clearSelection = useCallback(() => {
+    props.rowSelection?.onChange?.([], [], { type: 'none' });
+  }, [props.rowSelection]);
+
+  useEffect(() => {
+    if (selectedCount === 0 || !props.rowSelection?.onChange) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCount, props.rowSelection?.onChange, clearSelection]);
+
   const mobileSwitcher = isMobile && (
     <div className="miho-dt-mobile-switcher">
       <Segmented<MobileView>
@@ -829,22 +845,6 @@ export default function DataTable<T extends object>({
     x: scroll?.x ?? totalWidth,
     ...(activeFill ? { y: bodyHeight } : {}),
   };
-
-  const clearSelection = useCallback(() => {
-    props.rowSelection?.onChange?.([], [], { type: 'none' });
-  }, [props.rowSelection]);
-
-  useEffect(() => {
-    if (selectedCount === 0 || !props.rowSelection?.onChange) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      clearSelection();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedCount, props.rowSelection?.onChange, clearSelection]);
 
   const showSelectionBar = selectedCount > 0 && Boolean(selectionActions || selectionSummary);
 
