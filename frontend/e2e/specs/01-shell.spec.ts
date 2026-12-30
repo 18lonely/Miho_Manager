@@ -12,14 +12,13 @@ const MODULES: { label: string; tabs: string[]; soon?: string[] }[] = [
   { label: 'Kho vận', tabs: ['Tồn kho', 'Phiếu nhập', 'Phiếu xuất', 'Chuyển kho', 'Hàng lỗi / hỏng', 'Kiểm kê', 'Kho & Vị trí'] },
   {
     label: 'Tài chính',
-    tabs: ['Phiếu thu / chi', 'Sổ quỹ', 'Tài khoản quỹ', 'Phải thu', 'Phải trả', 'Chi phí HĐ'],
-    soon: ['Đối chiếu CN', 'Phân bổ CP', 'Bảng lương'],
+    tabs: ['Phiếu thu / chi', 'Sổ quỹ', 'Tài khoản quỹ', 'Phải thu', 'Phải trả', 'Chi phí HĐ', 'Bảng lương'],
+    soon: ['Đối chiếu CN', 'Phân bổ CP'],
   },
   { label: 'Kế toán', tabs: ['Sổ NKC', 'Bút toán tay', 'Kỳ kế toán', 'Hệ thống TK', 'Định khoản tự động', 'Số dư đầu kỳ'] },
   {
     label: 'Báo cáo',
-    tabs: ['Lãi lỗ', 'Sổ cái & CĐPS', 'Đối chiếu sổ'],
-    soon: ['Bán hàng', 'Xuất nhập tồn', 'Công nợ', 'Dòng tiền', 'Chi phí'],
+    tabs: ['Lãi lỗ', 'Sổ cái & CĐPS', 'Đối chiếu sổ', 'Bán hàng', 'Xuất nhập tồn', 'Công nợ', 'Dòng tiền', 'Chi phí'],
   },
   {
     label: 'Hệ thống',

@@ -422,6 +422,9 @@ async fn options(
     if has_field(c, "rate") {
         parts.push("'rate', t.rate");
     }
+    if has_field(c, "is_payroll") {
+        parts.push("'is_payroll', t.is_payroll = 1");
+    }
     let filter_expr;
     if let Some(col) = c.parent_filter {
         filter_expr = format!("'{col}', t.{col}");

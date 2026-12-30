@@ -13,6 +13,11 @@ const Placeholder = lazy(() => import('@/pages/Placeholder'));
 const DashboardPage = lazy(() => import('@/pages/reports/DashboardPage'));
 const ProfitPage = lazy(() => import('@/pages/reports/ProfitPage'));
 const ReconciliationPage = lazy(() => import('@/pages/reports/ReconciliationPage'));
+const SalesReportPage = lazy(() => import('@/pages/reports/SalesReportPage'));
+const InventoryReportPage = lazy(() => import('@/pages/reports/InventoryReportPage'));
+const DebtReportPage = lazy(() => import('@/pages/reports/DebtReportPage'));
+const CashReportPage = lazy(() => import('@/pages/reports/CashReportPage'));
+const ExpenseReportPage = lazy(() => import('@/pages/reports/ExpenseReportPage'));
 
 const SalesOrdersPage = lazy(() => import('@/pages/sales/SalesOrdersPage'));
 const ReturnsPage = lazy(() => import('@/pages/sales/ReturnsPage'));
@@ -37,6 +42,7 @@ const CashBookPage = lazy(() => import('@/pages/cash/CashBookPage'));
 const CashAccountsPage = lazy(() => import('@/pages/cash/CashAccountsPage'));
 const DebtsPage = lazy(() => import('@/pages/debts/DebtsPage'));
 const ExpensesPage = lazy(() => import('@/pages/expenses/ExpensesPage'));
+const PayrollsPage = lazy(() => import('@/pages/expenses/PayrollsPage'));
 
 const JournalPage = lazy(() => import('@/pages/accounting/JournalPage'));
 const ManualEntriesPage = lazy(() => import('@/pages/accounting/ManualEntriesPage'));
@@ -128,6 +134,7 @@ export default function App() {
         <Route path="/sales/cod" element={<Lazy><CodSettlementsPage /></Lazy>} />
         <Route path="/purchase/returns" element={<Lazy><ReturnsPage key="supplier" kind="supplier" /></Lazy>} />
         <Route path="/expenses/list" element={<Lazy><ExpensesPage /></Lazy>} />
+        <Route path="/expenses/payrolls" element={<Lazy><PayrollsPage /></Lazy>} />
         <Route path="/cash/vouchers" element={<Lazy><CashVouchersPage /></Lazy>} />
         <Route path="/cash/book" element={<Lazy><CashBookPage /></Lazy>} />
         <Route path="/cash/accounts" element={<Lazy><CashAccountsPage /></Lazy>} />
@@ -146,6 +153,11 @@ export default function App() {
         <Route path="/reports/profit" element={<Lazy><ProfitPage /></Lazy>} />
         <Route path="/reports/ledger" element={<Lazy><LedgerPage /></Lazy>} />
         <Route path="/reports/reconciliation" element={<Lazy><ReconciliationPage /></Lazy>} />
+        <Route path="/reports/sales" element={<Lazy><SalesReportPage /></Lazy>} />
+        <Route path="/reports/inventory" element={<Lazy><InventoryReportPage /></Lazy>} />
+        <Route path="/reports/debt" element={<Lazy><DebtReportPage /></Lazy>} />
+        <Route path="/reports/cash" element={<Lazy><CashReportPage /></Lazy>} />
+        <Route path="/reports/expense" element={<Lazy><ExpenseReportPage /></Lazy>} />
         <Route path="/monitor/activity" element={<Lazy><ActivityPage /></Lazy>} />
         <Route path="/monitor/backups" element={<Lazy><BackupsPage /></Lazy>} />
         <Route path="/monitor/ip-rules" element={<Lazy><IpRulesPage /></Lazy>} />

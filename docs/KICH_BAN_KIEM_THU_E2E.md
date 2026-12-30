@@ -722,6 +722,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `12-permissions` | 12 |
 | `13-monitor` | 12b (nhật ký, chặn file độc bằng file thử EICAR, sao lưu) |
 | `14-mobile` | 13 |
+| `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 
 Mục 14 (chuỗi số liệu tổng hợp) được kiểm từng phần trong các spec trên: công nợ NCC tăng đúng giá trị nhập, sổ quỹ đầu kỳ + thu − chi = cuối kỳ, Bảng cân đối phát sinh cân Nợ = Có, Đối chiếu sổ khớp, doanh thu Tổng quan = Lãi lỗ.
 

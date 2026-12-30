@@ -25,7 +25,8 @@ export interface ActiveFilterChip {
 
 export interface FilterBarProps {
   search?: string;
-  onSearch: (v: string) => void;
+  onSearch?: (v: string) => void;
+  hideSearch?: boolean;
   placeholder?: string;
   children?: ReactNode;
   onReload?: () => void;
@@ -93,6 +94,7 @@ function enhanceFilterChildren(children: ReactNode): ReactNode {
 export default function FilterBar({
   search,
   onSearch,
+  hideSearch = false,
   placeholder,
   children,
   onReload,
@@ -132,41 +134,44 @@ export default function FilterBar({
   }, [onReload]);
 
   const triggerSearch = () => {
-    onSearch(inputRef.current?.input?.value ?? '');
+    onSearch?.(inputRef.current?.input?.value ?? '');
   };
 
-  const searchInput = (className: string) => (
-    <Input
-      ref={inputRef}
-      allowClear
-      defaultValue={search}
-      placeholder={placeholder ?? 'Tìm theo mã, tên…'}
-      className={className}
-      prefix={
-        <MagnifyingGlass
-          className="miho-filterbar-search-icon"
-          onClick={triggerSearch}
-          aria-hidden="true"
-        />
-      }
-      onPressEnter={(e) => onSearch(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && e.currentTarget.value) {
-          e.preventDefault();
-          const nativeInput = inputRef.current?.input;
-          if (nativeInput) {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-            setter?.call(nativeInput, '');
-            nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
-          }
-          onSearch('');
+  const searchInput = (className: string) => {
+    if (hideSearch || !onSearch) return null;
+    return (
+      <Input
+        ref={inputRef}
+        allowClear
+        defaultValue={search}
+        placeholder={placeholder ?? 'Tìm theo mã, tên…'}
+        className={className}
+        prefix={
+          <MagnifyingGlass
+            className="miho-filterbar-search-icon"
+            onClick={triggerSearch}
+            aria-hidden="true"
+          />
         }
-      }}
-      onChange={(e) => {
-        if (e.target.value === '') onSearch('');
-      }}
-    />
-  );
+        onPressEnter={(e) => onSearch(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && e.currentTarget.value) {
+            e.preventDefault();
+            const nativeInput = inputRef.current?.input;
+            if (nativeInput) {
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+              setter?.call(nativeInput, '');
+              nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            onSearch('');
+          }
+        }}
+        onChange={(e) => {
+          if (e.target.value === '') onSearch('');
+        }}
+      />
+    );
+  };
 
   const activeChipsRow = activeFilters && activeFilters.length > 0 && (
     <div className="miho-filterbar-chips" role="region" aria-label="Bộ lọc đang áp dụng">

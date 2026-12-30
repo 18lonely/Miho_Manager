@@ -555,6 +555,7 @@ const LINK_SQL: &str = "CASE e.source_type
                   WHEN 'LANDED_COST' THEN '/purchase/landed-costs'
                   WHEN 'COD_SETTLEMENT' THEN '/sales/cod'
                   WHEN 'EXPENSE' THEN '/expenses/list'
+                  WHEN 'PAYROLL' THEN '/expenses/payrolls'
                   WHEN 'FISCAL_PERIOD' THEN '/accounting/periods'
                   WHEN 'MANUAL' THEN '/accounting/manual-entries'
                   WHEN 'OPENING' THEN '/accounting/opening'

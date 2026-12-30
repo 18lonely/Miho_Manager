@@ -1460,6 +1460,227 @@
   gap: var(--space-3);
 }
 
+/* ============================================================================
+ * Báo cáo quản trị (5 màn báo cáo: Bán hàng, XNT, Công nợ, Dòng tiền, Chi phí)
+ * ============================================================================ */
+.miho-report-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.miho-report-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+.miho-report-error {
+  margin-bottom: var(--space-3);
+}
+
+.miho-report-section-card {
+  margin-top: var(--space-4);
+}
+
+.miho-report-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-report-quick-period {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.miho-report-quick-period::-webkit-scrollbar {
+  display: none;
+}
+
+.miho-report-forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.miho-report-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-report-stat-card--lead {
+  background: var(--color-primary-soft);
+  border-color: var(--border-strong);
+}
+
+.miho-report-stat-card--overdue {
+  background: var(--color-danger-soft);
+  border-color: color-mix(in srgb, var(--color-danger) 28%, transparent);
+}
+
+.miho-report-stat-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.miho-report-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.miho-report-stat-value--danger {
+  color: var(--color-danger);
+}
+
+.miho-report-stat-value--success {
+  color: var(--color-comp-emerald);
+}
+
+.miho-report-stat-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 767px) {
+  .miho-report-header-controls {
+    width: 100%;
+  }
+
+  .miho-report-header-controls > .miho-mobile-date-range {
+    width: 100%;
+  }
+
+  .miho-report-forecast-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+ * Bảng lương tháng (PayrollsPage.tsx)
+ * ============================================================================ */
+.miho-payroll-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-payroll-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.miho-payroll-metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.miho-payroll-metric-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.miho-payroll-metric-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-payroll-metric-value--primary {
+  color: var(--color-primary);
+}
+
+.miho-payroll-lines-table .ant-form-item {
+  margin-bottom: 0;
+}
+
+.miho-payroll-lines-table .ant-table-tbody > tr > td {
+  padding-inline: var(--space-2) !important;
+}
+
+.miho-payroll-lines-table .ant-input-number {
+  width: 100%;
+}
+
+.miho-payroll-lines-table .ant-input-number-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-inline: var(--space-2);
+}
+
+.miho-payroll-lines-table .ant-form-item-explain-error {
+  font-size: 11.5px;
+  white-space: normal;
+}
+
+.miho-payroll-batches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.miho-payroll-batch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-payroll-batch-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 13.5px;
+}
+
+.miho-payroll-month-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.miho-payroll-emp-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text),
   .miho-odometer-track,
