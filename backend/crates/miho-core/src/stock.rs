@@ -276,14 +276,15 @@ pub async fn lock_variants(tx: &mut Tx<'_>, variants: &BTreeSet<u64>) -> AppResu
     lock_avg(tx, variants).await.map(|_| ())
 }
 
-/// Một dòng cần giữ hàng: (id dòng chứng từ nguồn, SKU, số lượng theo ĐVT cơ sở).
+/// Một dòng cần giữ hàng: (id dòng chứng từ nguồn, SKU, số lượng theo ĐVT cơ sở, tình trạng GOOD / DEFECTIVE).
 pub struct ReserveLine {
     pub line_id: u64,
     pub variant_id: u64,
     pub base_qty: Decimal,
+    pub stock_status: String,
 }
 
-/// Giữ hàng tình trạng Tốt tại kho cho các dòng của chứng từ nguồn (đơn bán…): lấy lần lượt các dòng tồn
+/// Giữ hàng đúng tình trạng của từng dòng tại kho cho chứng từ nguồn (đơn bán…): lấy lần lượt các dòng tồn
 /// còn khả dụng theo hạn dùng gần nhất (FEFO), bỏ lô hết hạn. Thiếu hàng thì báo đủ danh sách SKU thiếu.
 pub async fn reserve(
     tx: &mut Tx<'_>,
@@ -296,30 +297,34 @@ pub async fn reserve(
     lock_variants(tx, &variants).await?;
     let today = vn_date(Utc::now());
     let mut short = Vec::new();
-    for v in &variants {
+    let groups: BTreeSet<(u64, &str)> = lines.iter().map(|l| (l.variant_id, l.stock_status.as_str())).collect();
+    for (v, status) in &groups {
+        let of_group = || lines.iter().filter(|l| l.variant_id == *v && l.stock_status == *status);
         // (id dòng tồn, lô, khả dụng)
         let rows: Vec<(u64, Option<u64>, Decimal)> = sqlx::query_as(
             "SELECT b.id, b.lot_id, b.qty_on_hand - b.qty_reserved FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
-              WHERE b.variant_id = ? AND b.warehouse_id = ? AND b.stock_status = 'GOOD' AND b.qty_on_hand > b.qty_reserved
+              WHERE b.variant_id = ? AND b.warehouse_id = ? AND b.stock_status = ? AND b.qty_on_hand > b.qty_reserved
                 AND (lo.exp_date IS NULL OR lo.exp_date >= ?)
               ORDER BY lo.exp_date IS NULL, lo.exp_date, b.lot_key FOR UPDATE OF b",
         )
         .bind(v)
         .bind(wh)
+        .bind(status)
         .bind(today)
         .fetch_all(&mut **tx)
         .await?;
         let mut avail: Vec<(u64, Decimal)> = rows.iter().map(|(id, _, q)| (*id, *q)).collect();
         let lot_of: HashMap<u64, Option<u64>> = rows.iter().map(|(id, lot, _)| (*id, *lot)).collect();
-        let need: Decimal = lines.iter().filter(|l| l.variant_id == *v).map(|l| l.base_qty).sum();
+        let need: Decimal = of_group().map(|l| l.base_qty).sum();
         let have: Decimal = avail.iter().map(|(_, q)| *q).sum();
         if have < need {
             let (sku,): (String,) =
                 sqlx::query_as("SELECT sku FROM product_variants WHERE id = ?").bind(v).fetch_one(&mut **tx).await?;
-            short.push(format!("{sku} (cần {}, khả dụng {})", need.normalize(), have.normalize()));
+            let kind = if *status == "DEFECTIVE" { " hàng lỗi" } else { "" };
+            short.push(format!("{sku}{kind} (cần {}, khả dụng {})", need.normalize(), have.normalize()));
             continue;
         }
-        for l in lines.iter().filter(|l| l.variant_id == *v) {
+        for l in of_group() {
             let taken = fifo_allocate(&avail, l.base_qty).expect("đã kiểm đủ hàng");
             for (bal, q) in taken {
                 sqlx::query("UPDATE stock_balances SET qty_reserved = qty_reserved + ? WHERE id = ?")
@@ -328,12 +333,13 @@ pub async fn reserve(
                     .execute(&mut **tx)
                     .await?;
                 sqlx::query(
-                    "INSERT INTO stock_reservations (variant_id, warehouse_id, lot_id, source_type, source_id, source_line_id, qty)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO stock_reservations (variant_id, warehouse_id, lot_id, stock_status, source_type, source_id, source_line_id, qty)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(v)
                 .bind(wh)
                 .bind(lot_of[&bal])
+                .bind(status)
                 .bind(source_type)
                 .bind(source_id)
                 .bind(l.line_id)
@@ -357,28 +363,29 @@ pub async fn reserve(
 
 /// Nhả mọi giữ hàng còn hiệu lực của chứng từ nguồn; `status` là RELEASED (huỷ / mở lại) hoặc CONSUMED (đã xuất).
 pub async fn release(tx: &mut Tx<'_>, source_type: &str, source_id: u64, status: &str) -> AppResult<()> {
-    let find = "SELECT id, variant_id, warehouse_id, lot_id, qty FROM stock_reservations
+    let find = "SELECT id, variant_id, warehouse_id, lot_id, stock_status, qty FROM stock_reservations
                  WHERE source_type = ? AND source_id = ? AND status = 'ACTIVE' ORDER BY variant_id, id";
     // Khoá SKU (avg_costs) trước rồi mới khoá dòng giữ hàng, cùng thứ tự với `reserve` / `post_document`: khoá dòng giữ
     // hàng trước thì giữ cả khoảng index nguồn, chặn `reserve` của chứng từ kề bên đang giữ SKU mà mình chờ → deadlock.
     // Đọc thường để biết SKU; dòng giữ hàng ghi sau ảnh chụp thì đọc khoá lấy được, khoá thêm SKU của nó.
-    let seen: Vec<(u64, u64, u64, Option<u64>, Decimal)> =
+    let seen: Vec<(u64, u64, u64, Option<u64>, String, Decimal)> =
         sqlx::query_as(find).bind(source_type).bind(source_id).fetch_all(&mut **tx).await?;
     let variants: BTreeSet<u64> = seen.iter().map(|r| r.1).collect();
     lock_variants(tx, &variants).await?;
-    let rows: Vec<(u64, u64, u64, Option<u64>, Decimal)> =
+    let rows: Vec<(u64, u64, u64, Option<u64>, String, Decimal)> =
         sqlx::query_as(&format!("{find} FOR UPDATE")).bind(source_type).bind(source_id).fetch_all(&mut **tx).await?;
     let extra: BTreeSet<u64> = rows.iter().map(|r| r.1).filter(|v| !variants.contains(v)).collect();
     lock_variants(tx, &extra).await?;
-    for (id, variant, wh, lot, qty) in rows {
+    for (id, variant, wh, lot, stock_status, qty) in rows {
         sqlx::query(
             "UPDATE stock_balances SET qty_reserved = qty_reserved - ?
-              WHERE variant_id = ? AND warehouse_id = ? AND lot_key = ? AND stock_status = 'GOOD'",
+              WHERE variant_id = ? AND warehouse_id = ? AND lot_key = ? AND stock_status = ?",
         )
         .bind(qty)
         .bind(variant)
         .bind(wh)
         .bind(lot.unwrap_or(0))
+        .bind(stock_status)
         .execute(&mut **tx)
         .await?;
         sqlx::query("UPDATE stock_reservations SET status = ? WHERE id = ?")

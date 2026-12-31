@@ -361,6 +361,8 @@ struct OriginLine {
     #[sqlx(skip)]
     image_thumb_url: Option<String>,
     tracking_type: String,
+    /// Tình trạng hàng đã bán (GOOD / DEFECTIVE). Hàng bán thanh lý chỉ nhập lại được tình trạng Lỗi.
+    stock_status: String,
     unit_id: u64,
     unit_name: String,
     factor: Decimal,
@@ -422,7 +424,7 @@ async fn load_origin(
             .into());
         }
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
-            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
+            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.stock_status, l.unit_id, un.name AS unit_name, l.factor, l.qty,
                     CAST(NULL AS UNSIGNED) AS lot_id, CAST(NULL AS CHAR) AS lot_no, l.unit_price, l.discount_amount + l.order_discount_alloc AS discount, l.tax_amount,
                     l.line_total, {RETURNED}
                FROM sales_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
@@ -457,7 +459,7 @@ async fn load_origin(
         // Giá trị dòng nhập đúng như công nợ phải trả và bút toán nhập mua (`round_dong(v) + round_dong(v × thuế suất)`,
         // v chưa làm tròn): giá trị làm tròn đến đồng + VAT tính trên giá trị chưa làm tròn rồi làm tròn đến đồng.
         let lines: Vec<OriginLine> = sqlx::query_as(&format!(
-            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.unit_id, un.name AS unit_name, l.factor, l.qty,
+            "SELECT l.id, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_COL}, p.tracking_type, l.stock_status, l.unit_id, un.name AS unit_name, l.factor, l.qty,
                     l.lot_id, lo.lot_no, pol.unit_price, CAST(0 AS DECIMAL(19,2)) AS discount,
                     ROUND(l.total_cost * pol.tax_rate, 0) AS tax_amount,
                     ROUND(l.total_cost, 0) + ROUND(l.total_cost * pol.tax_rate, 0) AS line_total, {RETURNED}
@@ -643,9 +645,17 @@ async fn compute(tx: &mut Tx<'_>, user: &AuthUser, req: &ReturnReq, lock: bool) 
             err(&mut e, &f("qty"), format!("SL trả của {} từ lớn hơn 0 đến {}", o.sku, o.returnable.normalize()));
             continue;
         }
-        let condition = l.item_condition.clone().unwrap_or_else(|| "GOOD".into());
+        let sold_defective = req.return_type != SUPPLIER && o.stock_status == "DEFECTIVE";
+        let default = if sold_defective { "DEFECTIVE" } else { "GOOD" };
+        let condition = l.item_condition.clone().unwrap_or_else(|| default.into());
         if !matches!(condition.as_str(), "GOOD" | "DEFECTIVE") {
             err(&mut e, &f("item_condition"), "Tình trạng phải là Tốt hoặc Lỗi");
+        } else if sold_defective && condition == "GOOD" {
+            err(
+                &mut e,
+                &f("item_condition"),
+                format!("{} đã bán thanh lý (hàng lỗi) nên chỉ nhập lại tình trạng Lỗi", o.sku),
+            );
         }
         let base_qty = l.qty * o.factor;
         let serials: Vec<String> =

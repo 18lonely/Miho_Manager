@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Tooltip, Typography,
@@ -15,7 +15,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import CustomerPickerPopup, { CustomerPickerTrigger, type CustomerPickerItem, type CustomerSummary } from '@/components/CustomerPickerPopup';
-import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
+import ProductPickerPopup, { ProductLineCell, type PickedProduct, type VariantPickerItem } from '@/components/ProductPickerPopup';
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
@@ -46,6 +46,8 @@ interface SoRow {
   tracking_no: string | null;
 }
 
+type StockStatus = 'GOOD' | 'DEFECTIVE';
+
 interface SoLine {
   id: number;
   variant_id: number;
@@ -56,8 +58,10 @@ interface SoLine {
   unit_id: number;
   unit_name: string;
   base_unit_name: string | null;
+  factor: string;
   qty: string;
   base_qty: string;
+  stock_status: StockStatus;
   list_price: string;
   unit_price: string;
   discount_type: 'PERCENT' | 'AMOUNT' | null;
@@ -72,6 +76,7 @@ interface SoLine {
   cogs_amount: string | null;
   note: string | null;
   available_qty: string | null;
+  defective_qty: string | null;
 }
 
 interface SoDetail {
@@ -172,6 +177,10 @@ const money = {
   parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
 };
 const DISCOUNT_TYPES = [{ value: 'AMOUNT', label: 'đ' }, { value: 'PERCENT', label: '%' }];
+const STOCK_STATUS_OPTIONS: { value: StockStatus; label: string }[] = [
+  { value: 'GOOD', label: 'Tốt' },
+  { value: 'DEFECTIVE', label: 'Lỗi' },
+];
 const EVENT_LABEL: Record<string, string> = {
   CREATE: 'Tạo đơn', CREATED: 'Tạo đơn',
   UPDATE: 'Sửa đơn', UPDATED: 'Sửa đơn',
@@ -334,6 +343,7 @@ function preview(
 function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
   const n = (v: string | number) => esc(fmtNumber(v));
+  const lineName = (l: SoLine) => (l.stock_status === 'DEFECTIVE' ? `${l.variant_name} (hàng thanh lý)` : l.variant_name);
   const date = esc(dayjs(d.order_date).format('DD/MM/YYYY HH:mm'));
   const totals = (cols: number) => `
     <tr><td colspan="${cols}" class="r">Tạm tính</td><td class="r">${n(d.subtotal)}</td></tr>
@@ -345,7 +355,7 @@ function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
   let page: string;
   if (kind === 'K80') {
     page = '@page{size:80mm auto;margin:3mm}body{width:72mm;font-size:12px;margin:0}td{padding:2px 0}';
-    const rows = d.lines.map((l) => `<tr><td colspan="3">${esc(l.variant_name)}</td></tr>
+    const rows = d.lines.map((l) => `<tr><td colspan="3">${esc(lineName(l))}</td></tr>
       <tr><td>${n(l.qty)} ${esc(l.unit_name)} x ${n(l.unit_price)}</td><td></td><td class="r">${n(l.line_total)}</td></tr>`).join('');
     body = `<h1>HOÁ ĐƠN BÁN HÀNG</h1><div class="c">${esc(d.code)} — ${date}</div>
       <div>KH: ${esc(d.customer_name)} — ${esc(d.shipping_phone)}</div>
@@ -353,7 +363,7 @@ function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
       <div class="c" style="margin-top:8px">Cảm ơn quý khách!</div>`;
   } else if (kind === 'A5') {
     page = '@page{size:A5 landscape;margin:8mm}body{font-size:12px}';
-    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.variant_name)}</td>
+    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(lineName(l))}</td>
       <td>${esc(l.unit_name)}</td><td class="r">${n(l.qty)}</td></tr>`).join('');
     body = `<h1>PHIẾU GIAO HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
       <table class="info"><tr><td>Người nhận: <b>${esc(d.receiver_name)}</b></td><td>Điện thoại: <b>${esc(d.shipping_phone)}</b></td></tr>
@@ -365,7 +375,7 @@ function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
       <div class="sign"><div><b>Người giao</b><br><i>(Ký, họ tên)</i></div><div><b>Người nhận</b><br><i>(Ký, họ tên)</i></div></div>`;
   } else {
     page = '@page{size:A4;margin:12mm}body{font-size:13px}';
-    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.variant_name)}</td><td>${esc(l.unit_name)}</td>
+    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(lineName(l))}</td><td>${esc(l.unit_name)}</td>
       <td class="r">${n(l.qty)}</td><td class="r">${n(l.unit_price)}</td><td class="r">${n(Number(l.discount_amount) + Number(l.order_discount_alloc))}</td>
       <td class="r">${n(Number(l.tax_rate) * 100)}%</td><td class="r">${n(l.line_total)}</td></tr>`).join('');
     body = `<h1>ĐƠN BÁN HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
@@ -443,6 +453,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                       sku={l.sku}
                       name={l.variant_name}
                       imageUrl={l.image_thumb_url}
+                      badge={l.stock_status === 'DEFECTIVE' ? <Tag color="orange" className="miho-defective-tag">Lỗi</Tag> : undefined}
                       extra={<span className="tabular-nums">· cần xuất {fmtNumber(l.base_qty)} {unit}</span>}
                     />
                   )}>
@@ -457,7 +468,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                               {l.tracking_type === 'LOT' && (
                                 <>
                                   <Form.Item name={[p.name, 'lot_id']} label="Lô" rules={[{ required: true, message: 'Chọn lô' }]}>
-                                    <LotSelect variantId={l.variant_id} warehouseId={so.warehouse_id} stockStatus="GOOD"
+                                    <LotSelect variantId={l.variant_id} warehouseId={so.warehouse_id} stockStatus={l.stock_status}
                                       fallback={form.getFieldValue(['lines', f.name, 'picks', p.name, 'lot_no'])} />
                                   </Form.Item>
                                   <Form.Item name={[p.name, 'qty']} label={`SL (${unit})`} rules={[{ required: true, message: 'Nhập SL' }]}>
@@ -469,7 +480,7 @@ function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () 
                               {l.tracking_type === 'SERIAL' && (
                                 <Form.Item name={[p.name, 'serial_nos']} label={`Serial (đủ ${fmtNumber(l.base_qty)})`}
                                   rules={[{ required: true, message: 'Chọn serial' }]}>
-                                  <SerialPick variantId={l.variant_id} warehouseId={so.warehouse_id} />
+                                  <SerialPick variantId={l.variant_id} warehouseId={so.warehouse_id} stockStatus={l.stock_status} />
                                 </Form.Item>
                               )}
                             </Space>
@@ -515,7 +526,13 @@ export default function SalesOrdersPage() {
   const [shipSeq, setShipSeq] = useState(0);
   const [modal, setModal] = useState<ActionModal>(null);
   const [variants, setVariants] = useState<Record<number, VariantOption>>({});
-  const [variantMeta, setVariantMeta] = useState<Record<number, { image_thumb_url?: string | null; available_qty?: string | null }>>({});
+  const [variantMeta, setVariantMeta] = useState<Record<number, {
+    image_thumb_url?: string | null;
+    available_qty?: string | null;
+    defective_qty?: string | null;
+  }>>({});
+  // Kho đang gắn với tồn khả dụng trong variantMeta, để chỉ gọi lại API khi người dùng thực sự đổi kho.
+  const stockWarehouseRef = useRef<number | undefined>(undefined);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerSummary | null>(null);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [productPickerOpen, setProductPickerOpen] = useState(false);
@@ -551,16 +568,16 @@ export default function SalesOrdersPage() {
 
   const fill = async (d: SoDetail) => {
     setDetail(d);
+    stockWarehouseRef.current = d.warehouse_id;
     setSelectedCustomer({ id: d.customer_id, code: d.customer_code, name: d.customer_name, phone: d.shipping_phone });
     remember(await fetchVariants([...new Set(d.lines.map((l) => l.variant_id))]));
-    setVariantMeta((m) => ({
-      ...m,
-      ...Object.fromEntries(d.lines.map((l) => [l.variant_id, {
-        ...m[l.variant_id],
-        image_thumb_url: l.image_thumb_url ?? m[l.variant_id]?.image_thumb_url,
+    setVariantMeta(
+      Object.fromEntries(d.lines.map((l) => [l.variant_id, {
+        image_thumb_url: l.image_thumb_url,
         available_qty: l.available_qty,
+        defective_qty: l.defective_qty,
       }])),
-    }));
+    );
     form.setFieldsValue({
       ...d,
       order_date: dayjs(d.order_date),
@@ -569,8 +586,9 @@ export default function SalesOrdersPage() {
       shipping_fee: Number(d.shipping_fee),
       cod_amount: Number(d.cod_amount),
       lines: d.lines.map((l) => ({
-        variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
-        discount_type: l.discount_type ?? 'AMOUNT', discount_value: Number(l.discount_value), tax_rate_id: l.tax_rate_id, note: l.note,
+        variant_id: l.variant_id, unit_id: l.unit_id, qty: Number(l.qty), stock_status: l.stock_status ?? 'GOOD',
+        unit_price: Number(l.unit_price), discount_type: l.discount_type ?? 'AMOUNT', discount_value: Number(l.discount_value),
+        tax_rate_id: l.tax_rate_id, note: l.note,
       })),
     });
   };
@@ -579,6 +597,8 @@ export default function SalesOrdersPage() {
     form.resetFields();
     if (id === 'new') {
       setDetail(null);
+      stockWarehouseRef.current = undefined;
+      setVariantMeta({});
       setSelectedCustomer(null);
       form.setFieldsValue({
         order_date: dayjs(), collection_method: 'DIRECT', order_discount_type: 'AMOUNT', order_discount_value: 0, shipping_fee: 0,
@@ -594,12 +614,66 @@ export default function SalesOrdersPage() {
   const close = () => {
     setEditing(null);
     setDetail(null);
+    stockWarehouseRef.current = undefined;
+    setVariantMeta({});
     setSelectedCustomer(null);
     setCustomerPickerOpen(false);
     setProductPickerOpen(false);
     setFormDirty(false);
   };
   useOpenParam(open);
+
+  /** Khi đổi kho xuất trên form đang sửa, cập nhật lại cả tồn hàng Tốt và hàng Lỗi cho các SKU trên đơn. */
+  useEffect(() => {
+    if (editing === null || !editable) return;
+    if (warehouseId === stockWarehouseRef.current) return;
+    stockWarehouseRef.current = warehouseId;
+
+    setVariantMeta((prev) => Object.fromEntries(
+      Object.entries(prev).map(([k, v]) => [k, { ...v, available_qty: null, defective_qty: null }]),
+    ));
+    if (!warehouseId) return;
+
+    const currentLines = (form.getFieldValue('lines') as Record<string, unknown>[] | undefined) ?? [];
+    const ids = [...new Set(currentLines.map((l) => Number(l?.variant_id)).filter((x) => x > 0))];
+    if (ids.length === 0) return;
+
+    const controller = new AbortController();
+    (async () => {
+      const missingIds = ids.filter((vid) => !variants[vid]?.code && !detail?.lines.some((dl) => dl.variant_id === vid));
+      const fetchedMap = new Map<number, VariantOption>();
+      if (missingIds.length > 0) {
+        const fetched = await fetchVariants(missingIds);
+        if (controller.signal.aborted) return;
+        remember(fetched);
+        fetched.forEach((v) => fetchedMap.set(v.id, v));
+      }
+      const results = await Promise.all(ids.map(async (vid) => {
+        const sku = variants[vid]?.code ?? fetchedMap.get(vid)?.code ?? detail?.lines.find((dl) => dl.variant_id === vid)?.sku;
+        if (!sku) return null;
+        try {
+          const { data } = await api.get<{ items: VariantPickerItem[] }>('/options/variants/picker', {
+            params: { warehouse_id: warehouseId, q: sku, page_size: 200 },
+            signal: controller.signal,
+          });
+          const hit = data.items.find((it) => it.id === vid);
+          return hit ? { id: vid, available_qty: hit.available_qty, defective_qty: hit.defective_qty ?? null } : null;
+        } catch {
+          return null;
+        }
+      }));
+      if (controller.signal.aborted) return;
+      setVariantMeta((prev) => {
+        const next = { ...prev };
+        for (const r of results) {
+          if (!r) continue;
+          next[r.id] = { ...next[r.id], available_qty: r.available_qty, defective_qty: r.defective_qty };
+        }
+        return next;
+      });
+    })();
+    return () => controller.abort();
+  }, [editing, editable, warehouseId]);
 
   /** Giá theo bảng giá của khách cho SKU × ĐVT trên dòng. */
   const loadPrice = async (row: number) => {
@@ -642,6 +716,7 @@ export default function SalesOrdersPage() {
       ...Object.fromEntries(pickedItems.map((p) => [p.variant.id, {
         image_thumb_url: p.variant.image_thumb_url,
         available_qty: p.variant.available_qty,
+        defective_qty: p.variant.defective_qty ?? null,
       }])),
     }));
 
@@ -649,8 +724,11 @@ export default function SalesOrdersPage() {
     const priceRows: number[] = [];
 
     for (const item of pickedItems) {
+      // Gộp dòng trùng theo SKU + ĐVT + tình trạng (thêm từ popup luôn mặc định Tốt).
       const idx = current.findIndex(
-        (l) => Number(l?.variant_id) === item.variant.id && Number(l?.unit_id) === item.unit_id,
+        (l) => Number(l?.variant_id) === item.variant.id
+          && Number(l?.unit_id) === item.unit_id
+          && (l?.stock_status ?? 'GOOD') === 'GOOD',
       );
       if (idx >= 0) {
         current[idx] = { ...current[idx], qty: Number(current[idx].qty ?? 0) + item.qty };
@@ -660,6 +738,7 @@ export default function SalesOrdersPage() {
           variant_id: item.variant.id,
           unit_id: item.unit_id,
           qty: item.qty,
+          stock_status: 'GOOD',
           unit_price: Number(item.variant.list_price),
           discount_type: 'AMOUNT',
           discount_value: 0,
@@ -686,6 +765,7 @@ export default function SalesOrdersPage() {
         cod_amount: values.collection_method === 'COD' && values.cod_amount != null ? String(values.cod_amount) : null,
         lines: ((values.lines as Record<string, unknown>[]) ?? []).map((l) => ({
           ...l,
+          stock_status: (l.stock_status as StockStatus | undefined) ?? 'GOOD',
           qty: String(l.qty ?? 0),
           unit_price: l.unit_price == null ? null : String(l.unit_price),
           discount_value: String(l.discount_value ?? 0),
@@ -741,11 +821,30 @@ export default function SalesOrdersPage() {
   );
   const lineCount = (lines ?? []).length;
   const totalQty = (lines ?? []).reduce((sum, l) => sum + Number(l?.qty ?? 0), 0);
-  const overStockCount = (lines ?? []).reduce((count, l, idx) => {
+  const hasDefectiveLine = (lines ?? []).some((l) => l?.stock_status === 'DEFECTIVE');
+  const factorOf = (vid: number, unitId?: number) => {
+    const u = variants[vid]?.units?.find((x) => x.unit_id === unitId);
+    if (u) return Number(u.factor) || 1;
+    const dl = detail?.lines.find((x) => x.variant_id === vid && x.unit_id === unitId);
+    return dl ? (Number(dl.factor) || 1) : 1;
+  };
+  const availOf = (vid: number, st: StockStatus) => {
+    if (!warehouseId) return null;
+    const meta = variantMeta[vid];
+    if (meta) return st === 'DEFECTIVE' ? (meta.defective_qty ?? null) : (meta.available_qty ?? null);
+    if (detail?.warehouse_id === warehouseId) {
+      const dl = detail.lines.find((x) => x.variant_id === vid);
+      if (dl) return st === 'DEFECTIVE' ? dl.defective_qty : dl.available_qty;
+    }
+    return null;
+  };
+  const overStockCount = (lines ?? []).reduce((count, l) => {
     const vid = Number(l?.variant_id);
-    const avail = variantMeta[vid]?.available_qty
-      ?? (detail?.lines[idx]?.variant_id === vid ? detail?.lines[idx]?.available_qty : null);
-    if (avail != null && Number(l?.qty ?? 0) > Number(avail)) return count + 1;
+    if (!vid) return count;
+    const st: StockStatus = l?.stock_status === 'DEFECTIVE' ? 'DEFECTIVE' : 'GOOD';
+    const avail = availOf(vid, st);
+    const needed = Number(l?.qty ?? 0) * factorOf(vid, Number(l?.unit_id));
+    if (avail != null && needed > Number(avail)) return count + 1;
     return count;
   }, 0);
   const statusOptions = (lookups?.ORDER_STATUS ?? []).map((v) => ({ value: v.code, label: v.name }));
@@ -994,7 +1093,14 @@ export default function SalesOrdersPage() {
                           title: 'Sản phẩm / SKU',
                           key: 'product',
                           width: 280,
-                          render: (_, r) => <ProductLineCell sku={r.sku} name={r.variant_name} imageUrl={r.image_thumb_url} />,
+                          render: (_, r) => (
+                            <ProductLineCell
+                              sku={r.sku}
+                              name={r.variant_name}
+                              imageUrl={r.image_thumb_url}
+                              badge={r.stock_status === 'DEFECTIVE' ? <Tag color="orange" className="miho-defective-tag">Lỗi</Tag> : undefined}
+                            />
+                          ),
                         },
                         { title: 'ĐVT', dataIndex: 'unit_name', width: 64 },
                         { title: 'SL', dataIndex: 'qty', width: 64, align: 'right', className: 'tabular-nums', render: fmtNumber },
@@ -1240,6 +1346,14 @@ export default function SalesOrdersPage() {
                 </Button>
               )}
             >
+              {hasDefectiveLine && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  className="miho-mb-3"
+                  message="Đơn có hàng lỗi bán thanh lý nên phải được duyệt trước khi giữ hàng."
+                />
+              )}
               <Form.List
                 name="lines"
                 rules={[{
@@ -1264,12 +1378,13 @@ export default function SalesOrdersPage() {
                         </div>
                       ) : !isMobile ? (
                         <div className="miho-order-lines-frame">
-                          <table className="miho-order-lines-table">
+                          <table className="miho-order-lines-table miho-order-lines-table--sales">
                               <thead>
                                 <tr>
                                   <th className="miho-order-lines-col-idx">#</th>
                                   <th className="miho-order-lines-col-product">Sản phẩm / SKU</th>
                                   <th className="miho-order-lines-col-unit">ĐVT</th>
+                                  <th className="miho-order-lines-col-status">Tình trạng</th>
                                   <th className="miho-order-lines-col-qty">Số lượng</th>
                                   <th className="miho-order-lines-col-price">Đơn giá</th>
                                   <th className="miho-order-lines-col-disc">Chiết khấu</th>
@@ -1284,9 +1399,11 @@ export default function SalesOrdersPage() {
                                   const vid = Number(lineVal?.variant_id);
                                   const v = variants[vid];
                                   const meta = variantMeta[vid];
-                                  const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
-                                  const avail = meta?.available_qty ?? detailLine?.available_qty ?? null;
-                                  const overStock = avail != null && Number(lineVal?.qty ?? 0) > Number(avail);
+                                  const detailLine = detail?.lines.find((dl) => dl.variant_id === vid);
+                                  const stockStatus: StockStatus = lineVal?.stock_status === 'DEFECTIVE' ? 'DEFECTIVE' : 'GOOD';
+                                  const avail = availOf(vid, stockStatus);
+                                  const neededBase = Number(lineVal?.qty ?? 0) * factorOf(vid, Number(lineVal?.unit_id));
+                                  const overStock = avail != null && neededBase > Number(avail);
                                   const row = calc.rows[i];
                                   const lineAmount = row ? row.net - row.alloc + row.tax : 0;
 
@@ -1303,7 +1420,7 @@ export default function SalesOrdersPage() {
                                           imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
                                           extra={avail != null ? (
                                             <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
-                                              · Tồn: {fmtNumber(avail)}
+                                              · {stockStatus === 'DEFECTIVE' ? 'Tồn lỗi' : 'Tồn'}: {fmtNumber(avail)}
                                             </span>
                                           ) : undefined}
                                         />
@@ -1316,6 +1433,15 @@ export default function SalesOrdersPage() {
                                             className="miho-w-full"
                                             onChange={() => window.setTimeout(() => loadPrice(f.name), 0)}
                                             options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                          />
+                                        </Form.Item>
+                                      </td>
+                                      <td className="miho-order-lines-col-status">
+                                        <Form.Item name={[f.name, 'stock_status']} initialValue="GOOD">
+                                          <Select
+                                            suffixIcon={SELECT_SUFFIX_ICON}
+                                            className="miho-w-full"
+                                            options={STOCK_STATUS_OPTIONS}
                                           />
                                         </Form.Item>
                                       </td>
@@ -1389,8 +1515,11 @@ export default function SalesOrdersPage() {
                               const vid = Number(lineVal?.variant_id);
                               const v = variants[vid];
                               const meta = variantMeta[vid];
-                              const detailLine = detail?.lines[i]?.variant_id === vid ? detail?.lines[i] : undefined;
-                              const avail = meta?.available_qty ?? detailLine?.available_qty ?? null;
+                              const detailLine = detail?.lines.find((dl) => dl.variant_id === vid);
+                              const stockStatus: StockStatus = lineVal?.stock_status === 'DEFECTIVE' ? 'DEFECTIVE' : 'GOOD';
+                              const avail = availOf(vid, stockStatus);
+                              const neededBase = Number(lineVal?.qty ?? 0) * factorOf(vid, Number(lineVal?.unit_id));
+                              const overStock = avail != null && neededBase > Number(avail);
                               const row = calc.rows[i];
                               const lineAmount = row ? row.net - row.alloc + row.tax : 0;
 
@@ -1404,7 +1533,11 @@ export default function SalesOrdersPage() {
                                       sku={v?.code ?? detailLine?.sku ?? ''}
                                       name={`${i + 1}. ${v?.name ?? detailLine?.variant_name ?? `SKU #${vid}`}`}
                                       imageUrl={meta?.image_thumb_url ?? v?.image_thumb_url ?? detailLine?.image_thumb_url}
-                                      extra={avail != null ? <span className="tabular-nums">· Tồn: {fmtNumber(avail)}</span> : undefined}
+                                      extra={avail != null ? (
+                                        <span className={`tabular-nums ${overStock ? 'miho-stock-out' : 'miho-stock-ok'}`}>
+                                          · {stockStatus === 'DEFECTIVE' ? 'Tồn lỗi' : 'Tồn'}: {fmtNumber(avail)}
+                                        </span>
+                                      ) : undefined}
                                     />
                                     {editable && (
                                       <Button
@@ -1423,6 +1556,12 @@ export default function SalesOrdersPage() {
                                         suffixIcon={SELECT_SUFFIX_ICON}
                                         onChange={() => window.setTimeout(() => loadPrice(f.name), 0)}
                                         options={(v?.units ?? []).map((u) => ({ value: u.unit_id, label: u.name }))}
+                                      />
+                                    </Form.Item>
+                                    <Form.Item name={[f.name, 'stock_status']} label="Tình trạng" initialValue="GOOD">
+                                      <Select
+                                        suffixIcon={SELECT_SUFFIX_ICON}
+                                        options={STOCK_STATUS_OPTIONS}
                                       />
                                     </Form.Item>
                                     <Form.Item name={[f.name, 'qty']} label="Số lượng" rules={[{ required: true, message: 'Nhập SL' }]}>
@@ -1545,6 +1684,7 @@ export default function SalesOrdersPage() {
         open={productPickerOpen}
         warehouseId={warehouseId}
         existingQuantities={existingQuantities}
+        showDefectiveStock
         onClose={() => setProductPickerOpen(false)}
         onConfirm={handleAddProducts}
       />

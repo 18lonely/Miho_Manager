@@ -244,6 +244,8 @@ struct VariantPickerQ {
     brand_id: Option<u64>,
     warehouse_id: Option<u64>,
     in_stock_only: Option<bool>,
+    /// `in_stock_only` tính cả hàng Lỗi (đơn bán có bán thanh lý).
+    include_defective: Option<bool>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -260,6 +262,7 @@ struct VariantPickerRow {
     category_name: Option<String>,
     image_file_id: Option<u64>,
     available_qty: Option<Decimal>,
+    defective_qty: Option<Decimal>,
     units: Value,
 }
 
@@ -275,6 +278,8 @@ struct VariantPickerItem {
     category_name: Option<String>,
     image_thumb_url: Option<String>,
     available_qty: Option<Decimal>,
+    /// Tồn khả dụng hàng Lỗi (bán thanh lý).
+    defective_qty: Option<Decimal>,
     units: Value,
 }
 
@@ -307,7 +312,12 @@ fn push_variant_picker_filters(qb: &mut QueryBuilder<'_, MySql>, q: &VariantPick
                         WHERE b.variant_id = v.id AND b.warehouse_id = ",
         )
         .push_bind(wh)
-        .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
+        .push(if q.include_defective == Some(true) {
+            " AND b.stock_status IN ('GOOD', 'DEFECTIVE')"
+        } else {
+            " AND b.stock_status = 'GOOD'"
+        })
+        .push(" AND (lo.exp_date IS NULL OR lo.exp_date >= ")
         .push_bind(today)
         .push(")) > 0");
     }
@@ -345,9 +355,18 @@ async fn variants_picker(
         .push_bind(wh)
         .push(" AND b.stock_status = 'GOOD' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
         .push_bind(today)
-        .push(")) AS available_qty, ");
+        .push(
+            ")) AS available_qty,
+               (SELECT COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)
+                    FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
+                   WHERE b.variant_id = v.id AND b.warehouse_id = ",
+        )
+        .push_bind(wh)
+        .push(" AND b.stock_status = 'DEFECTIVE' AND (lo.exp_date IS NULL OR lo.exp_date >= ")
+        .push_bind(today)
+        .push(")) AS defective_qty, ");
     } else {
-        qb.push("CAST(NULL AS DECIMAL(18, 4)) AS available_qty, ");
+        qb.push("CAST(NULL AS DECIMAL(18, 4)) AS available_qty, CAST(NULL AS DECIMAL(18, 4)) AS defective_qty, ");
     }
     qb.push(
         "COALESCE(
@@ -380,6 +399,7 @@ async fn variants_picker(
             category_name: r.category_name,
             image_thumb_url: r.image_file_id.map(|f| thumb_url(&state, f)),
             available_qty: r.available_qty,
+            defective_qty: r.defective_qty,
             units: r.units,
         })
         .collect();

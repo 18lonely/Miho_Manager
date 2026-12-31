@@ -314,6 +314,8 @@ struct LineOut {
     factor: Decimal,
     qty: Decimal,
     base_qty: Decimal,
+    /// GOOD | DEFECTIVE (bán thanh lý hàng lỗi)
+    stock_status: String,
     list_price: Decimal,
     unit_price: Decimal,
     discount_type: Option<String>,
@@ -329,9 +331,12 @@ struct LineOut {
     returned_qty: Decimal,
     cogs_amount: Option<Decimal>,
     note: Option<String>,
-    /// Tồn khả dụng tại kho xuất (ĐVT cơ sở, bỏ lô hết hạn); chỉ tính khi đơn chưa giữ hàng.
+    /// Tồn khả dụng hàng Tốt tại kho xuất (ĐVT cơ sở, bỏ lô hết hạn); chỉ tính khi đơn chưa giữ hàng.
     #[sqlx(skip)]
     available_qty: Option<Decimal>,
+    /// Như `available_qty` nhưng của hàng Lỗi.
+    #[sqlx(skip)]
+    defective_qty: Option<Decimal>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -453,7 +458,7 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
         "SELECT l.id, l.line_no, l.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, p.tracking_type, l.unit_id, u.name AS unit_name,
                 (SELECT bu.name FROM product_units pu JOIN units bu ON bu.id = pu.unit_id
                   WHERE pu.product_id = p.id AND pu.is_base = 1 LIMIT 1) AS base_unit_name,
-                l.factor, l.qty, l.base_qty, l.list_price, l.unit_price, l.discount_type, l.discount_value, l.discount_amount,
+                l.factor, l.qty, l.base_qty, l.stock_status, l.list_price, l.unit_price, l.discount_type, l.discount_value, l.discount_amount,
                 l.order_discount_alloc, l.taxable_amount, l.tax_rate_id, l.tax_rate, l.tax_amount, l.line_total, l.shipped_qty,
                 l.returned_qty, l.cogs_amount, l.note
            FROM sales_order_lines l
@@ -471,9 +476,11 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
     if matches!(header.status.as_str(), "DRAFT" | "PENDING_APPROVAL") {
         let today = vn_date(Utc::now());
         for l in lines.iter_mut() {
-            let (avail,): (Option<Decimal>,) = sqlx::query_as(
-                "SELECT SUM(b.qty_on_hand - b.qty_reserved) FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
-                  WHERE b.variant_id = ? AND b.warehouse_id = ? AND b.stock_status = 'GOOD'
+            let (good, defective): (Option<Decimal>, Option<Decimal>) = sqlx::query_as(
+                "SELECT SUM(IF(b.stock_status = 'GOOD', b.qty_on_hand - b.qty_reserved, 0)),
+                        SUM(IF(b.stock_status = 'DEFECTIVE', b.qty_on_hand - b.qty_reserved, 0))
+                   FROM stock_balances b LEFT JOIN lots lo ON lo.id = b.lot_id
+                  WHERE b.variant_id = ? AND b.warehouse_id = ?
                     AND (lo.exp_date IS NULL OR lo.exp_date >= ?)",
             )
             .bind(l.variant_id)
@@ -481,7 +488,8 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
             .bind(today)
             .fetch_one(&state.db)
             .await?;
-            l.available_qty = Some(avail.unwrap_or_default());
+            l.available_qty = Some(good.unwrap_or_default());
+            l.defective_qty = Some(defective.unwrap_or_default());
         }
     }
     let reservations: Vec<ReservationOut> = sqlx::query_as(
@@ -619,6 +627,9 @@ struct SoLineReq {
     variant_id: u64,
     unit_id: u64,
     qty: Decimal,
+    /// GOOD | DEFECTIVE: lấy hàng Lỗi để bán thanh lý (đơn luôn phải duyệt).
+    #[serde(default = "good")]
+    stock_status: String,
     /// Bỏ trống = giá theo bảng giá / niêm yết. Khác giá đó cần quyền `sales.order.price_override`.
     unit_price: Option<Decimal>,
     /// PERCENT | AMOUNT
@@ -658,6 +669,10 @@ struct SoReq {
     lines: Vec<SoLineReq>,
     #[serde(skip_serializing)]
     version: Option<u32>,
+}
+
+fn good() -> String {
+    "GOOD".into()
 }
 
 fn check_discount(e: &mut BTreeMap<String, Vec<String>>, field: &str, kind: &Option<String>, value: Decimal) {
@@ -718,6 +733,9 @@ fn validate(req: &mut SoReq) -> Result<(), AppError> {
     for (i, l) in req.lines.iter_mut().enumerate() {
         if l.qty <= Decimal::ZERO {
             err(&mut e, &format!("lines[{i}].qty"), "Số lượng phải lớn hơn 0");
+        }
+        if !matches!(l.stock_status.as_str(), "GOOD" | "DEFECTIVE") {
+            err(&mut e, &format!("lines[{i}].stock_status"), "Tình trạng phải là Tốt hoặc Lỗi");
         }
         if l.unit_price.is_some_and(|p| p.is_sign_negative()) {
             err(&mut e, &format!("lines[{i}].unit_price"), "Đơn giá không được âm");
@@ -941,10 +959,10 @@ async fn write_order(tx: &mut Tx<'_>, id: u64, req: &SoReq, p: &Prepared) -> Api
     sqlx::query("DELETE FROM sales_order_lines WHERE order_id = ?").bind(id).execute(&mut **tx).await?;
     for (i, (l, pl)) in req.lines.iter().zip(&p.lines).enumerate() {
         sqlx::query(
-            "INSERT INTO sales_order_lines (order_id, line_no, variant_id, unit_id, factor, qty, base_qty, list_price, unit_price,
+            "INSERT INTO sales_order_lines (order_id, line_no, variant_id, unit_id, factor, qty, base_qty, stock_status, list_price, unit_price,
                                             discount_type, discount_value, discount_amount, order_discount_alloc, taxable_amount,
                                             tax_rate_id, tax_rate, tax_amount, line_total, note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(i as i32 + 1)
@@ -953,6 +971,7 @@ async fn write_order(tx: &mut Tx<'_>, id: u64, req: &SoReq, p: &Prepared) -> Api
         .bind(pl.factor)
         .bind(l.qty)
         .bind((l.qty * pl.factor).round_dp(4))
+        .bind(&l.stock_status)
         .bind(pl.list_price)
         .bind(pl.unit_price)
         .bind(&l.discount_type)
@@ -1226,13 +1245,13 @@ async fn approval_config(tx: &mut Tx<'_>) -> ApiResult<ApprovalConfig> {
     })
 }
 
-/// Các quy tắc duyệt mà đơn vi phạm (§5.1.4): CK vượt %, dư nợ + đơn > hạn mức, giá dưới giá vốn, tổng đơn lớn.
+/// Các quy tắc duyệt mà đơn vi phạm (§5.1.4): bán hàng lỗi, CK vượt %, dư nợ + đơn > hạn mức, giá dưới giá vốn, tổng đơn lớn.
 async fn check_approval(tx: &mut Tx<'_>, id: u64, o: &Locked) -> ApiResult<Vec<(&'static str, String)>> {
     let cfg = approval_config(tx).await?;
-    // (SKU, thành tiền, CK dòng, giá tính thuế, SL cơ sở, đơn giá vốn hiện tại)
-    let lines: Vec<(String, Decimal, Decimal, Decimal, Decimal, Option<Decimal>)> = sqlx::query_as(
+    // (SKU, thành tiền, CK dòng, giá tính thuế, SL cơ sở, đơn giá vốn hiện tại, lấy hàng lỗi)
+    let lines: Vec<(String, Decimal, Decimal, Decimal, Decimal, Option<Decimal>, bool)> = sqlx::query_as(
         "SELECT v.sku, l.discount_amount + l.taxable_amount + l.order_discount_alloc, l.discount_amount, l.taxable_amount,
-                l.base_qty, ac.unit_cost
+                l.base_qty, ac.unit_cost, l.stock_status = 'DEFECTIVE'
            FROM sales_order_lines l JOIN product_variants v ON v.id = l.variant_id
            LEFT JOIN avg_costs ac ON ac.variant_id = l.variant_id
           WHERE l.order_id = ? ORDER BY l.line_no",
@@ -1242,7 +1261,10 @@ async fn check_approval(tx: &mut Tx<'_>, id: u64, o: &Locked) -> ApiResult<Vec<(
     .await?;
     let mut facts = ApprovalFacts { total: o.total_amount, ..Default::default() };
     facts.max_discount_percent = discount_percent(o.order_discount_amount, o.subtotal);
-    for (sku, gross, discount, taxable, base_qty, cost) in &lines {
+    for (sku, gross, discount, taxable, base_qty, cost, defective) in &lines {
+        if *defective {
+            facts.defective_skus.push(sku.clone());
+        }
         facts.max_discount_percent = facts.max_discount_percent.max(discount_percent(*discount, *gross));
         if let Some(cost) = cost.filter(|c| *c > Decimal::ZERO) {
             if !base_qty.is_zero() && *taxable / *base_qty < cost {
@@ -1271,13 +1293,21 @@ async fn check_approval(tx: &mut Tx<'_>, id: u64, o: &Locked) -> ApiResult<Vec<(
 
 /// Giữ hàng cho mọi dòng của đơn tại kho xuất.
 async fn reserve_order(tx: &mut Tx<'_>, id: u64, wh: u64) -> ApiResult<()> {
-    let rows: Vec<(u64, u64, Decimal)> =
-        sqlx::query_as("SELECT id, variant_id, base_qty FROM sales_order_lines WHERE order_id = ? ORDER BY line_no")
-            .bind(id)
-            .fetch_all(&mut **tx)
-            .await?;
-    let lines: Vec<ReserveLine> =
-        rows.into_iter().map(|(line_id, variant_id, base_qty)| ReserveLine { line_id, variant_id, base_qty }).collect();
+    let rows: Vec<(u64, u64, Decimal, String)> = sqlx::query_as(
+        "SELECT id, variant_id, base_qty, stock_status FROM sales_order_lines WHERE order_id = ? ORDER BY line_no",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let lines: Vec<ReserveLine> = rows
+        .into_iter()
+        .map(|(line_id, variant_id, base_qty, stock_status)| ReserveLine {
+            line_id,
+            variant_id,
+            base_qty,
+            stock_status,
+        })
+        .collect();
     reserve(tx, "SO", id, wh, &lines).await?;
     Ok(())
 }
@@ -1486,6 +1516,7 @@ struct ShipLine {
     qty: Decimal,
     base_qty: Decimal,
     shipped_qty: Decimal,
+    stock_status: String,
     sku: String,
     tracking_type: String,
     base_unit_id: Option<u64>,
@@ -1493,7 +1524,7 @@ struct ShipLine {
 
 async fn order_lines(tx: &mut Tx<'_>, id: u64) -> ApiResult<Vec<ShipLine>> {
     Ok(sqlx::query_as(
-        "SELECT l.id, l.variant_id, l.qty, l.base_qty, l.shipped_qty, v.sku, p.tracking_type,
+        "SELECT l.id, l.variant_id, l.qty, l.base_qty, l.shipped_qty, l.stock_status, v.sku, p.tracking_type,
                 (SELECT pu.unit_id FROM product_units pu WHERE pu.product_id = p.id AND pu.is_base = 1 LIMIT 1) AS base_unit_id
            FROM sales_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
           WHERE l.order_id = ? ORDER BY l.line_no FOR UPDATE",
@@ -1578,7 +1609,7 @@ async fn ship(
             exp_date: None,
             serial_nos,
             unit_price: None,
-            stock_status: Some("GOOD".into()),
+            stock_status: Some(l.stock_status.clone()),
             note: None,
             source_line_id: Some(l.id),
         })
@@ -1746,6 +1777,7 @@ async fn exchange_req(tx: &mut Tx<'_>, origin_id: u64, code: &str, lines: &[Exch
             variant_id: l.variant_id,
             unit_id: l.unit_id,
             qty: l.qty,
+            stock_status: good(),
             unit_price: l.unit_price,
             discount_type: None,
             discount_value: Decimal::ZERO,

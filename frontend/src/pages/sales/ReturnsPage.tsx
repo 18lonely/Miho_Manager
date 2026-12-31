@@ -89,6 +89,7 @@ interface OriginLine {
   variant_name: string;
   image_thumb_url?: string | null;
   tracking_type: 'NONE' | 'LOT' | 'SERIAL';
+  stock_status: 'GOOD' | 'DEFECTIVE';
   unit_name: string;
   factor: string;
   qty: string;
@@ -116,6 +117,11 @@ const money = {
 
 /** Dòng đang nhập trên form: id dòng gốc → SL, tình trạng, lô, serial. */
 type Picks = Record<number, { qty: number | null; item_condition: 'GOOD' | 'DEFECTIVE'; lot_id?: number; serial_nos: string[] }>;
+
+const CONDITION_OPTIONS: { value: 'GOOD' | 'DEFECTIVE'; label: string }[] = [
+  { value: 'GOOD', label: 'Tốt' },
+  { value: 'DEFECTIVE', label: 'Lỗi' },
+];
 
 const STATUS: Record<Status, JSX.Element> = {
   DRAFT: <Tag>Nháp</Tag>,
@@ -240,15 +246,24 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const status = detail?.status;
   const editable = editing === 'new' ? can(`${t.perm}.create`) : status === 'DRAFT' && can(`${t.perm}.update`);
 
+  const isSoldDefective = (l?: OriginLine) => kind !== 'supplier' && l?.stock_status === 'DEFECTIVE';
+
   const loadOrigin = async (id: number, d?: ReturnDetail | null) => {
     const o = (await api.get<Origin>('/returns/origin', { params: { return_type: t.type, origin_id: id } })).data;
     setOrigin(o);
     if (kind !== 'supplier') {
       setSelectedOrder({ id, code: o.code, customer_name: o.partner_name });
     }
-    setPicks(Object.fromEntries((d?.lines ?? []).filter((l) => l.origin_line_id != null).map((l) => [l.origin_line_id, {
-      qty: Number(l.qty), item_condition: l.item_condition, lot_id: l.lot_id ?? undefined, serial_nos: l.serial_nos ?? [],
-    }])));
+    const originById = new Map(o.lines.map((l) => [l.id, l]));
+    setPicks(Object.fromEntries((d?.lines ?? []).filter((l) => l.origin_line_id != null).map((l) => {
+      const orig = originById.get(l.origin_line_id!);
+      return [l.origin_line_id, {
+        qty: Number(l.qty),
+        item_condition: isSoldDefective(orig) ? 'DEFECTIVE' : l.item_condition,
+        lot_id: l.lot_id ?? undefined,
+        serial_nos: l.serial_nos ?? [],
+      }];
+    })));
     return o;
   };
 
@@ -328,9 +343,14 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
 
   const save = useMutation({
     mutationFn: async ({ v, thenConfirm }: { v: Record<string, unknown>; thenConfirm: boolean }) => {
+      const originById = new Map((origin?.lines ?? []).map((l) => [l.id, l]));
       const lines = Object.entries(picks)
         .filter(([, p]) => p.qty)
-        .map(([origin_line_id, p]) => ({ origin_line_id: Number(origin_line_id), ...p }));
+        .map(([origin_line_id, p]) => {
+          const oid = Number(origin_line_id);
+          const locked = isSoldDefective(originById.get(oid));
+          return { origin_line_id: oid, ...p, item_condition: locked ? 'DEFECTIVE' : p.item_condition };
+        });
       const body = { ...v, return_type: t.type, lines, version: detail?.version };
       const saved = (editing === 'new'
         ? await api.post<ReturnDetail>('/returns', body)
@@ -359,8 +379,18 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   });
 
   const submit = (thenConfirm: boolean) => form.validateFields().then((v) => save.mutate({ v, thenConfirm })).catch(() => undefined);
-  const pick = (id: number, patch: Partial<Picks[number]>) =>
-    setPicks({ ...picks, [id]: { ...(picks[id] ?? { qty: null, item_condition: 'GOOD', serial_nos: [] }), ...patch } });
+  const pick = (id: number, patch: Partial<Picks[number]>) => {
+    const orig = origin?.lines.find((x) => x.id === id);
+    const locked = isSoldDefective(orig);
+    setPicks((prev) => ({
+      ...prev,
+      [id]: {
+        ...(prev[id] ?? { qty: null, item_condition: locked ? 'DEFECTIVE' : 'GOOD', serial_nos: [] }),
+        ...patch,
+        ...(locked ? { item_condition: 'DEFECTIVE' as const } : {}),
+      },
+    }));
+  };
   /** Giá trị trả ước tính của dòng (máy chủ tính lại khi lưu). */
   const estimate = (l: OriginLine) => {
     const q = picks[l.id]?.qty ?? 0;
@@ -644,11 +674,27 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
                     <InputNumber<number> min={0} max={Number(l.returnable)} value={picks[l.id]?.qty} className="miho-w-80"
                       disabled={!editable || Number(l.returnable) <= 0} onChange={(v) => pick(l.id, { qty: v })} />
                   ) },
-                  { title: t.condition, key: 'cond', width: 120, render: (_, l) => (
-                    <Select size="small" className="miho-w-80" value={picks[l.id]?.item_condition ?? 'GOOD'} disabled={!editable}
-                      options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]}
-                      onChange={(v) => pick(l.id, { item_condition: v })} />
-                  ) },
+                  {
+                    title: t.condition,
+                    key: 'cond',
+                    width: 170,
+                    render: (_, l) => {
+                      const locked = isSoldDefective(l);
+                      return (
+                        <div className="miho-return-cond-cell">
+                          <Select
+                            size="small"
+                            className="miho-w-80"
+                            value={locked ? 'DEFECTIVE' : (picks[l.id]?.item_condition ?? 'GOOD')}
+                            disabled={!editable || locked}
+                            options={CONDITION_OPTIONS}
+                            onChange={(v) => pick(l.id, { item_condition: v })}
+                          />
+                          {locked && <span className="miho-return-cond-hint">Hàng đã bán thanh lý</span>}
+                        </div>
+                      );
+                    },
+                  },
                   { title: 'Lô', key: 'lot', width: 150, render: (_, l) => (l.tracking_type !== 'LOT' ? '' : kind === 'supplier' ? l.lot_no : (
                     <Select size="small" className="miho-w-140" value={picks[l.id]?.lot_id} disabled={!editable} placeholder="Lô đã xuất"
                       options={l.lots.map(([id, no, q]) => ({ value: id, label: `${no} (${fmtNumber(q)})` }))}

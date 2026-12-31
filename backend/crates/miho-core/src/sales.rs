@@ -31,6 +31,8 @@ pub struct ApprovalFacts {
     pub credit: Option<(Decimal, Decimal)>,
     /// SKU có giá bán sau chiết khấu thấp hơn giá vốn.
     pub below_cost_skus: Vec<String>,
+    /// SKU lấy hàng Lỗi (bán thanh lý).
+    pub defective_skus: Vec<String>,
 }
 
 /// % chiết khấu trên cơ sở (0 khi cơ sở bằng 0).
@@ -45,6 +47,10 @@ pub fn discount_percent(discount: Decimal, base: Decimal) -> Decimal {
 /// Các quy tắc bị vi phạm: (mã quy tắc như `approval_rules.rule_type`, diễn giải). Rỗng = không cần duyệt.
 pub fn approval_reasons(cfg: &ApprovalConfig, f: &ApprovalFacts) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
+    // Thanh lý hàng lỗi luôn phải duyệt (§5.6), không phụ thuộc ngưỡng cấu hình.
+    if !f.defective_skus.is_empty() {
+        out.push(("DEFECTIVE_SALE", format!("Bán thanh lý hàng lỗi: {}", f.defective_skus.join(", "))));
+    }
     if let Some(max) = cfg.max_discount_percent {
         if f.max_discount_percent > max {
             out.push((
@@ -141,6 +147,13 @@ mod tests {
     }
 
     #[test]
+    fn defective_sale_always_needs_approval() {
+        let facts = ApprovalFacts { defective_skus: vec!["SP1".into()], ..Default::default() };
+        let reasons = approval_reasons(&ApprovalConfig::default(), &facts);
+        assert_eq!(reasons, vec![("DEFECTIVE_SALE", "Bán thanh lý hàng lỗi: SP1".to_string())]);
+    }
+
+    #[test]
     fn each_rule_triggers() {
         let cfg = ApprovalConfig {
             max_discount_percent: Some(d(10)),
@@ -153,6 +166,7 @@ mod tests {
             total: d(50_000_000),
             credit: Some((d(60_000_000), d(10_000_000))),
             below_cost_skus: vec![],
+            defective_skus: vec![],
         };
         assert!(approval_reasons(&cfg, &ok).is_empty());
 
@@ -161,6 +175,7 @@ mod tests {
             total: d(50_000_001),
             credit: Some((d(60_000_000), d(10_000_000))),
             below_cost_skus: vec!["SP1".into()],
+            defective_skus: vec![],
         };
         let codes: Vec<_> = approval_reasons(&cfg, &bad).into_iter().map(|(c, _)| c).collect();
         assert_eq!(codes, vec!["DISCOUNT_PERCENT", "CREDIT_LIMIT", "BELOW_COST", "ORDER_AMOUNT"]);

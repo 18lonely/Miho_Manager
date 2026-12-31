@@ -15,6 +15,7 @@ export interface VariantPickerItem extends VariantOption {
   category_name: string | null;
   image_thumb_url: string | null;
   available_qty: string | null;
+  defective_qty?: string | null;
 }
 
 export interface PickedProduct {
@@ -36,16 +37,18 @@ export function defaultUnitIdFor(v: VariantOption, mode: DefaultUnitMode = 'sale
   return (units.find((x) => x.is_default_sale) ?? units.find((x) => x.is_base) ?? units[0])?.unit_id ?? 0;
 }
 
-/** Ô hiển thị sản phẩm đồng bộ (ảnh 36×36 + tên + mã SKU + thông tin phụ) cho bảng tạo/sửa và bảng xem chi tiết. */
+/** Ô hiển thị sản phẩm đồng bộ (ảnh 36×36 + tên + nhãn phụ + mã SKU + thông tin phụ) cho bảng tạo/sửa và bảng xem chi tiết. */
 export function ProductLineCell({
   sku,
   name,
   imageUrl,
+  badge,
   extra,
 }: {
   sku?: string | null;
   name: string;
   imageUrl?: string | null;
+  badge?: ReactNode;
   extra?: ReactNode;
 }) {
   return (
@@ -58,7 +61,10 @@ export function ProductLineCell({
         )}
       </div>
       <div className="miho-order-line-meta">
-        <div className="miho-order-line-name" title={name}>{name}</div>
+        <div className="miho-order-line-name-row">
+          <div className="miho-order-line-name" title={name}>{name}</div>
+          {badge}
+        </div>
         <div className="miho-order-line-sub">
           {sku && <span className="miho-picker-code tabular-nums">{sku}</span>}
           {extra}
@@ -146,6 +152,7 @@ export default function ProductPickerPopup({
   confirmText,
   noWarehouseMessage = 'Chưa chọn Kho xuất ở phần Thông tin đơn hàng — chọn kho để xem số tồn khả dụng chính xác theo từng sản phẩm.',
   showStock = true,
+  showDefectiveStock = false,
   showQuantity = true,
   showUnit = true,
   showPrice = true,
@@ -162,6 +169,7 @@ export default function ProductPickerPopup({
   confirmText?: (count: number) => string;
   noWarehouseMessage?: string;
   showStock?: boolean;
+  showDefectiveStock?: boolean;
   showQuantity?: boolean;
   showUnit?: boolean;
   showPrice?: boolean;
@@ -201,6 +209,7 @@ export default function ProductPickerPopup({
       brand_id: brandId ?? undefined,
       warehouse_id: warehouseId ?? undefined,
       in_stock_only: warehouseId && inStockOnly ? true : undefined,
+      include_defective: showDefectiveStock || undefined,
       page,
       page_size: pageSize,
     },
@@ -352,17 +361,25 @@ export default function ProductPickerPopup({
     ...(showStock ? [{
       title: 'Tồn khả dụng',
       dataIndex: 'available_qty',
-      width: 116,
+      width: showDefectiveStock ? 172 : 116,
       align: 'right' as const,
-      render: (v: string | null) => {
+      render: (v: string | null, r: VariantPickerItem) => {
         if (!warehouseId || v == null) {
           return <Typography.Text type="secondary">—</Typography.Text>;
         }
         const qty = Number(v);
+        const defectiveQty = showDefectiveStock ? Number(r.defective_qty ?? 0) : 0;
         return (
-          <span className={`miho-status-pill tabular-nums ${qty <= 0 ? 'miho-status-pill-danger' : 'miho-status-pill-active'}`}>
-            <span className="miho-status-dot" aria-hidden="true" />
-            {fmtNumber(qty)}
+          <span className="miho-picker-stock-cell">
+            <span className={`miho-status-pill tabular-nums ${qty <= 0 ? 'miho-status-pill-danger' : 'miho-status-pill-active'}`}>
+              <span className="miho-status-dot" aria-hidden="true" />
+              {fmtNumber(qty)}
+            </span>
+            {defectiveQty > 0 && (
+              <span className="miho-status-pill miho-status-pill-warning tabular-nums">
+                Lỗi: {fmtNumber(defectiveQty)}
+              </span>
+            )}
           </span>
         );
       },
