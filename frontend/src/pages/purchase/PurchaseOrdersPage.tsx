@@ -13,6 +13,7 @@ import { FilterBar, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, f
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
@@ -882,6 +883,7 @@ export default function PurchaseOrdersPage() {
             </FormSection>
           </Form>
         )}
+        <AttachmentsPanel entityType="PURCHASE_ORDER" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <ProductPickerPopup

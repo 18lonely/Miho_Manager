@@ -8,6 +8,7 @@ use crate::state::AppState;
 
 pub mod accounting;
 pub mod activity;
+pub mod attachments;
 pub mod auth;
 pub mod backups;
 pub mod cash_accounts;
@@ -54,6 +55,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/lookups", lookups::router())
         .nest("/options", options::router())
         .nest("/files", files::router())
+        .nest("/attachments", attachments::router())
         .nest("/imports", imports::router())
         .nest("/partners", partners::router())
         .nest("/products", products::router())

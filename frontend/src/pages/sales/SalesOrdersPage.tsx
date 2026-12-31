@@ -19,6 +19,7 @@ import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/compo
 import { LotSelect, SerialPick } from '@/pages/inventory/StockDocumentsPage';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '@/components/DataTable';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
@@ -1530,6 +1531,7 @@ export default function SalesOrdersPage() {
             </FormSection>
           </Form>
         )}
+        <AttachmentsPanel entityType="SALES_ORDER" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <CustomerPickerPopup

@@ -722,6 +722,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `12-permissions` | 12 |
 | `13-monitor` | 12b (nhật ký, chặn file độc bằng file thử EICAR, sao lưu) |
 | `14-mobile` | 13 |
+| `16-attachments` | File đính kèm: quyền xem / gắn / gỡ theo chứng từ, tải lên và gỡ trên 12 màn chứng từ |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 
 Mục 14 (chuỗi số liệu tổng hợp) được kiểm từng phần trong các spec trên: công nợ NCC tăng đúng giá trị nhập, sổ quỹ đầu kỳ + thu − chi = cuối kỳ, Bảng cân đối phát sinh cân Nợ = Có, Đối chiếu sổ khớp, doanh thu Tổng quan = Lãi lỗ.
@@ -731,6 +732,8 @@ Mục 14 (chuỗi số liệu tổng hợp) được kiểm từng phần trong 
 Hiện không còn. Test tái hiện lỗi chưa sửa của app thì đánh dấu `test.fail`: Playwright tính là "qua" khi lỗi còn, và báo "Expected to fail, but passed" khi lỗi đã được sửa (lúc đó gỡ `test.fail`).
 
 Đã sửa 30/12: nút Lưu kẹt trạng thái đang tải 3 giây sau lỗi máy chủ (`02-admin`); popup Nhập kho theo đơn giữ số của lần mở trước (`06-purchase`), popup Xuất kho đơn bán cùng lỗi.
+
+Cũng 30/12: ô chọn đối tác chỉ lọc trong 50 đối tác đầu theo tên nên có trên 50 đối tác là không chọn được phần còn lại; nay tìm trên máy chủ (`RefSelect`, `/options/partners?q=&include=`).
 
 ### 17.5 Quan sát khác khi chạy (chưa có test riêng)
 

@@ -15,6 +15,7 @@ import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
@@ -542,6 +543,7 @@ export default function TransfersPage() {
             </FormSection>
           </Form>
         )}
+        <AttachmentsPanel entityType="STOCK_TRANSFER" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <ProductPickerPopup

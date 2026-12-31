@@ -71,7 +71,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Mã quyền theo loại phiếu.
-fn perm(return_type: &str, action: &str) -> ApiResult<String> {
+pub fn perm(return_type: &str, action: &str) -> ApiResult<String> {
     match return_type {
         CUSTOMER | EXCHANGE => Ok(format!("sales.return.{action}")),
         SUPPLIER => Ok(format!("purchase.return.{action}")),
@@ -332,6 +332,11 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+/// Kiểm quyền và phạm vi xem chứng từ, đúng như mở chi tiết (dùng cho file đính kèm).
+pub async fn ensure_view(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<()> {
+    get_one(State(state.clone()), user.clone(), Path(id)).await.map(|_| ())
 }
 
 // ---------------------------------------------------------------- chứng từ gốc

@@ -38,6 +38,8 @@ const ACTIONS: Record<string, { label: string; color: string }> = {
   UNLOCK: { label: 'Mở khoá', color: 'cyan' },
   UPLOAD: { label: 'Tải file lên', color: 'geekblue' },
   UPLOAD_BLOCKED: { label: 'Chặn file độc', color: 'magenta' },
+  ATTACH: { label: 'Đính kèm file', color: 'geekblue' },
+  DETACH: { label: 'Gỡ file đính kèm', color: 'orange' },
 };
 
 const MODULES = [
@@ -56,6 +58,7 @@ const MODULES = [
   { value: 'report', label: 'Báo cáo' },
   { value: 'monitor', label: 'Giám sát' },
   { value: 'files', label: 'File' },
+  { value: 'attachments', label: 'File đính kèm' },
 ];
 
 const FIELD_LABELS: Record<string, string> = {
@@ -107,6 +110,7 @@ const FIELD_LABELS: Record<string, string> = {
   cancel_reason: 'Lý do huỷ',
   locked_until: 'Khoá đến',
   must_change_password: 'Bắt buộc đổi mật khẩu',
+  file: 'Tên file',
 };
 
 const ISO_DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;

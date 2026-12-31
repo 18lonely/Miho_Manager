@@ -12,6 +12,7 @@ import CrudPopup from '@/components/ui/CrudPopup';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import { ProductLineCell } from '@/components/ProductPickerPopup';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -335,6 +336,7 @@ export default function LandedCostsPage() {
             )}
           </>
         )}
+        <AttachmentsPanel entityType="LANDED_COST" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"

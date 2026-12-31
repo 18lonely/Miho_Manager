@@ -18,6 +18,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, appl
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import ImportExcel from '@/components/ImportExcel';
 
 type Kind = 'receipt' | 'issue';
@@ -918,6 +919,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
             </FormSection>
           </Form>
         )}
+        <AttachmentsPanel entityType="STOCK_DOCUMENT" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <ProductPickerPopup

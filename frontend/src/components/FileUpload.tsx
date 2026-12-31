@@ -23,6 +23,8 @@ export default function FileUpload({
   label = 'Tải file lên',
   purpose,
   pasteZone = false,
+  disabled = false,
+  loading = false,
 }: {
   onUploaded: (f: UploadedFile) => void;
   /** `product`: ảnh sản phẩm, máy chủ chuyển WebP, xoá EXIF, tạo bản thu nhỏ 200 / 600px. */
@@ -31,9 +33,15 @@ export default function FileUpload({
   label?: string;
   /** Hiện khung viền nét đứt gợi ý dán trực tiếp ảnh/chứng từ từ clipboard (Ctrl+V). */
   pasteZone?: boolean;
+  /** Khoá thao tác chọn file và dán Ctrl+V. */
+  disabled?: boolean;
+  /** Hiển thị trạng thái đang xử lý từ bên ngoài (vd đang gắn file vào chứng từ). */
+  loading?: boolean;
 }) {
   const { message } = App.useApp();
-  const [pasting, setPasting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const busy = uploading || loading;
+  const locked = busy || disabled;
 
   const uploadBlob = useCallback(
     async (file: File | Blob) => {
@@ -55,6 +63,7 @@ export default function FileUpload({
 
   const handlePaste = useCallback(
     async (e: ClipboardEvent<HTMLDivElement>) => {
+      if (locked) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of Array.from(items)) {
@@ -62,26 +71,28 @@ export default function FileUpload({
         const file = item.getAsFile();
         if (!file) continue;
         e.preventDefault();
-        setPasting(true);
+        setUploading(true);
         try {
           const uploaded = await uploadBlob(file);
           if (uploaded) message.success(`Đã dán và tải lên: ${uploaded.original_name}`);
         } catch (err) {
           message.error(problemOf(err).title);
         } finally {
-          setPasting(false);
+          setUploading(false);
         }
         return;
       }
     },
-    [message, uploadBlob],
+    [locked, message, uploadBlob],
   );
 
   const uploadControl = (
     <Upload
       accept={accept}
       showUploadList={false}
+      disabled={locked}
       beforeUpload={(file) => {
+        if (locked) return Upload.LIST_IGNORE;
         if (file.size > MAX_BYTES) {
           message.error('File vượt quá 10 MB');
           return Upload.LIST_IGNORE;
@@ -89,22 +100,30 @@ export default function FileUpload({
         return true;
       }}
       customRequest={async ({ file, onSuccess, onError }) => {
+        setUploading(true);
         try {
           const data = await uploadBlob(file as Blob);
           if (data) onSuccess?.(data);
         } catch (e) {
           message.error(problemOf(e).title);
           onError?.(e as Error);
+        } finally {
+          setUploading(false);
         }
       }}
     >
-      <Button icon={<UploadSimple />} loading={pasting}>{label}</Button>
+      <Button icon={<UploadSimple />} loading={busy} disabled={disabled}>{label}</Button>
     </Upload>
   );
 
   if (pasteZone) {
     return (
-      <div className="miho-upload-paste-zone" tabIndex={0} onPaste={handlePaste}>
+      <div
+        className={locked ? 'miho-upload-paste-zone miho-upload-paste-zone--busy' : 'miho-upload-paste-zone'}
+        tabIndex={locked ? -1 : 0}
+        aria-busy={busy}
+        onPaste={handlePaste}
+      >
         <div>{uploadControl}</div>
         <span className="miho-upload-paste-hint">Nhấn Ctrl+V tại đây để dán nhanh ảnh chứng từ từ clipboard (≤ 10 MB)</span>
       </div>

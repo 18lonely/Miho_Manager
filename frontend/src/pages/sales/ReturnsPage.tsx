@@ -17,6 +17,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, fmtD
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import SalesOrderPickerPopup, { SalesOrderPickerTrigger, type SalesOrderPickerItem, type SalesOrderSummary } from '@/components/SalesOrderPickerPopup';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 import { useIsMobile } from '@/theme';
 
@@ -909,6 +910,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
             )}
           </Form>
         )}
+        <AttachmentsPanel entityType="RETURN_ORDER" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       {kind !== 'supplier' && (

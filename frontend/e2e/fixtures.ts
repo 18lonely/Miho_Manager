@@ -88,6 +88,13 @@ export class Api {
     return this.ctx.fetch(`/api/v1${path}`, { method, headers: this.h(), data });
   }
 
+  /** Tải một file lên, trả về id (chưa gắn vào chứng từ nào). */
+  async upload(file: { name: string; mimeType: string; buffer: Buffer }): Promise<number> {
+    const res = await this.ctx.post('/api/v1/files', { headers: this.h(), multipart: { file } });
+    if (!res.ok()) throw new Error(`Tải file lỗi: ${await res.text()}`);
+    return (await res.json()).id;
+  }
+
   async dispose() {
     await this.ctx.dispose();
   }

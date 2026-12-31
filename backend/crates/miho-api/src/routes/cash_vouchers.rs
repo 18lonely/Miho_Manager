@@ -330,6 +330,11 @@ async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u
     Ok(Json(detail))
 }
 
+/// Kiểm quyền và phạm vi xem chứng từ, đúng như mở chi tiết (dùng cho file đính kèm).
+pub async fn ensure_view(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<()> {
+    get_one(State(state.clone()), user.clone(), Path(id)).await.map(|_| ())
+}
+
 // ---------------------------------------------------------------- thêm / sửa nháp
 
 #[derive(Deserialize, Serialize, Clone)]

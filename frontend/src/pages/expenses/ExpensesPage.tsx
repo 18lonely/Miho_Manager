@@ -14,6 +14,7 @@ import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -349,6 +350,7 @@ export default function ExpensesPage() {
             </Descriptions>
           </FormSection>
         )}
+        <AttachmentsPanel entityType="EXPENSE" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"

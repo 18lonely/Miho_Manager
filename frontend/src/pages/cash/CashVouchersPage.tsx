@@ -14,6 +14,7 @@ import FormSection from '@/components/ui/FormSection';
 import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 
 type VType = 'RECEIPT' | 'PAYMENT' | 'TRANSFER';
@@ -537,6 +538,7 @@ export default function CashVouchersPage() {
             )}
           </Form>
         )}
+        <AttachmentsPanel entityType="CASH_VOUCHER" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" okDanger

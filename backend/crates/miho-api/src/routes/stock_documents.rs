@@ -50,11 +50,11 @@ fn parse_kind(kind: Option<&str>) -> Result<Direction, AppError> {
     }
 }
 
-fn perm(dir: Direction, action: &str) -> String {
+pub fn perm(dir: Direction, action: &str) -> String {
     format!("inventory.{}.{action}", kind_of(dir))
 }
 
-fn dir_of(doc_type: &str) -> Direction {
+pub fn dir_of(doc_type: &str) -> Direction {
     Direction::of(doc_type).unwrap_or(Direction::In)
 }
 
@@ -327,6 +327,11 @@ async fn load_detail(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<De
 
 async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64>) -> ApiResult<Json<Detail>> {
     Ok(Json(load_detail(&state, &user, id).await?))
+}
+
+/// Kiểm quyền và phạm vi xem chứng từ, đúng như mở chi tiết (dùng cho file đính kèm).
+pub async fn ensure_view(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<()> {
+    get_one(State(state.clone()), user.clone(), Path(id)).await.map(|_| ())
 }
 
 // ---------------------------------------------------------------- thêm / sửa nháp

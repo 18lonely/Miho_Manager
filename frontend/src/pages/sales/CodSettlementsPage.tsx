@@ -12,6 +12,7 @@ import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 
 type Status = 'DRAFT' | 'CONFIRMED' | 'RECEIVED' | 'CANCELLED';
@@ -415,6 +416,7 @@ export default function CodSettlementsPage() {
             )}
           </>
         )}
+        <AttachmentsPanel entityType="COD_SETTLEMENT" entityId={detail?.id ?? null} />
       </CrudPopup>
 
       <CrudPopup open={cancelling} variant="confirm" title={`Huỷ phiếu ${detail?.code ?? ''}`} okText="Huỷ phiếu" cancelText="Đóng"

@@ -58,6 +58,7 @@ docker run --rm -v "${PWD}\backend:/src" -v miho-cargo-registry:/usr/local/cargo
 - Số chứng từ cấp bằng `sequence::next_number(tx, doc_type)` bên trong giao dịch của chứng từ (khoá `FOR UPDATE` trên `number_sequences`). Mẫu số được seed trong migration.
 - Danh mục đơn giản (ĐVT, thuế suất, kho, phòng ban, danh mục SP, kênh bán, ĐVVC...) không viết handler riêng. Chúng được khai báo trong mảng `CATALOGS` ở `routes/catalogs.rs` (bảng, trường, quyền, cây, phạm vi kho) và dùng chung một bộ CRUD `/catalogs/{key}`. Danh mục chỉ có mã/tên/màu nằm ở `lookups`.
 - Upload: kiểm giới hạn 10 MB ở nginx và ở API, đoán MIME từ nội dung, quét ClamAV, ảnh sản phẩm (`?purpose=product`) thì chuyển WebP, xoá EXIF + bản thu nhỏ 200 / 600px (`?size=`), lưu MinIO, tải về qua URL ký HMAC (`storage.rs`).
+- File đính kèm chứng từ (`routes/attachments.rs`): thêm loại chứng từ mới thì thêm vào `Entity` (bảng, quyền, `ensure_view` của module) và gắn `AttachmentsPanel` vào popup chi tiết.
 - Thông báo trong app (`miho-api/src/notify.rs`): trong giao dịch của chứng từ gọi `notify::to_permission(tx, quyền, Scope::Warehouse(kho) | Scope::Company, gửi ADMIN?, Some(user.id), &Note)` hoặc `notify::send`, giữ danh sách người nhận; sau `tx.commit()` gọi `notify::publish(&state, &ids)` (Redis pub/sub → luồng SSE `/notifications/stream`). Cảnh báo hằng ngày nằm trong `daily_alerts`.
 - Cấu hình chỉnh được lúc chạy (ví dụ ngưỡng rate limit) nằm trong bảng `system_settings` (JSON), không nằm trong biến môi trường.
 
