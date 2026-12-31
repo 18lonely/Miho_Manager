@@ -1841,6 +1841,169 @@
   }
 }
 
+/* ============================================================================
+ * Biên bản đối chiếu công nợ (DebtReconciliationsPage.tsx)
+ * ============================================================================ */
+
+.miho-recon-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.miho-recon-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.miho-recon-stat-card--closing {
+  background: var(--color-primary-soft);
+  border-color: var(--border-strong);
+}
+
+.miho-recon-stat-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.miho-recon-stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.miho-recon-stat-card--closing .miho-recon-stat-value {
+  color: var(--color-primary);
+}
+
+.miho-recon-stat-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.miho-recon-quick-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.miho-recon-status-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.miho-recon-diff-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-danger);
+  line-height: 1.3;
+}
+
+.miho-recon-partner-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.miho-recon-dispute-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-recon-dispute-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.miho-recon-dispute-row--total {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.miho-recon-note-box {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.miho-recon-note-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-bottom: var(--space-1);
+}
+
+.miho-recon-notes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-recon-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .miho-recon-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .miho-recon-stat-card {
+    padding: var(--space-3);
+  }
+
+  .miho-recon-stat-value {
+    font-size: 16px;
+  }
+
+  .miho-recon-footer-actions {
+    justify-content: stretch;
+  }
+
+  .miho-recon-footer-actions > * {
+    flex: 1 1 auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ant-btn:not(:disabled):not(.ant-btn-link):not(.ant-btn-text),
   .miho-odometer-track,

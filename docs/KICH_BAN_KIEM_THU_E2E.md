@@ -723,6 +723,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `13-monitor` | 12b (nhật ký, chặn file độc bằng file thử EICAR, sao lưu) |
 | `14-mobile` | 13 |
 | `16-attachments` | File đính kèm: quyền xem / gắn / gỡ theo chứng từ, tải lên và gỡ trên 12 màn chứng từ |
+| `18-debt-reconciliation` | Biên bản đối chiếu công nợ: khớp sổ chi tiết, bản chụp giữ nguyên sau khi gửi, vòng trạng thái, quyền, in / Excel / đính kèm |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 

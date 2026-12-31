@@ -212,7 +212,7 @@ struct LedgerRow {
     balance: Decimal,
 }
 
-async fn partner_visible(state: &AppState, user: &AuthUser, side: &str, partner: u64) -> ApiResult<Value> {
+pub async fn partner_visible(state: &AppState, user: &AuthUser, side: &str, partner: u64) -> ApiResult<Value> {
     let row: Option<(String, String, Option<String>, Option<u64>, Option<Decimal>)> =
         sqlx::query_as("SELECT code, name, phone, owner_user_id, credit_limit FROM partners WHERE id = ?")
             .bind(partner)

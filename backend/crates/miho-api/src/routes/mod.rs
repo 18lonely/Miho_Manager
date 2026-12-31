@@ -16,6 +16,7 @@ pub mod cash_vouchers;
 pub mod catalogs;
 pub mod cod_settlements;
 pub mod damage_reports;
+pub mod debt_reconciliations;
 pub mod debts;
 pub mod expenses;
 pub mod files;
@@ -73,6 +74,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/cash-accounts", cash_accounts::router())
         .nest("/cash-vouchers", cash_vouchers::router())
         .nest("/debts", debts::router())
+        .nest("/debt-reconciliations", debt_reconciliations::router())
         .nest("/expenses", expenses::router())
         .nest("/payrolls", payrolls::router())
         .nest("/accounting", accounting::router())

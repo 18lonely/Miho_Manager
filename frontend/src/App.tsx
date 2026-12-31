@@ -41,6 +41,7 @@ const CashVouchersPage = lazy(() => import('@/pages/cash/CashVouchersPage'));
 const CashBookPage = lazy(() => import('@/pages/cash/CashBookPage'));
 const CashAccountsPage = lazy(() => import('@/pages/cash/CashAccountsPage'));
 const DebtsPage = lazy(() => import('@/pages/debts/DebtsPage'));
+const DebtReconciliationsPage = lazy(() => import('@/pages/debts/DebtReconciliationsPage'));
 const ExpensesPage = lazy(() => import('@/pages/expenses/ExpensesPage'));
 const PayrollsPage = lazy(() => import('@/pages/expenses/PayrollsPage'));
 
@@ -140,6 +141,7 @@ export default function App() {
         <Route path="/cash/accounts" element={<Lazy><CashAccountsPage /></Lazy>} />
         <Route path="/debts/receivable" element={<Lazy><DebtsPage key="AR" side="AR" /></Lazy>} />
         <Route path="/debts/payable" element={<Lazy><DebtsPage key="AP" side="AP" /></Lazy>} />
+        <Route path="/debts/reconciliations" element={<Lazy><DebtReconciliationsPage /></Lazy>} />
         <Route path="/sales/price-lists" element={<Lazy><PriceListsPage /></Lazy>} />
         <Route path="/partners/customers" element={<Lazy><PartnersPage key="customer" kind="customer" /></Lazy>} />
         <Route path="/partners/suppliers" element={<Lazy><PartnersPage key="supplier" kind="supplier" /></Lazy>} />

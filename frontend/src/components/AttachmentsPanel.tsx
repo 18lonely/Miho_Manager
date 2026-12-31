@@ -26,7 +26,8 @@ export type AttachmentEntityType =
   | 'LANDED_COST'
   | 'COD_SETTLEMENT'
   | 'CASH_VOUCHER'
-  | 'EXPENSE';
+  | 'EXPENSE'
+  | 'DEBT_RECONCILIATION';
 
 export interface AttachmentItem {
   id: number;

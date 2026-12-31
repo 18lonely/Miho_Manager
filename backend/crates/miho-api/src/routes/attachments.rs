@@ -18,8 +18,8 @@ use crate::common::log_change;
 use crate::error::ApiResult;
 use crate::routes::files::{signed_url, thumb_url};
 use crate::routes::{
-    cash_vouchers, cod_settlements, expenses, landed_costs, purchase_orders, returns, sales_orders, stock_documents,
-    stock_transfers,
+    cash_vouchers, cod_settlements, debt_reconciliations, expenses, landed_costs, purchase_orders, returns,
+    sales_orders, stock_documents, stock_transfers,
 };
 use crate::state::AppState;
 
@@ -39,10 +39,11 @@ enum Entity {
     CodSettlement,
     CashVoucher,
     Expense,
+    DebtReconciliation,
 }
 
 impl Entity {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::SalesOrder,
         Self::PurchaseOrder,
         Self::StockDocument,
@@ -52,6 +53,7 @@ impl Entity {
         Self::CodSettlement,
         Self::CashVoucher,
         Self::Expense,
+        Self::DebtReconciliation,
     ];
 
     /// Mã lưu trong `attachments.entity_type`.
@@ -66,6 +68,7 @@ impl Entity {
             Self::CodSettlement => "COD_SETTLEMENT",
             Self::CashVoucher => "CASH_VOUCHER",
             Self::Expense => "EXPENSE",
+            Self::DebtReconciliation => "DEBT_RECONCILIATION",
         }
     }
 
@@ -81,6 +84,7 @@ impl Entity {
             Self::CodSettlement => ("cod_settlements", "''"),
             Self::CashVoucher => ("cash_vouchers", "''"),
             Self::Expense => ("expenses", "''"),
+            Self::DebtReconciliation => ("debt_reconciliations", "''"),
         }
     }
 
@@ -95,6 +99,7 @@ impl Entity {
             Self::CodSettlement => format!("sales.cod.{action}"),
             Self::CashVoucher => format!("cash.voucher.{action}"),
             Self::Expense => format!("expense.expense.{action}"),
+            Self::DebtReconciliation => format!("debt.reconciliation.{action}"),
         })
     }
 
@@ -109,6 +114,7 @@ impl Entity {
             Self::CodSettlement => cod_settlements::ensure_view(state, user, id).await,
             Self::CashVoucher => cash_vouchers::ensure_view(state, user, id).await,
             Self::Expense => expenses::ensure_view(state, user, id).await,
+            Self::DebtReconciliation => debt_reconciliations::ensure_view(state, user, id).await,
         }
     }
 }

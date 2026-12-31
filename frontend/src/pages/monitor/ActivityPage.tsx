@@ -38,6 +38,8 @@ const ACTIONS: Record<string, { label: string; color: string }> = {
   UNLOCK: { label: 'Mở khoá', color: 'cyan' },
   UPLOAD: { label: 'Tải file lên', color: 'geekblue' },
   UPLOAD_BLOCKED: { label: 'Chặn file độc', color: 'magenta' },
+  SEND: { label: 'Đánh dấu đã gửi', color: 'geekblue' },
+  DISPUTE: { label: 'Báo chênh lệch', color: 'orange' },
   ATTACH: { label: 'Đính kèm file', color: 'geekblue' },
   DETACH: { label: 'Gỡ file đính kèm', color: 'orange' },
 };

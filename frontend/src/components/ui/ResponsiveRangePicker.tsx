@@ -14,6 +14,7 @@ type ResponsiveRangePickerProps =
       value: [Dayjs, Dayjs];
       onChange: (range: [Dayjs, Dayjs]) => void;
       presets?: RangePickerProps['presets'];
+      disabledDate?: RangePickerProps['disabledDate'];
       format?: string;
       placeholder?: [string, string];
       className?: string;
@@ -23,6 +24,7 @@ type ResponsiveRangePickerProps =
       value?: [Dayjs | null, Dayjs | null] | null;
       onChange?: (range: [Dayjs, Dayjs] | null) => void;
       presets?: RangePickerProps['presets'];
+      disabledDate?: RangePickerProps['disabledDate'];
       format?: string;
       placeholder?: [string, string];
       className?: string;
@@ -37,6 +39,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
   const {
     value,
     presets,
+    disabledDate,
     format = 'DD/MM/YYYY',
     allowClear = false,
     placeholder = ['Từ ngày', 'Đến ngày'],
@@ -61,6 +64,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
           format={format}
           value={startVal}
           allowClear={allowClear}
+          disabledDate={disabledDate}
           placeholder={placeholder[0]}
           suffixIcon={DATE_ICON}
           className="miho-mobile-date-input"
@@ -78,6 +82,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
           format={format}
           value={endVal}
           allowClear={allowClear}
+          disabledDate={disabledDate}
           placeholder={placeholder[1]}
           suffixIcon={DATE_ICON}
           className="miho-mobile-date-input"
@@ -99,6 +104,7 @@ export default function ResponsiveRangePicker(props: ResponsiveRangePickerProps)
       format={format}
       value={value ?? null}
       allowClear={allowClear}
+      disabledDate={disabledDate}
       placeholder={placeholder}
       presets={presets}
       suffixIcon={DATE_ICON}
