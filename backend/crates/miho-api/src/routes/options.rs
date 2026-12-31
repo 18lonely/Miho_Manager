@@ -49,10 +49,13 @@ struct PartnerQ {
     /// customer | supplier | carrier | marketplace
     kind: Option<String>,
     q: Option<String>,
+    /// Đối tác đang chọn: luôn có trong kết quả (đứng đầu) để ô chọn hiện được tên.
+    include: Option<u64>,
 }
 
+/// Tối đa 50 đối tác; ô chọn gõ để tìm trên máy chủ (`q`).
 async fn partners(State(state): State<AppState>, _user: AuthUser, Query(p): Query<PartnerQ>) -> ApiResult<Json<Value>> {
-    let mut qb = QueryBuilder::<MySql>::new("SELECT id, code, name FROM partners WHERE status = 'ACTIVE'");
+    let mut qb = QueryBuilder::<MySql>::new("SELECT id, code, name FROM partners WHERE ((status = 'ACTIVE'");
     match p.kind.as_deref() {
         Some("customer") => {
             qb.push(" AND is_customer = 1");
@@ -81,7 +84,8 @@ async fn partners(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
             .push_bind(pat)
             .push(")");
     }
-    qb.push(" ORDER BY name LIMIT 50");
+    let include = p.include.unwrap_or(0);
+    qb.push(") OR id = ").push_bind(include).push(") ORDER BY id = ").push_bind(include).push(" DESC, name LIMIT 50");
     let rows: Vec<Opt> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(json!({ "items": rows })))
 }

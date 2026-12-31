@@ -1,10 +1,11 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ColorPicker, Select, Tag, type FormInstance } from 'antd';
 import { ArrowRight, CalendarBlank, CaretDown } from '@phosphor-icons/react';
 import dayjs from 'dayjs';
-import { problemOf } from '@/api/client';
-import { useLookups, useOptions } from '@/api/hooks';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api, problemOf } from '@/api/client';
+import { optionsUrl, useLookups, useOptions, type OptionItem } from '@/api/hooks';
 export { default as FilterBar } from '@/components/ui/FilterBar';
 
 /** Icon mũi tên thả xuống đồng bộ Phosphor Icons cho mọi Select trong hệ thống. */
@@ -64,9 +65,11 @@ export function ColorField({ value, onChange }: { value?: string | null; onChang
 }
 
 /** Ô chọn tham chiếu (kho, người dùng, đối tác, tài khoản…) lấy từ API options. */
-export function RefSelect({
-  catalog, value, onChange, params, placeholder, mode, disabled, allowClear = true, style, className,
-}: {
+export function RefSelect(props: RefSelectProps) {
+  return props.catalog === 'partners' ? <PartnerSelect {...props} /> : <CatalogSelect {...props} />;
+}
+
+interface RefSelectProps {
   catalog: string;
   value?: number | number[] | null;
   onChange?: (v: number | number[] | null) => void;
@@ -77,7 +80,49 @@ export function RefSelect({
   allowClear?: boolean;
   style?: React.CSSProperties;
   className?: string;
-}) {
+}
+
+const refOption = (o: OptionItem) => ({ value: o.id, label: o.name ? `${o.code} - ${o.name}` : o.code });
+
+/** Đối tác có thể rất nhiều nên máy chủ chỉ trả 50 dòng mỗi lần: gõ để tìm trên máy chủ, kèm đối tác đang chọn. */
+function PartnerSelect({ value, onChange, params, placeholder, disabled, allowClear = true, style, className }: RefSelectProps) {
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), text ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [text]);
+  const query = { ...params, ...(q ? { q } : typeof value === 'number' ? { include: value } : {}) };
+  const { data, isFetching } = useQuery({
+    queryKey: ['options', 'partners', query],
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: OptionItem[] }>(optionsUrl('partners'), { params: query, signal })).data.items,
+  });
+  return (
+    <Select
+      value={value ?? undefined}
+      onChange={(v) => { setText(''); onChange?.(v ?? null); }}
+      onSearch={setText}
+      onOpenChange={(open) => { if (!open) setText(''); }}
+      loading={isFetching}
+      disabled={disabled}
+      allowClear={allowClear}
+      showSearch
+      filterOption={false}
+      suffixIcon={SELECT_SUFFIX_ICON}
+      placeholder={placeholder ?? 'Chọn…'}
+      style={style}
+      className={className}
+      options={(data ?? []).map(refOption)}
+    />
+  );
+}
+
+function CatalogSelect({
+  catalog, value, onChange, params, placeholder, mode, disabled, allowClear = true, style, className,
+}: RefSelectProps) {
   const { data, isLoading } = useOptions(catalog, params);
   return (
     <Select
@@ -93,7 +138,7 @@ export function RefSelect({
       optionFilterProp="label"
       style={style}
       className={className}
-      options={(data ?? []).map((o) => ({ value: o.id, label: o.name ? `${o.code} - ${o.name}` : o.code }))}
+      options={(data ?? []).map(refOption)}
     />
   );
 }
