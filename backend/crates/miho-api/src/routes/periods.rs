@@ -21,6 +21,7 @@ use sqlx::{MySql, Transaction};
 use crate::auth::AuthUser;
 use crate::common::log_change;
 use crate::error::ApiResult;
+use crate::routes::allocations::unfinished_rules;
 use crate::routes::stock_documents::vn_day_start;
 use crate::state::AppState;
 
@@ -184,6 +185,20 @@ async fn run_checklist(tx: &mut Tx<'_>, p: &Period) -> ApiResult<(Vec<Check>, De
             "Kỳ dùng bình quân cuối kỳ: chưa có chức năng tính lại giá vốn cuối kỳ, chưa đóng được".into()
         } else {
             "Giá vốn đã chốt khi xuất kho (FIFO / bình quân di động)".into()
+        },
+        items: vec![],
+    });
+
+    let unfinished = unfinished_rules(tx, p.id).await?;
+    checks.push(Check {
+        key: "allocation",
+        label: "Phân bổ chi phí quản trị",
+        ok: unfinished.is_empty(),
+        blocking: false,
+        detail: if unfinished.is_empty() {
+            "Không còn quy tắc phân bổ cần chạy".into()
+        } else {
+            format!("Chưa chạy hoặc cần chạy lại: {}; sau khi đóng kỳ không phân bổ được", unfinished.join(", "))
         },
         items: vec![],
     });

@@ -87,7 +87,7 @@ Không lặp lại ở từng dòng, nhưng phải để ý ở mọi thao tác:
 | TC-NAV-01 | Bấm logo / **Trang chủ** | Về Tổng quan | |
 | TC-NAV-02 | Bấm lần lượt từng phân hệ trên thanh trên (Bán hàng, Đối tác, Mua hàng, Sản phẩm, Kho vận, Tài chính, Kế toán, Báo cáo, Hệ thống) | Mở tab đầu tiên của phân hệ; thanh menu cấp 2 hiện đúng các tab | |
 | TC-NAV-03 | Bấm từng tab menu cấp 2 của mọi phân hệ (danh sách ở mục 14) | Mỗi trang mở không lỗi, tiêu đề đúng | |
-| TC-NAV-04 | Bấm tab có nhãn "(Sắp có)": Đối chiếu CN, Phân bổ CP, Bảng lương, các báo cáo Bán hàng / Xuất nhập tồn / Công nợ / Dòng tiền / Chi phí, Mẫu in, Nhật ký KT | Trang "Sắp có" (Placeholder), không lỗi | |
+| TC-NAV-04 | Bấm tab có nhãn "(Sắp có)": Mẫu in, Nhật ký KT | Trang "Sắp có" (Placeholder), không lỗi | |
 | TC-NAV-05 | Bấm nút **Thu gọn chỉ hiện icon** / **Mở rộng hiện tên mục** ở thanh trên và menu cấp 2 | Chuyển chế độ, F5 vẫn giữ | |
 | TC-NAV-06 | Bấm **Thu gọn lên viền trên**, **Thu gọn vào viền trái**, **Thu gọn vào viền phải** | Thanh tương ứng ẩn vào mép; bấm / rê vào mép để mở lại | |
 | TC-NAV-07 | Bấm **Tìm nhanh** (hoặc `Ctrl K`) → gõ "kiem ke" → mũi tên xuống → `Enter` | Mở trang Kiểm kê; `Esc` đóng palette | |
@@ -664,7 +664,7 @@ Ghi lại mọi chênh lệch so với số kỳ vọng kèm số chứng từ.
 - [ ] Mua hàng: Đơn mua PO (+ Nhập kho), Chi phí mua hàng, Trả hàng NCC
 - [ ] Sản phẩm: Danh sách SP (+ Kho của SKU, Import), Danh mục SP
 - [ ] Kho vận: Tồn kho (+ Thẻ kho), Phiếu nhập (+ Import tồn kho), Phiếu xuất, Chuyển kho, Hàng lỗi / hỏng, Kiểm kê, Kho & Vị trí
-- [ ] Tài chính: Phiếu thu / chi, Sổ quỹ, Tài khoản quỹ, Phải thu, Phải trả, Chi phí HĐ; Đối chiếu CN / Phân bổ CP / Bảng lương (Sắp có)
+- [ ] Tài chính: Phiếu thu / chi, Sổ quỹ, Tài khoản quỹ, Phải thu, Phải trả, Chi phí HĐ; Đối chiếu CN, Phân bổ CP, Bảng lương
 - [ ] Kế toán: Sổ NKC, Bút toán tay, Kỳ kế toán, Hệ thống TK, Định khoản tự động, Số dư đầu kỳ
 - [ ] Báo cáo: Lãi lỗ, Sổ cái & CĐPS, Đối chiếu sổ; 5 báo cáo Sắp có
 - [ ] Hệ thống: Người dùng, Vai trò & quyền, Danh mục nền (6 tab), Lookup chung, Cấu hình, Nhật ký HĐ, Sao lưu, Quy tắc IP; Mẫu in / Nhật ký KT (Sắp có)
@@ -724,6 +724,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `14-mobile` | 13 |
 | `16-attachments` | File đính kèm: quyền xem / gắn / gỡ theo chứng từ, tải lên và gỡ trên 12 màn chứng từ |
 | `18-debt-reconciliation` | Biên bản đối chiếu công nợ: khớp sổ chi tiết, bản chụp giữ nguyên sau khi gửi, vòng trạng thái, quyền, in / Excel / đính kèm |
+| `19-allocation` | Phân bổ chi phí cho kênh bán / sản phẩm: quy tắc, chia khớp báo cáo Bán hàng, xác nhận đồng thời, đảo, chạy lại, kỳ đã đóng, quyền; báo cáo lãi lỗ sau phân bổ khớp Chi phí và Lãi lỗ; giao diện |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 

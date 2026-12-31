@@ -404,16 +404,13 @@ impl ExpenseRow {
     }
 }
 
+/// Thân bảng dẫn xuất các dòng chi phí 641 / 642: `entry_date, account_id, amount, source, category_id, department_id,
+/// employee_id`. Nơi gọi tự đặt trong ngoặc và lọc lại TK 641 / 642 (danh mục lương có thể gắn TK khác).
 /// Bút toán lương gộp theo TK nên tách theo từng dòng bảng lương (bút toán đảo mang dấu trừ); nguồn khác lấy thẳng dòng
 /// bút toán. Bỏ bút toán nháp và bút toán kết chuyển (có dòng TK 911) như báo cáo Lãi lỗ.
-async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<ExpenseRow>, ExpenseRow)> {
-    check_range(q.from, q.to)?;
-    let (key, code, name) = q.group_by.sql();
-    let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT CAST({key} AS CHAR) AS k, CAST(MAX({code}) AS CHAR), CAST(MAX({name}) AS CHAR),
-                CAST(SUM(IF(a.code LIKE '641%', t.amount, 0)) AS DECIMAL(19,2)),
-                CAST(SUM(IF(a.code LIKE '642%', t.amount, 0)) AS DECIMAL(19,2))
-           FROM (SELECT e.entry_date, l.gl_account_id AS account_id, l.debit - l.credit AS amount,
+pub fn push_expense_ledger(qb: &mut QueryBuilder<'_, MySql>, from: NaiveDate, to: NaiveDate) {
+    qb.push(
+        "SELECT e.entry_date, l.gl_account_id AS account_id, l.debit - l.credit AS amount,
                         CASE WHEN e.source_type = 'CASH_VOUCHER'
                                   AND EXISTS (SELECT 1 FROM sales_order_costs oc WHERE oc.cash_voucher_id = e.source_id)
                              THEN 'ORDER_COST' ELSE COALESCE(e.source_type, 'OTHER') END AS source,
@@ -426,9 +423,11 @@ async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<Expens
                    LEFT JOIN expenses x ON e.source_type = 'EXPENSE' AND x.id = e.source_id
                    LEFT JOIN expenses xv ON xv.cash_voucher_id = v.id
                   WHERE e.status <> 'DRAFT' AND COALESCE(e.source_type, '') <> 'PAYROLL'
-                    AND (ga.code LIKE '641%' OR ga.code LIKE '642%') AND e.entry_date BETWEEN "
-    ));
-    qb.push_bind(q.from).push(" AND ").push_bind(q.to);
+                    AND (ga.code LIKE '641%' OR ga.code LIKE '642%') AND e.entry_date BETWEEN ",
+    )
+    .push_bind(from)
+    .push(" AND ")
+    .push_bind(to);
     qb.push(
         " AND NOT EXISTS (SELECT 1 FROM journal_lines y JOIN gl_accounts ya ON ya.id = y.gl_account_id
                            WHERE y.entry_id = e.id AND ya.code LIKE '911%')
@@ -439,9 +438,21 @@ async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<Expens
             JOIN expense_categories c ON c.id = pl.category_id
            WHERE e.status <> 'DRAFT' AND e.source_type = 'PAYROLL' AND e.entry_date BETWEEN ",
     )
-    .push_bind(q.from)
+    .push_bind(from)
     .push(" AND ")
-    .push_bind(q.to);
+    .push_bind(to);
+}
+
+async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<ExpenseRow>, ExpenseRow)> {
+    check_range(q.from, q.to)?;
+    let (key, code, name) = q.group_by.sql();
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT CAST({key} AS CHAR) AS k, CAST(MAX({code}) AS CHAR), CAST(MAX({name}) AS CHAR),
+                CAST(SUM(IF(a.code LIKE '641%', t.amount, 0)) AS DECIMAL(19,2)),
+                CAST(SUM(IF(a.code LIKE '642%', t.amount, 0)) AS DECIMAL(19,2))
+           FROM ("
+    ));
+    push_expense_ledger(&mut qb, q.from, q.to);
     qb.push(
         ") t JOIN gl_accounts a ON a.id = t.account_id LEFT JOIN expense_categories c ON c.id = t.category_id
              LEFT JOIN departments d ON d.id = t.department_id LEFT JOIN users u ON u.id = t.employee_id

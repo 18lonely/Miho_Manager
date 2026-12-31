@@ -8,6 +8,7 @@ use crate::state::AppState;
 
 pub mod accounting;
 pub mod activity;
+pub mod allocations;
 pub mod attachments;
 pub mod auth;
 pub mod backups;
@@ -76,6 +77,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/debts", debts::router())
         .nest("/debt-reconciliations", debt_reconciliations::router())
         .nest("/expenses", expenses::router())
+        .nest("/allocations", allocations::router())
         .nest("/payrolls", payrolls::router())
         .nest("/accounting", accounting::router())
         .nest("/reports", reports::router().merge(report_tables::router()).merge(report_finance::router()))
