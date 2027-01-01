@@ -274,7 +274,7 @@ test('TC-FIL-06: giao diện — lọc đơn bán theo khoảng tiền, lưu là
   const mid = rows.map((r) => Number(r.total_amount)).sort((a, b) => a - b)[Math.floor(rows.length / 2)];
   const want = rows.filter((r) => Number(r.total_amount) >= mid).length;
   const name = `Đơn lớn ${run}`;
-  const shown = page.locator('.ant-pagination-total-text');
+  const shown = page.getByText(`${want} đơn`, { exact: true });
   const views = () => btn(page, /Bộ lọc đã lưu/);
   const panel = page.locator('.miho-saved-views-panel:visible');
 
@@ -285,7 +285,7 @@ test('TC-FIL-06: giao diện — lọc đơn bán theo khoảng tiền, lưu là
   await r.getByLabel('Từ').fill(String(mid));
   await click(dialog(page, 'Bộ lọc nâng cao'), 'Áp dụng');
   await expect(chips(page)).toContainText('Tổng tiền');
-  await expect(shown).toContainText(new RegExp(`(^|\\D)${want}(\\D|$)`));
+  await expect(shown).toBeVisible();
 
   await views().click();
   await btn(panel, /Lưu bộ lọc hiện tại/).click();
@@ -299,7 +299,7 @@ test('TC-FIL-06: giao diện — lọc đơn bán theo khoảng tiền, lưu là
   await open(page, '/sales/orders');
   await expect(chips(page)).toContainText('Tổng tiền');
   await expect(page.locator('.miho-filterbar .ant-select').filter({ hasText: 'Hoàn tất' })).toBeVisible();
-  await expect(shown).toContainText(new RegExp(`(^|\\D)${want}(\\D|$)`));
+  await expect(shown).toBeVisible();
   const saved = (await api.get('/saved-views', { module: 'sales-orders' })).items.find((v: any) => v.name === name);
   expect(saved.filters).toMatchObject({ basic: { status: 'COMPLETED' }, range: { last_days: 90 } });
 
@@ -321,7 +321,7 @@ test('TC-FIL-06: giao diện — lọc đơn bán theo khoảng tiền, lưu là
   expect(after).toMatchObject({ name: `${name} v2`, is_default: false, filters: saved.filters });
 
   await open(page, '/sales/orders');
-  await expect(shown).toBeVisible();
+  await expect(page.locator('.ant-table-row').first()).toBeVisible();
   await expect(chips(page)).toHaveCount(0);
   await views().click();
   await panel.getByText(`${name} v2`).click();
