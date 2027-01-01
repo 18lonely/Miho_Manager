@@ -228,6 +228,7 @@ async fn list(
 }
 
 async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    perm(&q.return_type, "view")?;
     let (feature, file, title) = match q.return_type.as_str() {
         "SUPPLIER_RETURN" => ("purchase.return", "tra-hang-ncc", "Trả hàng nhà cung cấp"),
         "EXCHANGE" => ("sales.return", "khach-doi-hang", "Khách đổi hàng"),
