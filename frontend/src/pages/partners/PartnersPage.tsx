@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Tooltip } from 'antd';
 import { IdentificationCard, Plus, Storefront, Tag as TagIcon, Trash, Truck, UsersThree } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import ImportExcel from '@/components/ImportExcel';
 import PartnerDetail from './PartnerDetail';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
 
@@ -60,6 +61,10 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const [rolesError, setRolesError] = useState<string>();
   const isCustomer = Form.useWatch('is_customer', form);
   const isSupplier = Form.useWatch('is_supplier', form);
+
+  const exportParams = useMemo(() => ({ kind, ...filters }), [kind, filters]);
+  const canExport = can(`${cfg.perm}.view`) && can(`${cfg.perm}.export`);
+  const canCreate = can(`${cfg.perm}.create`);
 
   const list = usePaged<PartnerRow>('/partners', { kind, ...filters, page, page_size: pageSize });
   const reload = () => {
@@ -123,10 +128,18 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   return (
     <Card
       title={cfg.title}
-      extra={can(`${cfg.perm}.create`) && (
+      extra={(canExport || canCreate) && (
         <Space wrap>
-          {kind !== 'collector' && <ImportExcel kind={kind} onDone={reload} />}
-          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>
+          {canCreate && kind !== 'collector' && <ImportExcel kind={kind} onDone={reload} />}
+          {canExport && (
+            <ReportExportButton
+              url="/partners/export"
+              params={exportParams}
+              fallbackFilename="doi-tac.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm {cfg.noun}</Button>}
         </Space>
       )}
     >

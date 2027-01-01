@@ -17,6 +17,7 @@ import AttachmentsPanel from '@/components/AttachmentsPanel';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -306,6 +307,9 @@ export default function PurchaseOrdersPage() {
   const lineCount = lines?.length ?? 0;
   const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
 
+  const canExport = can('purchase.order.view') && can('purchase.order.export');
+  const canCreate = can('purchase.order.create');
+
   const list = usePaged<PoRow>('/purchase-orders', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/purchase-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
@@ -436,7 +440,19 @@ export default function PurchaseOrdersPage() {
   return (
     <Card
       title="Đơn mua hàng"
-      extra={can('purchase.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn mua</Button>}
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/purchase-orders/export"
+              params={filters}
+              fallbackFilename="don-mua-hang.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn mua</Button>}
+        </Space>
+      )}
     >
       <FilterBar
         placeholder="Tìm số đơn, tên NCC"

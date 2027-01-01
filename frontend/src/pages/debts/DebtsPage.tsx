@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   App, Button, Card, Checkbox, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Space,
   Table, Tag, Typography,
@@ -14,6 +14,7 @@ import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
 
@@ -108,6 +109,13 @@ export default function DebtsPage({ side }: { side: Side }) {
   const [offsetForm] = Form.useForm();
   const [cancelForm] = Form.useForm();
 
+  const exportParams = useMemo(
+    () => ({ side, q: q || undefined, only_open: onlyOpen }),
+    [side, q, onlyOpen],
+  );
+  const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
+  const canCreateOpening = can('debt.opening.create');
+
   const summary = useQuery({
     queryKey: ['debt-summary', side, q, onlyOpen, page],
     queryFn: async () => (await api.get<{ page: { items: SummaryRow[]; total: number }; aging_bounds: number[] }>('/debts/summary', {
@@ -170,12 +178,24 @@ export default function DebtsPage({ side }: { side: Side }) {
   return (
     <Card
       title={t.title}
-      extra={can('debt.opening.create') && (
+      extra={(canExport || canCreateOpening) && (
         <Space wrap>
-          <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
-          <Button type="primary" icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
-            Nhập số dư đầu kỳ
-          </Button>
+          {canCreateOpening && (
+            <ImportExcel kind={side === 'AR' ? 'debt_receivable' : 'debt_payable'} label="Import số dư đầu kỳ" onDone={refresh} />
+          )}
+          {canExport && (
+            <ReportExportButton
+              url="/debts/summary/export"
+              params={exportParams}
+              fallbackFilename="cong-no.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreateOpening && (
+            <Button type="primary" icon={<Plus />} onClick={() => { form.resetFields(); form.setFieldsValue({ doc_date: dayjs() }); setAdding(true); }}>
+              Nhập số dư đầu kỳ
+            </Button>
+          )}
         </Space>
       )}
     >

@@ -24,6 +24,7 @@ import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
@@ -556,6 +557,13 @@ export default function SalesOrdersPage() {
     return map;
   }, [lines]);
 
+  const exportParams = useMemo(
+    () => ({ ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE) }),
+    [filters, range],
+  );
+  const canExport = can('sales.order.view') && can('sales.order.export');
+  const canCreate = can('sales.order.create');
+
   const list = usePaged<SoRow>('/sales-orders', {
     ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
   });
@@ -899,7 +907,19 @@ export default function SalesOrdersPage() {
   return (
     <Card
       title="Đơn bán hàng"
-      extra={can('sales.order.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn</Button>}
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/sales-orders/export"
+              params={exportParams}
+              fallbackFilename="don-ban-hang.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo đơn</Button>}
+        </Space>
+      )}
     >
       <FilterBar
         placeholder="Tìm mã đơn, KH, SĐT, vận đơn"

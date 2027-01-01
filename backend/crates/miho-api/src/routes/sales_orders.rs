@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -36,6 +37,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -45,6 +47,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/confirm", post(confirm))
         .route("/{id}/approve", post(approve))
@@ -188,15 +191,10 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<ListQuery>,
-) -> ApiResult<Json<Page<ListRow>>> {
-    require_view(&user)?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
+/// Id khách hàng có tên khớp ô tìm.
+async fn customer_ids(state: &AppState, q: &ListQuery) -> ApiResult<Vec<u64>> {
     // Tên KH tìm một phần trên bảng đối tác (nhỏ); để câu con trong OR thì MySQL quét cả bảng đơn.
-    let customers: Vec<u64> = match non_empty(q.q.as_deref()) {
+    Ok(match non_empty(q.q.as_deref()) {
         Some(s) => {
             sqlx::query_scalar("SELECT id FROM partners WHERE is_customer = 1 AND name LIKE ?")
                 .bind(like_pattern(s))
@@ -204,12 +202,17 @@ async fn list(
                 .await?
         }
         None => Vec::new(),
-    };
-    // Bộ lọc chỉ đụng cột của `sales_orders` nên câu đếm và câu lấy id trang không join bảng tên.
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM sales_orders so");
-    push_filters(&mut c, &q, &user, &customers);
-    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    })
+}
+
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    customers: &[u64],
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
     // Deferred join: lấy id của trang theo index trước, rồi mới join tên cho đúng các dòng đó.
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT so.id, so.code, so.order_date, c.name AS customer_name, so.shipping_phone, ch.name AS channel_name,
@@ -217,19 +220,77 @@ async fn list(
                 so.payment_status, so.approval_status, so.collection_method, so.total_amount, so.paid_amount, so.tracking_no
          FROM (SELECT so.id FROM sales_orders so",
     );
-    push_filters(&mut qb, &q, &user, &customers);
-    qb.push(" ORDER BY so.order_date DESC, so.id DESC LIMIT ")
-        .push_bind(pq.size())
-        .push(" OFFSET ")
-        .push_bind(pq.offset());
+    push_filters(&mut qb, q, user, customers);
+    qb.push(" ORDER BY so.order_date DESC, so.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") p JOIN sales_orders so ON so.id = p.id JOIN partners c ON c.id = so.customer_id
          JOIN sales_channels ch ON ch.id = so.channel_id JOIN warehouses w ON w.id = so.warehouse_id
          LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id LEFT JOIN users u ON u.id = so.salesperson_id
          ORDER BY so.order_date DESC, so.id DESC",
     );
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
+    require_view(&user)?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    let customers = customer_ids(&state, &q).await?;
+    // Bộ lọc chỉ đụng cột của `sales_orders` nên câu đếm và câu lấy id trang không join bảng tên.
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM sales_orders so");
+    push_filters(&mut c, &q, &user, &customers);
+    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, &customers, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "sales.order").await?;
+    let customers = customer_ids(&state, &q).await?;
+    let rows = list_rows(&state, &user, &q, &customers, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                time(r.order_date),
+                text(r.customer_name),
+                text(r.shipping_phone),
+                text(r.channel_name),
+                text(r.warehouse_name),
+                opt(r.salesperson_name),
+                names.code("ORDER_STATUS", &r.status),
+                names.code("PAYMENT_STATUS", &r.payment_status),
+                names.code("COLLECTION_METHOD", &r.collection_method),
+                num(Some(r.total_amount)),
+                num(Some(r.paid_amount)),
+                opt(r.carrier_name),
+                opt(r.tracking_no),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Mã đơn",
+        "Ngày đặt",
+        "Khách hàng",
+        "SĐT nhận",
+        "Kênh bán",
+        "Kho",
+        "NV phụ trách",
+        "Trạng thái",
+        "Thanh toán",
+        "Bên thu tiền",
+        "Tổng tiền",
+        "Đã thu",
+        "ĐVVC",
+        "Mã vận đơn",
+    ];
+    list_export::finish("don-ban-hang", "Đơn bán hàng", (q.from, q.to), &columns, &[10, 11], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

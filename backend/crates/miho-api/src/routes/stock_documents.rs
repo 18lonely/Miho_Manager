@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -23,11 +24,13 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require_version, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/post", post(post_doc))
         .route("/{id}/post-preview", get(post_preview))
@@ -162,6 +165,39 @@ fn can_see_cost(user: &AuthUser, dir: Direction) -> bool {
     dir == Direction::In || user.can("inventory.stock.view_value")
 }
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
+    let dir = parse_kind(q.kind.as_deref())?;
+    // Deferred join: lấy id của trang theo index trước, rồi mới join tên và đếm dòng cho đúng các phiếu đó.
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT d.id, d.code, d.doc_type, d.source_type, d.reason_id, d.warehouse_id, w.name AS warehouse_name,
+                p.name AS partner_name, d.doc_date, d.status, d.total_value,
+                (SELECT COUNT(*) FROM stock_document_lines l WHERE l.document_id = d.id) AS line_count,
+                r.code AS reversal_of_code, d.note, u.full_name AS created_by_name
+           FROM (SELECT d.id FROM stock_documents d",
+    );
+    push_filters(&mut qb, q, dir, user);
+    qb.push(" ORDER BY d.doc_date DESC, d.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(
+        ") pg JOIN stock_documents d ON d.id = pg.id
+           JOIN warehouses w ON w.id = d.warehouse_id
+           LEFT JOIN partners p ON p.id = d.partner_id
+           LEFT JOIN stock_documents r ON r.id = d.reversal_of_id
+           LEFT JOIN users u ON u.id = d.created_by
+          ORDER BY d.doc_date DESC, d.id DESC",
+    );
+    let mut rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    if !can_see_cost(user, dir) {
+        rows.iter_mut().for_each(|r| r.total_value = None);
+    }
+    Ok(rows)
+}
+
 async fn list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -176,29 +212,52 @@ async fn list(
     c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
-    // Deferred join: lấy id của trang theo index trước, rồi mới join tên và đếm dòng cho đúng các phiếu đó.
-    let mut qb = QueryBuilder::<MySql>::new(
-        "SELECT d.id, d.code, d.doc_type, d.source_type, d.reason_id, d.warehouse_id, w.name AS warehouse_name,
-                p.name AS partner_name, d.doc_date, d.status, d.total_value,
-                (SELECT COUNT(*) FROM stock_document_lines l WHERE l.document_id = d.id) AS line_count,
-                r.code AS reversal_of_code, d.note, u.full_name AS created_by_name
-           FROM (SELECT d.id FROM stock_documents d",
-    );
-    push_filters(&mut qb, &q, dir, &user);
-    qb.push(" ORDER BY d.doc_date DESC, d.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    qb.push(
-        ") pg JOIN stock_documents d ON d.id = pg.id
-           JOIN warehouses w ON w.id = d.warehouse_id
-           LEFT JOIN partners p ON p.id = d.partner_id
-           LEFT JOIN stock_documents r ON r.id = d.reversal_of_id
-           LEFT JOIN users u ON u.id = d.created_by
-          ORDER BY d.doc_date DESC, d.id DESC",
-    );
-    let mut rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
-    if !can_see_cost(&user, dir) {
-        rows.iter_mut().for_each(|r| r.total_value = None);
-    }
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let (feature, file, title) = match parse_kind(q.kind.as_deref())? {
+        Direction::In => ("inventory.receipt", "phieu-nhap-kho", "Phiếu nhập kho"),
+        Direction::Out => ("inventory.issue", "phieu-xuat-kho", "Phiếu xuất kho"),
+    };
+    let names = list_export::begin(&state, &user, feature).await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                time(r.doc_date),
+                names.code("STOCK_DOC_TYPE", &r.doc_type),
+                names.id(r.reason_id),
+                text(r.warehouse_name),
+                opt(r.partner_name),
+                num(Some(r.line_count.into())),
+                num(r.total_value),
+                names.code("DOC_STATUS", &r.status),
+                opt(r.reversal_of_code),
+                opt(r.created_by_name),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày chứng từ",
+        "Loại",
+        "Lý do",
+        "Kho",
+        "Đối tác",
+        "Số dòng",
+        "Giá trị",
+        "Trạng thái",
+        "Đảo phiếu",
+        "Người lập",
+        "Ghi chú",
+    ];
+    list_export::finish(file, title, (q.from, q.to), &columns, &[7], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

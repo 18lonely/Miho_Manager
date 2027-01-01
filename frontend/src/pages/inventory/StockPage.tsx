@@ -10,6 +10,7 @@ import { DocTypeLabel } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 interface BalanceRow {
   id: number;
@@ -170,11 +171,22 @@ export default function StockPage() {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [page, setPage] = useState(1);
   const [card, setCard] = useState<{ variantId: number; warehouseId?: number } | null>(null);
+  const canExport = can('inventory.stock.view') && can('inventory.stock.export');
   const list = usePaged<BalanceRow>('/inventory/balances', { ...filters, page, page_size: 50 });
   const setFilter = (k: string, v: unknown) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); };
 
   return (
-    <Card title="Tồn kho & vị trí">
+    <Card
+      title="Tồn kho & vị trí"
+      extra={canExport && (
+        <ReportExportButton
+          url="/inventory/balances/export"
+          params={filters}
+          fallbackFilename="ton-kho.xlsx"
+          allowed={canExport}
+        />
+      )}
+    >
       <FilterBar
         placeholder="Tìm SKU, tên, barcode, số lô"
         onSearch={(q) => setFilter('q', q)}

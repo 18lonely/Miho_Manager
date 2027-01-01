@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
@@ -21,12 +22,14 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, CursorPage, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::list_export::{self, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::sales_orders::refresh_payment;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/summary", get(summary))
+        .route("/summary/export", get(export_summary))
         .route("/ledger", get(ledger))
         .route("/open-items", get(open_items))
         .route("/opening", post(create_opening))
@@ -103,56 +106,65 @@ struct SummaryRow {
     aging: Vec<Decimal>,
 }
 
-async fn summary(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<SummaryQuery>,
-) -> ApiResult<Json<Value>> {
-    let side = parse_side(&q.side)?;
-    require_side(&user, side)?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
+/// Số dư nợ của nhóm: phải thu là Nợ − Có, phải trả là Có − Nợ.
+fn balance_sql(side: &str) -> &'static str {
+    if side == "AR" {
+        "SUM(e.debit) - SUM(e.credit)"
+    } else {
+        "SUM(e.credit) - SUM(e.debit)"
+    }
+}
+
+fn summary_query<'a>(select: &str, user: &AuthUser, side: &'static str, q: &SummaryQuery) -> QueryBuilder<'a, MySql> {
+    let balance = balance_sql(side);
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT {select} FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = "
+    ));
+    qb.push_bind(side);
+    push_owner_scope(&mut qb, user, side);
+    if let Some(id) = q.partner_id {
+        qb.push(" AND e.partner_id = ").push_bind(id);
+    }
+    if let Some(s) = non_empty(q.q.as_deref()) {
+        let pat = like_pattern(s);
+        qb.push(" AND (p.code LIKE ")
+            .push_bind(pat.clone())
+            .push(" OR p.name LIKE ")
+            .push_bind(pat.clone())
+            .push(" OR p.phone LIKE ")
+            .push_bind(pat)
+            .push(")");
+    }
+    qb.push(" GROUP BY p.id");
+    if q.only_open {
+        qb.push(format!(" HAVING {balance} <> 0 OR SUM(e.open_amount) > 0"));
+    }
+    qb
+}
+
+/// Các dòng tổng hợp kèm tuổi nợ và mốc nhóm tuổi.
+async fn summary_rows(
+    state: &AppState,
+    user: &AuthUser,
+    side: &'static str,
+    q: &SummaryQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<(Vec<SummaryRow>, Vec<i64>)> {
     // Khoản tăng nợ: phải thu là bên Nợ, phải trả là bên Có.
     let due_col = if side == "AR" { "debit" } else { "credit" };
-    let balance = if side == "AR" { "SUM(e.debit) - SUM(e.credit)" } else { "SUM(e.credit) - SUM(e.debit)" };
-    let build = |select: &str| {
-        let mut qb = QueryBuilder::<MySql>::new(format!(
-            "SELECT {select} FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = "
-        ));
-        qb.push_bind(side);
-        push_owner_scope(&mut qb, &user, side);
-        if let Some(id) = q.partner_id {
-            qb.push(" AND e.partner_id = ").push_bind(id);
-        }
-        if let Some(s) = non_empty(q.q.as_deref()) {
-            let pat = like_pattern(s);
-            qb.push(" AND (p.code LIKE ")
-                .push_bind(pat.clone())
-                .push(" OR p.name LIKE ")
-                .push_bind(pat.clone())
-                .push(" OR p.phone LIKE ")
-                .push_bind(pat)
-                .push(")");
-        }
-        qb.push(" GROUP BY p.id");
-        if q.only_open {
-            qb.push(format!(" HAVING {balance} <> 0 OR SUM(e.open_amount) > 0"));
-        }
-        qb
-    };
-    // Đếm số đối tác bằng `COUNT(*)` trên câu con nhóm theo đối tác, không tải hết id về.
-    let mut c = build("COUNT(*) FROM (SELECT p.id");
-    c.push(") t");
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = build(&format!(
+    let balance = balance_sql(side);
+    let select = format!(
         "p.id AS partner_id, p.code, p.name, p.phone, p.credit_limit, SUM(e.debit) AS total_debit, SUM(e.credit) AS total_credit,
          {balance} AS balance,
          SUM(CASE WHEN e.{due_col} > 0 THEN e.open_amount ELSE 0 END) AS open_due,
          SUM(CASE WHEN e.{due_col} = 0 THEN e.open_amount ELSE 0 END) AS open_advance"
-    ));
-    qb.push(" ORDER BY balance DESC, p.name LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
+    );
+    let mut qb = summary_query(&select, user, side, q);
+    qb.push(" ORDER BY balance DESC, p.name LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     let mut rows: Vec<SummaryRow> = qb.build_query_as().fetch_all(&state.db).await?;
 
-    let bounds = aging_bounds(&state).await?;
+    let bounds = aging_bounds(state).await?;
     let today = vn_date(Utc::now());
     let index: HashMap<u64, usize> = rows.iter().enumerate().map(|(i, r)| (r.partner_id, i)).collect();
     for r in rows.iter_mut() {
@@ -179,8 +191,70 @@ async fn summary(
             }
         }
     }
+    Ok((rows, bounds))
+}
+
+async fn summary(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<SummaryQuery>,
+) -> ApiResult<Json<Value>> {
+    let side = parse_side(&q.side)?;
+    require_side(&user, side)?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    // Đếm số đối tác bằng `COUNT(*)` trên câu con nhóm theo đối tác, không tải hết id về.
+    let mut c = summary_query("COUNT(*) FROM (SELECT p.id", &user, side, &q);
+    c.push(") t");
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let (rows, bounds) = summary_rows(&state, &user, side, &q, pq.size(), pq.offset()).await?;
     let page = Page::new(rows, total, &pq);
     Ok(Json(json!({ "page": page, "aging_bounds": bounds })))
+}
+
+async fn export_summary(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<SummaryQuery>,
+) -> ApiResult<Response> {
+    let side = parse_side(&q.side)?;
+    let (feature, file, title) = if side == "AR" {
+        ("debt.receivable", "cong-no-phai-thu", "Công nợ phải thu")
+    } else {
+        ("debt.payable", "cong-no-phai-tra", "Công nợ phải trả")
+    };
+    list_export::begin(&state, &user, feature).await?;
+    let (rows, bounds) = summary_rows(&state, &user, side, &q, EXPORT_MAX + 1, 0).await?;
+    let mut columns: Vec<String> = [
+        "Mã",
+        "Đối tác",
+        "SĐT",
+        "Hạn mức nợ",
+        "Tổng Nợ",
+        "Tổng Có",
+        "Số dư",
+        "Còn phải thu / trả",
+        "Trả trước",
+        "Quá hạn",
+        "Chưa đến hạn",
+    ]
+    .map(String::from)
+    .into();
+    columns.extend(bounds.iter().enumerate().map(|(i, b)| match bounds.get(i + 1) {
+        Some(next) => format!("Quá hạn {}–{next} ngày", b + 1),
+        None => format!("Quá hạn trên {b} ngày"),
+    }));
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+    let sums: Vec<usize> = (4..columns.len()).collect();
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let mut cells = vec![text(r.code), text(r.name), opt(r.phone), num(r.credit_limit)];
+            let amounts = [r.total_debit, r.total_credit, r.balance, r.open_due, r.open_advance, r.overdue];
+            cells.extend(amounts.into_iter().chain(r.aging).map(|v| num(Some(v))));
+            Line::new(cells)
+        })
+        .collect();
+    list_export::finish(file, title, (None, None), &columns, &sums, lines)
 }
 
 // ---------------------------------------------------------------- sổ chi tiết

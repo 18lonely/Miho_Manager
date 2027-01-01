@@ -19,6 +19,7 @@ import SalesOrderPickerPopup, { SalesOrderPickerTrigger, type SalesOrderPickerIt
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
 type Kind = 'customer' | 'exchange' | 'supplier';
@@ -241,6 +242,10 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     return { lineCount: rows.length, totalQty, subtotal, overStockCount };
   }, [newLines, variantMeta]);
 
+  const exportParams = useMemo(() => ({ ...filters, return_type: t.type }), [filters, t.type]);
+  const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
+  const canCreate = can(`${t.perm}.create`);
+
   const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
   const status = detail?.status;
@@ -454,8 +459,20 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
 
   return (
     <Card title={t.title}
-      extra={can(`${t.perm}.create`) && (
-        <Button type="primary" icon={<Plus />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/returns/export"
+              params={exportParams}
+              fallbackFilename="tra-doi-hang.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && (
+            <Button type="primary" icon={<Plus />} onClick={() => open('new')}>{exchange ? 'Tạo phiếu đổi' : 'Tạo phiếu trả'}</Button>
+          )}
+        </Space>
       )}>
       <FilterBar placeholder={`Tìm số phiếu, chứng từ, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>

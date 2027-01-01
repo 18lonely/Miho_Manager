@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -25,6 +26,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require_version, Page, PageQuery, COUNT_CAP};
 use crate::error::ApiResult;
 use crate::routes::cod_settlements::refresh_received;
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::sales_orders::{exchange_credit, refresh_payment};
 use crate::state::AppState;
 
@@ -33,6 +35,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/post", post(post_one))
         .route("/{id}/cancel", post(cancel))
@@ -181,15 +184,10 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<ListQuery>,
-) -> ApiResult<Json<Page<ListRow>>> {
-    user.require("cash.voucher.view")?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
+/// Id đối tác có tên khớp ô tìm.
+async fn partner_ids(state: &AppState, q: &ListQuery) -> ApiResult<Vec<u64>> {
     // Tên đối tác tìm một phần trên bảng đối tác (nhỏ) rồi lọc `partner_id IN (…)`.
-    let partners: Vec<u64> = match non_empty(q.q.as_deref()) {
+    Ok(match non_empty(q.q.as_deref()) {
         Some(s) => {
             sqlx::query_scalar("SELECT id FROM partners WHERE name LIKE ?")
                 .bind(like_pattern(s))
@@ -197,12 +195,17 @@ async fn list(
                 .await?
         }
         None => Vec::new(),
-    };
-    // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `cash_vouchers` nên không join bảng tên.
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM cash_vouchers v");
-    push_filters(&mut c, &q, &user, &partners);
-    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    })
+}
+
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
+    let partners = partner_ids(state, q).await?;
     // Deferred join: lấy id của trang theo index trước, rồi mới join tên cho đúng các dòng đó.
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT v.id, v.code, v.voucher_type, v.posting_date, a.name AS cash_account_name, ta.name AS to_cash_account_name,
@@ -210,19 +213,82 @@ async fn list(
                 u.full_name AS created_by_name
            FROM (SELECT v.id FROM cash_vouchers v",
     );
-    push_filters(&mut qb, &q, &user, &partners);
-    qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ")
-        .push_bind(pq.size())
-        .push(" OFFSET ")
-        .push_bind(pq.offset());
+    push_filters(&mut qb, q, user, &partners);
+    qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") pg JOIN cash_vouchers v ON v.id = pg.id JOIN cash_accounts a ON a.id = v.cash_account_id
            LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
            LEFT JOIN users u ON u.id = v.created_by
           ORDER BY v.posting_date DESC, v.id DESC",
     );
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
+    user.require("cash.voucher.view")?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    let partners = partner_ids(&state, &q).await?;
+    // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `cash_vouchers` nên không join bảng tên.
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM cash_vouchers v");
+    push_filters(&mut c, &q, &user, &partners);
+    c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "cash.voucher").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                date(Some(r.posting_date)),
+                text(match r.voucher_type.as_str() {
+                    "RECEIPT" => "Phiếu thu",
+                    "PAYMENT" => "Phiếu chi",
+                    _ => "Chuyển quỹ",
+                }),
+                names.id(r.category_id),
+                text(r.cash_account_name),
+                opt(r.to_cash_account_name),
+                opt(r.partner_name),
+                opt(r.payer_receiver_name),
+                text(r.reason),
+                num((r.voucher_type == "RECEIPT").then_some(r.amount)),
+                num((r.voucher_type == "PAYMENT").then_some(r.amount)),
+                num((r.voucher_type == "TRANSFER").then_some(r.amount)),
+                text(if r.payment_method == "CASH" { "Tiền mặt" } else { "Chuyển khoản" }),
+                names.code("DOC_STATUS", &r.status),
+                opt(r.created_by_name),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày hạch toán",
+        "Loại phiếu",
+        "Loại thu / chi",
+        "Quỹ",
+        "Quỹ nhận",
+        "Đối tác",
+        "Người nộp / nhận",
+        "Lý do",
+        "Số tiền thu",
+        "Số tiền chi",
+        "Số tiền chuyển quỹ",
+        "Hình thức",
+        "Trạng thái",
+        "Người lập",
+    ];
+    list_export::finish("phieu-thu-chi", "Phiếu thu / chi", (q.from, q.to), &columns, &[9, 10, 11], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

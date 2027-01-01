@@ -568,9 +568,10 @@ fn push_journal_filter(qb: &mut QueryBuilder<'_, MySql>, q: &JournalQuery) {
     qb.push(" AND e.entry_date >= ").push_bind(q.from);
     qb.push(" AND e.entry_date <= ").push_bind(q.to);
     if let Some(a) = q.account_id {
-        // TK đã chọn hoặc TK con của nó.
+        // TK đã chọn hoặc TK con của nó. NO_SEMIJOIN: dò dòng của từng bút toán trong khoảng ngày; để MySQL tự đổi thành
+        // semijoin thì nó đọc mọi dòng của TK từ đầu sổ.
         qb.push(
-            " AND EXISTS (SELECT 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
+            " AND EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM journal_lines fl JOIN gl_accounts fa ON fa.id = fl.gl_account_id
                                JOIN gl_accounts sel ON sel.id = ",
         )
         .push_bind(a)
@@ -706,7 +707,7 @@ async fn trial_balance(
                 COALESCE(SUM(CASE WHEN e.entry_date < ? OR e.source_type = 'OPENING' THEN l.debit - l.credit ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.debit ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.credit ELSE 0 END), 0)
-           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+           FROM journal_lines l FORCE INDEX (ix_jl_account_amount) STRAIGHT_JOIN journal_entries e ON e.id = l.entry_id
           WHERE e.status <> 'DRAFT' AND e.entry_date <= ?
           GROUP BY l.gl_account_id",
     )

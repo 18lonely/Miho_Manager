@@ -22,6 +22,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -43,6 +44,7 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::files::thumb_url;
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::sales_orders::{
     cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine,
 };
@@ -63,6 +65,7 @@ fn is_customer(return_type: &str) -> bool {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/origin", get(origin))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/confirm", post(confirm))
@@ -190,6 +193,25 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
+    let from = format!(" FROM return_orders r JOIN partners p ON p.id = r.partner_id{ORIGIN_JOIN}");
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT r.id, r.code, r.return_type, r.partner_id, p.name AS partner_name, r.origin_id, {ORIGIN_COLS}, w.name AS warehouse_name,
+                r.return_date, r.reason_id, r.status, r.settlement, r.return_amount, r.new_goods_amount, r.difference_amount, r.note,
+                u.full_name AS created_by_name
+           {from} JOIN warehouses w ON w.id = r.warehouse_id LEFT JOIN users u ON u.id = r.created_by"
+    ));
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
 async fn list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -201,16 +223,66 @@ async fn list(
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
     push_filters(&mut c, &q, &user);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT r.id, r.code, r.return_type, r.partner_id, p.name AS partner_name, r.origin_id, {ORIGIN_COLS}, w.name AS warehouse_name,
-                r.return_date, r.reason_id, r.status, r.settlement, r.return_amount, r.new_goods_amount, r.difference_amount, r.note,
-                u.full_name AS created_by_name
-           {from} JOIN warehouses w ON w.id = r.warehouse_id LEFT JOIN users u ON u.id = r.created_by"
-    ));
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let (feature, file, title) = match q.return_type.as_str() {
+        "SUPPLIER_RETURN" => ("purchase.return", "tra-hang-ncc", "Trả hàng nhà cung cấp"),
+        "EXCHANGE" => ("sales.return", "khach-doi-hang", "Khách đổi hàng"),
+        _ => ("sales.return", "khach-tra-hang", "Khách trả hàng"),
+    };
+    let names = list_export::begin(&state, &user, feature).await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                date(Some(r.return_date)),
+                text(r.partner_name),
+                opt(r.origin_code),
+                text(r.warehouse_name),
+                names.id(r.reason_id),
+                text(match r.status.as_str() {
+                    "DRAFT" => "Nháp",
+                    "CONFIRMED" => "Đã xác nhận",
+                    "COMPLETED" => "Hoàn tất",
+                    _ => "Đã huỷ",
+                }),
+                text(match r.settlement.as_deref() {
+                    Some("DEBT_OFFSET") => "Trừ công nợ",
+                    Some("REFUND") => "Hoàn tiền",
+                    _ => "",
+                }),
+                num(Some(r.return_amount)),
+                num(Some(r.new_goods_amount)),
+                num(Some(r.difference_amount)),
+                opt(r.exchange_order_code),
+                opt(r.created_by_name),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày trả",
+        "Đối tác",
+        "Chứng từ gốc",
+        "Kho",
+        "Lý do",
+        "Trạng thái",
+        "Xử lý tiền",
+        "Giá trị hàng trả",
+        "Giá trị hàng mới",
+        "Chênh lệch",
+        "Đơn giao đổi",
+        "Người lập",
+        "Ghi chú",
+    ];
+    list_export::finish(file, title, (q.from, q.to), &columns, &[8, 9, 10], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

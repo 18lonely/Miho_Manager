@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select,
   Space, Table, Tag, Typography,
@@ -16,6 +16,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type VType = 'RECEIPT' | 'PAYMENT' | 'TRANSFER';
 
@@ -175,6 +176,13 @@ export default function CashVouchersPage() {
     })).data.items,
   });
 
+  const exportParams = useMemo(
+    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD') }),
+    [filters, range],
+  );
+  const canExport = can('cash.voucher.view') && can('cash.voucher.export');
+  const canCreate = can('cash.voucher.create');
+
   const list = usePaged<VoucherRow>('/cash-vouchers', {
     ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), page, page_size: 20,
   });
@@ -268,11 +276,19 @@ export default function CashVouchersPage() {
   return (
     <Card
       title="Phiếu thu / chi"
-      extra={can('cash.voucher.create') && (
+      extra={(canExport || canCreate) && (
         <Space wrap>
-          <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>
-          <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>
-          <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>
+          {canExport && (
+            <ReportExportButton
+              url="/cash-vouchers/export"
+              params={exportParams}
+              fallbackFilename="phieu-thu-chi.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('RECEIPT')}>Phiếu thu</Button>}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('PAYMENT')}>Phiếu chi</Button>}
+          {canCreate && <Button icon={<Plus />} onClick={() => open('TRANSFER')}>Chuyển quỹ</Button>}
         </Space>
       )}
     >

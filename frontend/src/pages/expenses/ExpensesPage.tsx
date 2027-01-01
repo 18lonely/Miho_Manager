@@ -16,6 +16,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
 type Mode = 'PAY_NOW' | 'PAYABLE';
@@ -96,6 +97,9 @@ export default function ExpensesPage() {
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 
+  const canExport = can('expense.expense.view') && can('expense.expense.export');
+  const canCreate = can('expense.expense.create');
+
   const list = usePaged<ExpRow>('/expenses', { ...filters, page, page_size: 20 });
   const sums = list.data as unknown as ExpList | undefined;
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/expenses'] });
@@ -170,7 +174,19 @@ export default function ExpensesPage() {
 
   return (
     <Card title="Chi phí hoạt động"
-      extra={can('expense.expense.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/expenses/export"
+              params={filters}
+              fallbackFilename="chi-phi-hoat-dong.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, diễn giải, HĐ, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
         <ResponsiveRangePicker allowClear
           onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />

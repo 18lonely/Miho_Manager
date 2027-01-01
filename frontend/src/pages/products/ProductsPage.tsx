@@ -15,6 +15,7 @@ import DataTable from '@/components/DataTable';
 import LazyImage from '@/components/ui/LazyImage';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
 interface ProductListItem {
@@ -90,6 +91,9 @@ export default function ProductsPage() {
   const tracking = Form.useWatch('tracking_type', form);
   const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
   const images = (Form.useWatch('images', form) as ImageItem[] | undefined) ?? [];
+
+  const canExport = can('product.product.view') && can('product.product.export');
+  const canCreate = can('product.product.create');
 
   const list = usePaged<ProductListItem>('/products', { ...filters, page, page_size: pageSize });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/products'] });
@@ -189,10 +193,18 @@ export default function ProductsPage() {
   return (
     <Card
       title="Sản phẩm"
-      extra={can('product.product.create') && (
+      extra={(canExport || canCreate) && (
         <Space wrap>
-          <ImportExcel kind="product" onDone={reload} />
-          <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>
+          {canCreate && <ImportExcel kind="product" onDone={reload} />}
+          {canExport && (
+            <ReportExportButton
+              url="/products/export"
+              params={filters}
+              fallbackFilename="san-pham.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm sản phẩm</Button>}
         </Space>
       )}
     >

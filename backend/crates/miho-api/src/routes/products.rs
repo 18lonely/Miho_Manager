@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use miho_core::product::{default_sku, variant_combinations, variant_name};
@@ -23,6 +24,7 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{signed_url, thumb_url};
+use crate::routes::list_export::{self, num, opt, text, Line, EXPORT_MAX};
 use crate::state::AppState;
 
 /// Giới hạn số tổ hợp biến thể của một SP.
@@ -31,6 +33,7 @@ const MAX_VARIANTS: usize = 300;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/variants/{id}/stock-settings", get(get_stock_settings).put(put_stock_settings))
 }
@@ -122,17 +125,7 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
     }
 }
 
-async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<ListQuery>,
-) -> ApiResult<Json<Page<ListItem>>> {
-    user.require("product.product.view")?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM products p");
-    push_filters(&mut c, &q);
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-
+async fn list_rows(state: &AppState, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<ListRow>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT p.id, p.code, p.name, pc.name AS category_name, p.brand_id, u.name AS base_unit_name, p.tracking_type,
                 p.is_active,
@@ -145,9 +138,23 @@ async fn list(
            JOIN units u ON u.id = p.base_unit_id
            LEFT JOIN product_categories pc ON pc.id = p.category_id",
     );
-    push_filters(&mut qb, &q);
-    qb.push(" ORDER BY p.code LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    push_filters(&mut qb, q);
+    qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListItem>>> {
+    user.require("product.product.view")?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM products p");
+    push_filters(&mut c, &q);
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+
+    let rows = list_rows(&state, &q, pq.size(), pq.offset()).await?;
     let items = rows
         .into_iter()
         .map(|r| ListItem {
@@ -167,6 +174,46 @@ async fn list(
         })
         .collect();
     Ok(Json(Page::new(items, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "product.product").await?;
+    let rows = list_rows(&state, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                text(r.name),
+                opt(r.category_name),
+                names.id(r.brand_id),
+                text(r.base_unit_name),
+                text(match r.tracking_type.as_str() {
+                    "LOT" => "Theo lô",
+                    "SERIAL" => "Theo serial",
+                    _ => "Không",
+                }),
+                num(Some(r.variant_count.into())),
+                num(r.min_price),
+                num(r.max_price),
+                text(if r.is_active { "Đang bán" } else { "Ngừng bán" }),
+            ];
+            Line::new(cells)
+        })
+        .collect();
+    let columns = [
+        "Mã SP",
+        "Tên sản phẩm",
+        "Danh mục",
+        "Thương hiệu",
+        "ĐVT",
+        "Theo dõi",
+        "Số SKU",
+        "Giá thấp nhất",
+        "Giá cao nhất",
+        "Trạng thái",
+    ];
+    list_export::finish("san-pham", "Sản phẩm", (None, None), &columns, &[6], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

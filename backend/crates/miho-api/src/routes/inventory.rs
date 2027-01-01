@@ -2,6 +2,7 @@
 //! hết hạn), thẻ kho, lô còn hàng theo FEFO và serial còn trong kho (cho ô chọn trên phiếu xuất).
 
 use axum::extract::{Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -18,12 +19,14 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, date, num, opt, stock_status, text, Line, EXPORT_MAX};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start, warehouse_allowed};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/balances", get(balances))
+        .route("/balances/export", get(export))
         .route("/stock-card", get(stock_card))
         .route("/lots", get(lots))
         .route("/serials", get(serials))
@@ -157,6 +160,30 @@ const BALANCE_FROM: &str = " FROM stock_balances b
     LEFT JOIN warehouse_locations loc ON loc.id = vl.location_id
     LEFT JOIN variant_min_stocks ms ON ms.variant_id = b.variant_id AND ms.warehouse_id = b.warehouse_id";
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &BalanceQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<BalanceRow>> {
+    let today = vn_date(Utc::now());
+    let cost_expr = if !user.can("inventory.stock.view_value") {
+        "NULL"
+    } else {
+        unit_cost_sql(cost_method_at(&state.db, today).await?)
+    };
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT b.id, b.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, u.name AS unit_name, b.warehouse_id,
+                w.name AS warehouse_name, loc.code AS location_code, b.lot_id, lo.lot_no, lo.exp_date, b.stock_status,
+                b.qty_on_hand, b.qty_reserved, ms.min_qty, {WH_GOOD} AS wh_good_qty, p.expiry_warning_days,
+                CAST({cost_expr} AS DECIMAL(19,4)) AS unit_cost{BALANCE_FROM}"
+    ));
+    push_balance_filters(&mut qb, q, user, today);
+    qb.push(" ORDER BY v.sku, w.code, lo.exp_date, b.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<BalanceRow>().fetch_all(&state.db).await?)
+}
+
 async fn balances(
     State(state): State<AppState>,
     user: AuthUser,
@@ -170,23 +197,7 @@ async fn balances(
     push_balance_filters(&mut c, &q, &user, today);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
-    let cost_expr = if !user.can("inventory.stock.view_value") {
-        "NULL"
-    } else {
-        unit_cost_sql(cost_method_at(&state.db, today).await?)
-    };
-    let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT b.id, b.variant_id, v.sku, v.name AS variant_name, {VARIANT_IMAGE_FILE_ID_SQL}, u.name AS unit_name, b.warehouse_id,
-                w.name AS warehouse_name, loc.code AS location_code, b.lot_id, lo.lot_no, lo.exp_date, b.stock_status,
-                b.qty_on_hand, b.qty_reserved, ms.min_qty, {WH_GOOD} AS wh_good_qty, p.expiry_warning_days,
-                CAST({cost_expr} AS DECIMAL(19,4)) AS unit_cost{BALANCE_FROM}"
-    ));
-    push_balance_filters(&mut qb, &q, &user, today);
-    qb.push(" ORDER BY v.sku, w.code, lo.exp_date, b.id LIMIT ")
-        .push_bind(pq.size())
-        .push(" OFFSET ")
-        .push_bind(pq.offset());
-    let rows = qb.build_query_as::<BalanceRow>().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     let items = rows
         .into_iter()
         .map(|r| {
@@ -226,6 +237,50 @@ async fn balances(
         })
         .collect();
     Ok(Json(Page::new(items, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<BalanceQuery>) -> ApiResult<Response> {
+    let _ = list_export::begin(&state, &user, "inventory.stock").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.sku),
+                text(r.variant_name),
+                text(r.unit_name),
+                text(r.warehouse_name),
+                opt(r.location_code),
+                opt(r.lot_no),
+                date(r.exp_date),
+                stock_status(&r.stock_status),
+                num(Some(r.qty_on_hand)),
+                num(Some(r.qty_reserved)),
+                num(Some(r.qty_on_hand - r.qty_reserved)),
+                num(r.min_qty),
+                num(r.unit_cost),
+                num(r.unit_cost.map(|c| (c * r.qty_on_hand).round_dp(0))),
+            ];
+            Line::new(cells)
+        })
+        .collect();
+    let columns = [
+        "SKU",
+        "Tên hàng",
+        "ĐVT",
+        "Kho",
+        "Vị trí",
+        "Số lô",
+        "Hạn dùng",
+        "Tình trạng",
+        "Tồn thực",
+        "Đang giữ",
+        "Khả dụng",
+        "Tồn tối thiểu",
+        "Đơn giá tồn",
+        "Giá trị tồn",
+    ];
+    list_export::finish("ton-kho", "Tồn kho", (None, None), &columns, &[8, 9, 10, 13], lines)
 }
 
 // ---------------------------------------------------------------- thẻ kho

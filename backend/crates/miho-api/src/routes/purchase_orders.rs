@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -26,12 +27,14 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::stock_documents::{doc_datetime, insert_lines, push_warehouse_scope, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/submit", post(submit))
         .route("/{id}/approve", post(approve))
@@ -86,6 +89,10 @@ struct ListRow {
     received_qty: Option<Decimal>,
 }
 
+const LIST_FROM: &str =
+    " FROM purchase_orders po JOIN partners s ON s.id = po.supplier_id JOIN warehouses w ON w.id = po.warehouse_id
+                 LEFT JOIN users u ON u.id = po.buyer_user_id";
+
 fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "po.warehouse_id");
@@ -124,6 +131,24 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT po.id, po.code, po.supplier_id, s.name AS supplier_name, w.name AS warehouse_name, po.order_date,
+                po.expected_date, u.full_name AS buyer_name, po.status, po.total_amount,
+                (SELECT SUM(l.qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS ordered_qty,
+                (SELECT SUM(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS received_qty{LIST_FROM}"
+    ));
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY po.order_date DESC, po.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
 async fn list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -131,25 +156,47 @@ async fn list(
 ) -> ApiResult<Json<Page<ListRow>>> {
     require_view(&user)?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let from =
-        " FROM purchase_orders po JOIN partners s ON s.id = po.supplier_id JOIN warehouses w ON w.id = po.warehouse_id
-                 LEFT JOIN users u ON u.id = po.buyer_user_id";
-    let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
+    let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){LIST_FROM}"));
     push_filters(&mut c, &q, &user);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT po.id, po.code, po.supplier_id, s.name AS supplier_name, w.name AS warehouse_name, po.order_date,
-                po.expected_date, u.full_name AS buyer_name, po.status, po.total_amount,
-                (SELECT SUM(l.qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS ordered_qty,
-                (SELECT SUM(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS received_qty{from}"
-    ));
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY po.order_date DESC, po.id DESC LIMIT ")
-        .push_bind(pq.size())
-        .push(" OFFSET ")
-        .push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "purchase.order").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                date(Some(r.order_date)),
+                text(r.supplier_name),
+                text(r.warehouse_name),
+                date(r.expected_date),
+                opt(r.buyer_name),
+                names.code("PO_STATUS", &r.status),
+                num(r.ordered_qty),
+                num(r.received_qty),
+                num(Some(r.total_amount)),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số PO",
+        "Ngày đặt",
+        "Nhà cung cấp",
+        "Kho nhận",
+        "Ngày dự kiến",
+        "Người mua",
+        "Trạng thái",
+        "SL đặt",
+        "SL đã nhận",
+        "Tổng tiền",
+    ];
+    list_export::finish("don-mua-hang", "Đơn mua hàng", (q.from, q.to), &columns, &[7, 8, 9], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

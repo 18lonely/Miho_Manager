@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -22,12 +23,14 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::list_export::{self, num, opt, Line, EXPORT_MAX};
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/stats", get(stats))
 }
@@ -160,6 +163,19 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<PartnerRow>> {
+    let mut qb = QueryBuilder::<MySql>::new(SELECT);
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<PartnerRow>().fetch_all(&state.db).await?)
+}
+
 async fn list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -170,11 +186,63 @@ async fn list(
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM partners p");
     push_filters(&mut c, &q, &user);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(SELECT);
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY p.code LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<PartnerRow>().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let (feature, file, title) = match q.kind {
+        Kind::Customer => ("partner.customer", "khach-hang", "Khách hàng"),
+        Kind::Supplier => ("partner.supplier", "nha-cung-cap", "Nhà cung cấp"),
+        Kind::Collector => ("partner.collector", "dvvc-san-thu-ho", "ĐVVC & sàn thu hộ"),
+    };
+    let names = list_export::begin(&state, &user, feature).await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                list_export::text(r.code),
+                list_export::text(r.name),
+                opt(r.phone),
+                opt(r.email),
+                opt(r.tax_code),
+                opt(r.address),
+                names.id(r.customer_type_id),
+                names.id(r.supplier_group_id),
+                opt(r.owner_name),
+                opt(r.price_list_name),
+                num(r.credit_limit),
+                num(Some(r.payment_term_days.into())),
+                num(Some(r.supplier_payment_term_days.into())),
+                opt(r.bank_account_no),
+                opt(r.bank_name),
+                list_export::text(if r.status == "ACTIVE" { "Đang hoạt động" } else { "Ngừng hoạt động" }),
+                opt(r.note),
+            ];
+            Line::new(cells)
+        })
+        .collect();
+    let columns = [
+        "Mã",
+        "Tên",
+        "SĐT",
+        "Email",
+        "MST",
+        "Địa chỉ",
+        "Loại KH",
+        "Nhóm NCC",
+        "NV phụ trách",
+        "Bảng giá",
+        "Hạn mức nợ",
+        "Số ngày nợ (KH)",
+        "Số ngày được nợ (NCC)",
+        "Số tài khoản",
+        "Ngân hàng",
+        "Trạng thái",
+        "Ghi chú",
+    ];
+    list_export::finish(file, title, (None, None), &columns, &[], lines)
 }
 
 /// Đọc một đối tác thuộc loại `kind` trong phạm vi của người dùng (ngoài phạm vi → 404).
