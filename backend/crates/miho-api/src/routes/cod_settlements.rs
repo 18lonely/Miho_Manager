@@ -87,7 +87,7 @@ struct Row {
 
 /// Phạm vi dữ liệu: phạm vi WAREHOUSE chỉ thấy phiếu mà mọi đơn thuộc kho được gán, OWN chỉ thấy phiếu mà mọi đơn
 /// do mình phụ trách (phiếu có đơn của người khác thì không thấy, để không lộ đơn ngoài phạm vi).
-fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+pub fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     const OUTSIDE: &str =
         " AND NOT EXISTS (SELECT 1 FROM cod_settlement_lines sl JOIN sales_orders sso ON sso.id = sl.order_id
                             WHERE sl.settlement_id = s.id AND ";

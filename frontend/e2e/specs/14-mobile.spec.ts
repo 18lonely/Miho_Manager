@@ -35,7 +35,7 @@ test('TC-MOB-01..07: điều hướng dưới, tab cấp 2, tiện ích, thẻ /
 
   // Thanh trên: tìm nhanh, tài khoản
   await page.getByRole('button', { name: 'Tìm nhanh' }).first().click();
-  await page.getByPlaceholder(/Tìm nhanh chức năng/).fill('ton kho');
+  await page.getByRole('textbox', { name: 'Tìm nhanh' }).fill('ton kho');
   await page.locator('.miho-palette-item').first().click();
   await expect(page).toHaveURL(/\/inventory\/stock/);
   await page.getByRole('button', { name: 'Tài khoản' }).first().click();

@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
 import { usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import ImportExcel from '@/components/ImportExcel';
 import PartnerDetail from './PartnerDetail';
@@ -58,6 +58,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
+  useOpenParam(setViewing);
   const [rolesError, setRolesError] = useState<string>();
   const isCustomer = Form.useWatch('is_customer', form);
   const isSupplier = Form.useWatch('is_supplier', form);

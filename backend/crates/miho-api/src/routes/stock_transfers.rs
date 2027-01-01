@@ -77,7 +77,7 @@ struct ListRow {
 }
 
 /// Phạm vi kho: thấy phiếu có kho nguồn hoặc kho đích được gán.
-fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+pub fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     if user.authz.data_scope == DataScope::Warehouse {
         let ids = &user.authz.warehouse_ids;
         if ids.is_empty() {

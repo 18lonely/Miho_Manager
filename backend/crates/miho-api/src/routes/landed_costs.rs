@@ -80,7 +80,7 @@ const ROW_SQL: &str = "SELECT c.id, c.code, c.cost_date, c.basis, c.total_amount
    FROM landed_costs c";
 
 /// Phạm vi dữ liệu: phạm vi WAREHOUSE chỉ thấy phiếu mà mọi phiếu nhập gắn kèm thuộc kho được gán.
-fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+pub fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     if user.authz.data_scope != DataScope::Warehouse {
         return;
     }

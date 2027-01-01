@@ -10,7 +10,7 @@ import { useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import FileUpload from '@/components/FileUpload';
 import ImportExcel from '@/components/ImportExcel';
-import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber } from '@/components/common';
+import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtNumber, useOpenParam } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import LazyImage from '@/components/ui/LazyImage';
 import CrudPopup from '@/components/ui/CrudPopup';
@@ -147,6 +147,7 @@ export default function ProductsPage() {
     setFormDirty(false);
     setEditing(id);
   };
+  useOpenParam(openEdit);
 
   const save = useMutation({
     mutationFn: (v: Record<string, unknown>) => (editing === 'new' ? api.post('/products', v) : api.put(`/products/${editing}`, v)),

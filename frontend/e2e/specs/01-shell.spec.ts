@@ -110,9 +110,10 @@ test.describe.serial('Khung ứng dụng', () => {
 
   test('TC-NAV-07..08: tìm nhanh Ctrl K và đổi theme', async ({ page }) => {
     await page.goto('/');
+    await expect(page.locator('.miho-shell')).toBeVisible();
     await expect(page.locator('.ant-card').first()).toBeVisible();
     await page.keyboard.press('Control+k');
-    const input = page.getByPlaceholder(/Tìm nhanh chức năng/);
+    const input = page.getByRole('textbox', { name: 'Tìm nhanh' });
     await input.fill('kiem ke');
     await input.press('ArrowDown');
     await input.press('ArrowUp');
@@ -120,14 +121,14 @@ test.describe.serial('Khung ứng dụng', () => {
     await expect(page).toHaveURL('/inventory/counts');
 
     await page.getByRole('button', { name: 'Tìm nhanh' }).first().click();
-    await page.getByPlaceholder(/Tìm nhanh chức năng/).fill('so quy');
+    await page.getByRole('textbox', { name: 'Tìm nhanh' }).fill('so quy');
     await page.locator('.miho-palette-item').first().click();
     await expect(page).toHaveURL('/cash/book');
 
     await page.getByRole('button', { name: 'Tìm nhanh' }).first().click();
-    await expect(page.getByPlaceholder(/Tìm nhanh chức năng/)).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Tìm nhanh' })).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.getByPlaceholder(/Tìm nhanh chức năng/)).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Tìm nhanh' })).toHaveCount(0);
 
     const theme = page.getByRole('button', { name: /Chuyển sang giao diện/ }).first();
     const before = await theme.getAttribute('aria-label');

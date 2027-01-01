@@ -120,7 +120,7 @@ struct ListRow {
     created_by_name: Option<String>,
 }
 
-fn doc_types(dir: Direction) -> &'static [&'static str] {
+pub fn doc_types(dir: Direction) -> &'static [&'static str] {
     match dir {
         Direction::In => &["RECEIPT", "RETURN_IN", "TRANSFER_IN"],
         Direction::Out => &["ISSUE", "RETURN_OUT", "TRANSFER_OUT", "DAMAGE"],

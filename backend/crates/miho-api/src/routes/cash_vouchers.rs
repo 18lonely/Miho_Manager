@@ -100,7 +100,7 @@ struct ListRow {
 
 /// Phạm vi dữ liệu: Sales (OWN) chỉ thấy phiếu của đối tác mình phụ trách hoặc do mình lập. Phiếu không gắn kho nên
 /// phạm vi WAREHOUSE không lọc. Câu truy vấn chỉ cần có `v` (phiếu).
-fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
+pub fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     if user.authz.data_scope == DataScope::Own {
         qb.push(" AND (v.partner_id IN (SELECT id FROM partners WHERE owner_user_id = ")
             .push_bind(user.id)

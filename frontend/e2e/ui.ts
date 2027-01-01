@@ -192,6 +192,8 @@ export function card(page: Page, title: string | RegExp) {
 /** Mở trang qua URL rồi chờ bảng / thẻ chính hiện. */
 export async function open(page: Page, path: string) {
   await page.goto(path);
+  // Lúc khôi phục phiên đăng nhập cũng có một thẻ "đang tải": chờ khung ứng dụng rồi mới tới nội dung
+  await expect(page.locator('.miho-shell')).toBeVisible();
   await expect(page.locator('.ant-card').first()).toBeVisible();
 }
 

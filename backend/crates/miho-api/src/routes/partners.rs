@@ -54,7 +54,7 @@ impl Kind {
     }
 
     /// Điều kiện SQL để đối tác thuộc loại này (alias `p`).
-    fn condition(self) -> &'static str {
+    pub(crate) fn condition(self) -> &'static str {
         match self {
             Self::Customer => "p.is_customer = 1",
             Self::Supplier => "p.is_supplier = 1",
