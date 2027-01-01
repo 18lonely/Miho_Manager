@@ -1,21 +1,31 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Alert, App, Button, Card, Segmented, type TablePaginationConfig } from 'antd';
-import { FileXls, Info } from '@phosphor-icons/react';
+import { Alert, App, Button, Card, Segmented, Select, type TablePaginationConfig } from 'antd';
+import { ArrowDown, ArrowsLeftRight, ArrowUp, FileXls, Info } from '@phosphor-icons/react';
 import { useMutation } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf, type Problem } from '@/api/client';
 import type { Paged } from '@/api/hooks';
-import { fmtNumber } from '@/components/common';
+import { fmtNumber, SELECT_SUFFIX_ICON } from '@/components/common';
 import EmptyState from '@/components/ui/EmptyState';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 
 type NumStr = string | number;
 
+/** Chế độ so sánh kỳ của các màn báo cáo; rỗng nghĩa là không so sánh. */
+export type CompareMode = '' | 'previous' | 'last_year';
+
+/** Khoảng ngày của kỳ so sánh trả về từ API. */
+export interface CompareRange {
+  from: string;
+  to: string;
+}
+
 /** Cấu trúc phản hồi chuẩn của 5 màn báo cáo phân trang ở máy chủ. */
 export interface ReportPageResponse<TRow, TTotal = TRow> {
   page: Paged<TRow>;
   totals: TTotal;
+  compare?: CompareRange | null;
 }
 
 const REPORT_PAGE_SIZE_OPTIONS = ['20', '50', '100', '200'];
@@ -115,6 +125,133 @@ export function ReportPeriodPicker({
       </div>
       <ResponsiveRangePicker value={range} presets={presets} onChange={onRangeChange} />
     </>
+  );
+}
+
+const COMPARE_OPTIONS: { value: CompareMode; label: string }[] = [
+  { value: '', label: 'Không so sánh' },
+  { value: 'previous', label: 'So với kỳ trước' },
+  { value: 'last_year', label: 'Cùng kỳ năm trước' },
+];
+
+/** Ô chọn chế độ so sánh kỳ đặt cạnh bộ chọn kỳ. */
+export function ComparePicker({
+  value,
+  onChange,
+}: {
+  value: CompareMode;
+  onChange: (next: CompareMode) => void;
+}) {
+  return (
+    <Select<CompareMode>
+      className="miho-report-compare-select"
+      value={value}
+      options={COMPARE_OPTIONS}
+      suffixIcon={SELECT_SUFFIX_ICON}
+      onChange={onChange}
+      aria-label="So sánh"
+    />
+  );
+}
+
+/** Tính % tăng / giảm theo công thức `(kỳ này − kỳ trước) / |kỳ trước| * 100`, làm tròn 1 chữ số lẻ. */
+export function calcChangePercent(current?: NumStr | null, previous?: NumStr | null): number | null {
+  if (current == null || current === '' || previous == null || previous === '') return null;
+  const now = Number(current);
+  const before = Number(previous);
+  if (!Number.isFinite(now) || !Number.isFinite(before) || before === 0) return null;
+  const raw = ((now - before) * 100) / Math.abs(before);
+  const rounded = Math.round((raw + Number.EPSILON) * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/** Định dạng chuỗi ghi chú khoảng ngày so sánh (vd "So với 01/12/2026 – 15/12/2026"). */
+export function formatComparePeriod(compare?: CompareRange | null): string | null {
+  if (!compare?.from || !compare?.to) return null;
+  return `So với ${dayjs(compare.from).format('DD/MM/YYYY')} – ${dayjs(compare.to).format('DD/MM/YYYY')}`;
+}
+
+/** Dòng ghi chú khoảng ngày kỳ so sánh lấy từ `compare` của API. */
+export function CompareNote({
+  compare,
+  extra,
+}: {
+  compare?: CompareRange | null;
+  extra?: ReactNode;
+}) {
+  const text = formatComparePeriod(compare);
+  if (!text) return null;
+  return (
+    <div className="miho-report-compare-note" role="note">
+      <span className="miho-report-compare-note-icon" aria-hidden="true">
+        <ArrowsLeftRight size={15} weight="regular" />
+      </span>
+      <span>
+        <strong>{text}</strong>
+        {extra ? <> · {extra}</> : null}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Hiển thị % tăng / giảm kèm mũi tên và dấu rõ ràng (không chỉ dùng màu).
+ * - `change == null` khi kỳ trước bằng 0 và kỳ này khác 0 -> hiện "Mới".
+ * - Cả hai bằng 0 hoặc không có dữ liệu so sánh -> hiện "—".
+ */
+export function ChangeCell({
+  change,
+  current,
+  previous,
+  goodWhen = 'up',
+  unavailable = false,
+}: {
+  change: NumStr | null | undefined;
+  current?: NumStr | null;
+  previous?: NumStr | null;
+  goodWhen?: 'up' | 'down';
+  unavailable?: boolean;
+}) {
+  if (unavailable) {
+    return <span className="miho-text-muted">{DASH}</span>;
+  }
+
+  if (change == null || change === '') {
+    const hasPrev = previous != null && previous !== '';
+    const hasCurr = current != null && current !== '';
+    if (hasPrev && hasCurr && Number(previous) === 0 && Number(current) !== 0) {
+      return <span className="miho-change-cell--new">Mới</span>;
+    }
+    return <span className="miho-text-muted">{DASH}</span>;
+  }
+
+  const n = Number(change);
+  if (!Number.isFinite(n)) {
+    return <span className="miho-text-muted">{DASH}</span>;
+  }
+
+  if (n === 0) {
+    return <span className="miho-change-cell miho-change-cell--neutral tabular-nums">0%</span>;
+  }
+
+  const isUp = n > 0;
+  const isGood = (isUp && goodWhen === 'up') || (!isUp && goodWhen === 'down');
+  const formatted = Math.abs(n).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  const sign = isUp ? '+' : '−';
+  const toneClass = isGood ? 'miho-change-cell--good' : 'miho-change-cell--bad';
+
+  return (
+    <span className={`miho-change-cell ${toneClass} tabular-nums`}>
+      {isUp ? (
+        <ArrowUp size={12} weight="bold" aria-hidden="true" />
+      ) : (
+        <ArrowDown size={12} weight="bold" aria-hidden="true" />
+      )}
+      <span>
+        {sign}
+        {formatted}%
+      </span>
+    </span>
   );
 }
 

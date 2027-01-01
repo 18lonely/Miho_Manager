@@ -17,6 +17,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use miho_core::debt::aging_bucket;
+use miho_core::metrics::{change_percent, Compare};
 use miho_core::stock::vn_date;
 use miho_core::text::normalize_search;
 use miho_core::AppError;
@@ -32,7 +33,7 @@ use crate::common::{like_pattern, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::middleware::hit;
 use crate::routes::debts::{aging_bounds, parse_side, push_owner_scope, require_side};
-use crate::routes::reports::{check_range, percent, push_order_scope};
+use crate::routes::reports::{check_range, compare_json, compare_range, percent, push_order_scope};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
 use crate::state::AppState;
 
@@ -139,6 +140,11 @@ pub fn period_label(from: NaiveDate, to: NaiveDate) -> String {
     format!("từ {} đến {}", from.format("%d/%m/%Y"), to.format("%d/%m/%Y"))
 }
 
+/// Tên kỳ so sánh trên tiêu đề file Excel; rỗng khi không so sánh.
+pub fn compare_label(range: Option<(NaiveDate, NaiveDate)>) -> String {
+    range.map_or_else(String::new, |(from, to)| format!(", so với {}", period_label(from, to)))
+}
+
 pub fn titles(names: &[&str]) -> Vec<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
@@ -203,17 +209,27 @@ impl SalesGroup {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct SalesQuery {
     from: NaiveDate,
     to: NaiveDate,
     group_by: SalesGroup,
+    compare: Option<Compare>,
     warehouse_id: Option<u64>,
     channel_id: Option<u64>,
     salesperson_id: Option<u64>,
     category_id: Option<u64>,
     page: Option<u32>,
     page_size: Option<u32>,
+}
+
+/// Số của kỳ so sánh; lãi gộp chỉ có khi được xem giá vốn.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct SalesPrevious {
+    net_revenue: Decimal,
+    gross_profit: Option<Decimal>,
+    net_revenue_change: Option<Decimal>,
+    gross_profit_change: Option<Decimal>,
 }
 
 /// Một dòng báo cáo bán hàng; giá vốn, lãi gộp chỉ có khi được xem giá vốn.
@@ -231,9 +247,20 @@ struct SalesRow {
     cogs: Option<Decimal>,
     gross_profit: Option<Decimal>,
     gross_margin: Option<Decimal>,
+    /// Trống khi không so sánh, và ở từng dòng khi nhóm theo ngày / tháng (chỉ so sánh dòng tổng).
+    previous: Option<SalesPrevious>,
 }
 
 impl SalesRow {
+    fn compare_with(&mut self, before: &Self) {
+        self.previous = Some(SalesPrevious {
+            net_revenue: before.net_revenue,
+            gross_profit: before.gross_profit,
+            net_revenue_change: change_percent(self.net_revenue, before.net_revenue),
+            gross_profit_change: self.gross_profit.zip(before.gross_profit).and_then(|(a, b)| change_percent(a, b)),
+        });
+    }
+
     /// Tính các cột suy ra; `cogs` là giá vốn sau khi trừ hàng trả.
     fn finish(mut self, cogs: Option<Decimal>) -> Self {
         self.net_revenue = self.revenue - self.returned_revenue;
@@ -358,6 +385,43 @@ async fn sales_data(db: &MySqlPool, user: &AuthUser, q: &SalesQuery) -> ApiResul
     Ok((rows, total.finish(show_cost.then_some(total_cogs))))
 }
 
+/// Ghép số kỳ trước vào từng dòng; nhóm chỉ có ở kỳ trước thành dòng mới với số kỳ này bằng 0 nên cột kỳ trước cộng đủ tổng.
+fn merge_sales(rows: &mut Vec<SalesRow>, before: Vec<SalesRow>, show_cost: bool) {
+    let mut map: HashMap<u64, SalesRow> = before.into_iter().map(|r| (r.key, r)).collect();
+    let none = || SalesRow::default().finish(show_cost.then_some(Decimal::ZERO));
+    for r in rows.iter_mut() {
+        let b = map.remove(&r.key).unwrap_or_else(none);
+        r.compare_with(&b);
+    }
+    let mut gone: Vec<SalesRow> = map.into_values().collect();
+    gone.sort_by(|a, b| b.net_revenue.cmp(&a.net_revenue).then(a.key.cmp(&b.key)));
+    rows.extend(gone.into_iter().map(|b| {
+        let mut r = SalesRow { key: b.key, code: b.code.clone(), name: b.name.clone(), ..none() };
+        r.compare_with(&b);
+        r
+    }));
+}
+
+type DateRange = (NaiveDate, NaiveDate);
+
+/// Số liệu báo cáo Bán hàng kèm kỳ so sánh (nếu có).
+async fn sales_compared(
+    db: &MySqlPool,
+    user: &AuthUser,
+    q: &SalesQuery,
+) -> ApiResult<(Vec<SalesRow>, SalesRow, Option<DateRange>)> {
+    let range = compare_range(q.compare, q.from, q.to)?;
+    let (mut rows, mut total) = sales_data(db, user, q).await?;
+    if let Some((from, to)) = range {
+        let (before, before_total) = sales_data(db, user, &SalesQuery { from, to, ..q.clone() }).await?;
+        total.compare_with(&before_total);
+        if !q.group_by.by_time() {
+            merge_sales(&mut rows, before, user.can("sales.order.view_cost"));
+        }
+    }
+    Ok((rows, total, range))
+}
+
 /// Bán hàng thuần theo SKU (đã trừ hàng trả), cho báo cáo chỉ số tồn kho.
 pub struct ProductSale {
     pub variant_id: u64,
@@ -381,6 +445,7 @@ pub async fn product_sales(
         from,
         to,
         group_by: SalesGroup::Product,
+        compare: None,
         warehouse_id,
         channel_id: None,
         salesperson_id: None,
@@ -404,8 +469,10 @@ pub async fn product_sales(
 
 async fn sales(State(state): State<AppState>, user: AuthUser, Query(q): Query<SalesQuery>) -> ApiResult<Json<Value>> {
     user.require("report.sales.view")?;
-    let (rows, totals) = sales_data(&state.db, &user, &q).await?;
-    Ok(Json(json!({ "page": page_of(rows, q.page, q.page_size), "totals": totals })))
+    let (rows, totals, range) = sales_compared(&state.db, &user, &q).await?;
+    Ok(Json(json!({
+        "page": page_of(rows, q.page, q.page_size), "totals": totals, "compare": compare_json(range),
+    })))
 }
 
 async fn sales_export(
@@ -415,7 +482,7 @@ async fn sales_export(
 ) -> ApiResult<Response> {
     user.require("report.sales.export")?;
     limit_export(&state, &user).await?;
-    let (rows, totals) = sales_data(&state.db, &user, &q).await?;
+    let (rows, totals, range) = sales_compared(&state.db, &user, &q).await?;
     let mut columns = titles(&[
         "Mã",
         q.group_by.title(),
@@ -429,14 +496,37 @@ async fn sales_export(
         "Lãi gộp",
         "Biên lãi gộp (%)",
     ]);
-    let mut rows: Vec<Vec<Cell>> = rows.iter().map(SalesRow::cells).collect();
-    let mut totals = totals.cells();
-    if !user.can("sales.order.view_cost") {
+    let show_cost = user.can("sales.order.view_cost");
+    if !show_cost {
         columns.truncate(8);
-        rows.iter_mut().for_each(|r| r.truncate(8));
-        totals.truncate(8);
     }
-    let title = format!("Báo cáo bán hàng theo {} {}", q.group_by.title().to_lowercase(), period_label(q.from, q.to));
+    if range.is_some() {
+        columns.extend(titles(&["Doanh thu thuần kỳ trước", "Doanh thu tăng / giảm (%)"]));
+        if show_cost {
+            columns.extend(titles(&["Lãi gộp kỳ trước", "Lãi gộp tăng / giảm (%)"]));
+        }
+    }
+    let line = |r: &SalesRow| -> Vec<Cell> {
+        let mut cells = r.cells();
+        if !show_cost {
+            cells.truncate(8);
+        }
+        if range.is_some() {
+            let p = r.previous.as_ref();
+            cells.extend([p.map(|p| p.net_revenue).into(), p.and_then(|p| p.net_revenue_change).into()]);
+            if show_cost {
+                cells.extend([p.and_then(|p| p.gross_profit).into(), p.and_then(|p| p.gross_profit_change).into()]);
+            }
+        }
+        cells
+    };
+    let (rows, totals): (Vec<Vec<Cell>>, Vec<Cell>) = (rows.iter().map(line).collect(), line(&totals));
+    let title = format!(
+        "Báo cáo bán hàng theo {} {}{}",
+        q.group_by.title().to_lowercase(),
+        period_label(q.from, q.to),
+        compare_label(range)
+    );
     xlsx_response("bao-cao-ban-hang", q.from, q.to, build_xlsx(&title, &columns, &rows, &totals))
 }
 
@@ -833,6 +923,22 @@ mod tests {
         assert_eq!((seen.net_revenue, seen.gross_profit, seen.gross_margin), (d(800), Some(d(200)), Some(d(25))));
         let hidden = r.finish(None);
         assert_eq!((hidden.cogs, hidden.gross_profit, hidden.gross_margin), (None, None, None));
+    }
+
+    #[test]
+    fn merge_keeps_groups_only_sold_before() {
+        let row = |key: u64, revenue: i64, cogs: i64| {
+            SalesRow { key, name: format!("N{key}"), revenue: d(revenue), ..Default::default() }.finish(Some(d(cogs)))
+        };
+        let mut rows = vec![row(1, 150, 50), row(2, 40, 30)];
+        merge_sales(&mut rows, vec![row(1, 100, 80), row(3, 70, 20)], true);
+        let p: Vec<_> = rows.iter().map(|r| (r.key, r.net_revenue, r.previous.clone().unwrap())).collect();
+        assert_eq!((p[0].2.net_revenue, p[0].2.net_revenue_change), (d(100), Some(d(50))));
+        // Lãi gộp 100 so với 20.
+        assert_eq!((p[0].2.gross_profit, p[0].2.gross_profit_change), (Some(d(20)), Some(d(400))));
+        assert_eq!((p[1].2.net_revenue, p[1].2.net_revenue_change), (d(0), None));
+        assert_eq!((p[2].0, p[2].1, p[2].2.net_revenue, p[2].2.net_revenue_change), (3, d(0), d(70), Some(d(-100))));
+        assert_eq!(p.iter().map(|x| x.2.net_revenue).sum::<Decimal>(), d(170));
     }
 
     #[test]

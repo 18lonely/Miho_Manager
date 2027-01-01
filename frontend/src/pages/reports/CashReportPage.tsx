@@ -10,6 +10,9 @@ import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
 import {
+  ChangeCell,
+  CompareNote,
+  ComparePicker,
   DEFAULT_REPORT_PAGE_SIZE,
   ReportErrorAlert,
   ReportExportButton,
@@ -23,10 +26,18 @@ import {
   fmtSignedCell,
   fmtText,
   useReportPeriod,
+  type CompareMode,
   type ReportPageResponse,
 } from './reportCommon';
 
 type CashGroup = 'day' | 'month' | 'account' | 'type';
+
+interface CashPrevious {
+  receipts: string;
+  payments: string;
+  receipts_change: string | null;
+  payments_change: string | null;
+}
 
 interface CashRow {
   key: string;
@@ -39,6 +50,7 @@ interface CashRow {
   transfer_out: string;
   net: string;
   closing: string | null;
+  previous?: CashPrevious | null;
 }
 
 interface ForecastSide {
@@ -83,6 +95,7 @@ export default function CashReportPage() {
   const canExport = can('report.cash.export');
 
   const [groupBy, setGroupBy] = useState<CashGroup>('day');
+  const [compare, setCompare] = useState<CompareMode>('');
   const [cashAccountId, setCashAccountId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_REPORT_PAGE_SIZE);
@@ -96,9 +109,10 @@ export default function CashReportPage() {
       from: period.from,
       to: period.to,
       group_by: groupBy,
+      compare: compare || undefined,
       cash_account_id: cashAccountId ?? undefined,
     }),
-    [period.from, period.to, groupBy, cashAccountId],
+    [period.from, period.to, groupBy, compare, cashAccountId],
   );
 
   const queryParams = useMemo(
@@ -130,11 +144,15 @@ export default function CashReportPage() {
 
   const handleReset = useCallback(() => {
     setGroupBy('day');
+    setCompare('');
     setCashAccountId(null);
     period.resetPeriod();
     setPage(1);
   }, [period]);
 
+  const isComparing = compare !== '';
+  const isTimeGroup = groupBy === 'day' || groupBy === 'month';
+  const prevLabel = compare === 'last_year' ? 'năm trước' : 'kỳ trước';
   const showBalances = groupBy !== 'type';
   const showCode = groupBy === 'account';
 
@@ -172,23 +190,89 @@ export default function CashReportPage() {
       });
     }
 
+    cols.push({
+      title: 'Thu',
+      dataIndex: 'receipts',
+      key: 'receipts',
+      width: 135,
+      align: 'right',
+      render: (v: string) => <span className="tabular-nums">{fmtCell(v)}</span>,
+    });
+
+    if (isComparing) {
+      cols.push(
+        {
+          title: `Thu ${prevLabel}`,
+          key: 'prev_receipts',
+          width: 135,
+          align: 'right',
+          render: (_: unknown, r: CashRow) =>
+            r.previous ? (
+              <span className="tabular-nums">{fmtCell(r.previous.receipts)}</span>
+            ) : (
+              <span className="miho-text-muted">—</span>
+            ),
+        },
+        {
+          title: 'Tăng / giảm',
+          key: 'receipts_change',
+          width: 120,
+          align: 'right',
+          render: (_: unknown, r: CashRow) => (
+            <ChangeCell
+              change={r.previous?.receipts_change}
+              current={r.receipts}
+              previous={r.previous?.receipts}
+              goodWhen="up"
+              unavailable={!r.previous}
+            />
+          ),
+        },
+      );
+    }
+
+    cols.push({
+      title: 'Chi',
+      dataIndex: 'payments',
+      key: 'payments',
+      width: 135,
+      align: 'right',
+      render: (v: string) => <span className="tabular-nums">{fmtCell(v)}</span>,
+    });
+
+    if (isComparing) {
+      cols.push(
+        {
+          title: `Chi ${prevLabel}`,
+          key: 'prev_payments',
+          width: 135,
+          align: 'right',
+          render: (_: unknown, r: CashRow) =>
+            r.previous ? (
+              <span className="tabular-nums">{fmtCell(r.previous.payments)}</span>
+            ) : (
+              <span className="miho-text-muted">—</span>
+            ),
+        },
+        {
+          title: 'Tăng / giảm',
+          key: 'payments_change',
+          width: 120,
+          align: 'right',
+          render: (_: unknown, r: CashRow) => (
+            <ChangeCell
+              change={r.previous?.payments_change}
+              current={r.payments}
+              previous={r.previous?.payments}
+              goodWhen="down"
+              unavailable={!r.previous}
+            />
+          ),
+        },
+      );
+    }
+
     cols.push(
-      {
-        title: 'Thu',
-        dataIndex: 'receipts',
-        key: 'receipts',
-        width: 135,
-        align: 'right',
-        render: (v: string) => <span className="tabular-nums">{fmtCell(v)}</span>,
-      },
-      {
-        title: 'Chi',
-        dataIndex: 'payments',
-        key: 'payments',
-        width: 135,
-        align: 'right',
-        render: (v: string) => <span className="tabular-nums">{fmtCell(v)}</span>,
-      },
       {
         title: 'Chuyển quỹ đến',
         dataIndex: 'transfer_in',
@@ -227,7 +311,7 @@ export default function CashReportPage() {
     }
 
     return cols;
-  }, [groupBy, showCode, showBalances]);
+  }, [groupBy, showCode, showBalances, isComparing, prevLabel]);
 
   const totals = useMemo<TotalRow[] | undefined>(() => {
     const t = query.data?.totals;
@@ -239,12 +323,34 @@ export default function CashReportPage() {
       transfer_out: fmtCell(t.transfer_out),
       net: fmtSignedCell(t.net),
     };
+    if (isComparing) {
+      values.prev_receipts = t.previous ? fmtCell(t.previous.receipts) : <span className="miho-text-muted">—</span>;
+      values.receipts_change = (
+        <ChangeCell
+          change={t.previous?.receipts_change}
+          current={t.receipts}
+          previous={t.previous?.receipts}
+          goodWhen="up"
+          unavailable={!t.previous}
+        />
+      );
+      values.prev_payments = t.previous ? fmtCell(t.previous.payments) : <span className="miho-text-muted">—</span>;
+      values.payments_change = (
+        <ChangeCell
+          change={t.previous?.payments_change}
+          current={t.payments}
+          previous={t.previous?.payments}
+          goodWhen="down"
+          unavailable={!t.previous}
+        />
+      );
+    }
     if (showBalances) {
       values.opening = fmtSignedCell(t.opening);
       values.closing = fmtSignedCell(t.closing);
     }
     return [{ label: 'Tổng cộng', values }];
-  }, [query.data, showBalances]);
+  }, [query.data, showBalances, isComparing]);
 
   const pagination = useMemo(
     () =>
@@ -330,6 +436,13 @@ export default function CashReportPage() {
               onRangeChange={period.setRange}
               onQuickChange={period.selectQuick}
             />
+            <ComparePicker
+              value={compare}
+              onChange={(v) => {
+                setCompare(v);
+                setPage(1);
+              }}
+            />
             <ReportExportButton
               url="/reports/cash/export"
               params={filterParams}
@@ -372,6 +485,11 @@ export default function CashReportPage() {
           Chuyển quỹ nội bộ tách cột riêng, không cộng vào Thu / Chi; khi xem mọi quỹ, hai cột chuyển quỹ bằng nhau.
           Chỉ hiển thị ngày / tháng có phát sinh.
         </ReportNote>
+
+        <CompareNote
+          compare={isComparing ? query.data?.compare : null}
+          extra={isTimeGroup ? 'Nhóm theo ngày / tháng chỉ so sánh ở dòng tổng' : undefined}
+        />
 
         <ReportErrorAlert error={query.error} onRetry={() => query.refetch()} />
 

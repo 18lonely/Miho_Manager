@@ -8,6 +8,9 @@ import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
 import {
+  ChangeCell,
+  CompareNote,
+  ComparePicker,
   DEFAULT_REPORT_PAGE_SIZE,
   ReportErrorAlert,
   ReportExportButton,
@@ -20,10 +23,16 @@ import {
   fmtSignedCell,
   fmtText,
   useReportPeriod,
+  type CompareMode,
   type ReportPageResponse,
 } from './reportCommon';
 
 type ExpenseGroup = 'category' | 'department' | 'employee' | 'account' | 'month';
+
+interface ExpensePrevious {
+  amount: string;
+  change: string | null;
+}
 
 interface ExpenseRow {
   key: string;
@@ -33,6 +42,7 @@ interface ExpenseRow {
   admin: string;
   amount: string;
   share: string | null;
+  previous?: ExpensePrevious | null;
 }
 
 const GROUP_OPTIONS: { value: ExpenseGroup; label: string }[] = [
@@ -57,6 +67,7 @@ export default function ExpenseReportPage() {
   const canExport = can('report.expense.export');
 
   const [groupBy, setGroupBy] = useState<ExpenseGroup>('category');
+  const [compare, setCompare] = useState<CompareMode>('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [departmentId, setDepartmentId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
@@ -70,10 +81,11 @@ export default function ExpenseReportPage() {
       from: period.from,
       to: period.to,
       group_by: groupBy,
+      compare: compare || undefined,
       category_id: categoryId ?? undefined,
       department_id: departmentId ?? undefined,
     }),
-    [period.from, period.to, groupBy, categoryId, departmentId],
+    [period.from, period.to, groupBy, compare, categoryId, departmentId],
   );
 
   const queryParams = useMemo(
@@ -94,16 +106,20 @@ export default function ExpenseReportPage() {
 
   const handleReset = useCallback(() => {
     setGroupBy('category');
+    setCompare('');
     setCategoryId(null);
     setDepartmentId(null);
     period.resetPeriod();
     setPage(1);
   }, [period]);
 
-  const showCode = groupBy !== 'month';
+  const isComparing = compare !== '';
+  const isTimeGroup = groupBy === 'month';
+  const showCode = !isTimeGroup;
+  const prevTitle = compare === 'last_year' ? 'Năm trước' : 'Kỳ trước';
 
-  const columns = useMemo<ColumnsType<ExpenseRow>>(
-    () => [
+  const columns = useMemo<ColumnsType<ExpenseRow>>(() => {
+    const cols: ColumnsType<ExpenseRow> = [
       ...(showCode
         ? [
             {
@@ -147,17 +163,47 @@ export default function ExpenseReportPage() {
         align: 'right',
         render: (v: string) => fmtSignedCell(v),
       },
-      {
-        title: 'Tỷ trọng (%)',
-        dataIndex: 'share',
-        key: 'share',
-        width: 120,
-        align: 'right',
-        render: (v: string | null) => fmtSignedCell(v, '%'),
-      },
-    ],
-    [groupBy, showCode],
-  );
+    ];
+
+    if (isComparing) {
+      cols.push(
+        {
+          title: prevTitle,
+          key: 'prev_amount',
+          width: 145,
+          align: 'right',
+          render: (_: unknown, r: ExpenseRow) =>
+            r.previous ? fmtSignedCell(r.previous.amount) : <span className="miho-text-muted">—</span>,
+        },
+        {
+          title: 'Tăng / giảm',
+          key: 'amount_change',
+          width: 120,
+          align: 'right',
+          render: (_: unknown, r: ExpenseRow) => (
+            <ChangeCell
+              change={r.previous?.change}
+              current={r.amount}
+              previous={r.previous?.amount}
+              goodWhen="down"
+              unavailable={!r.previous}
+            />
+          ),
+        },
+      );
+    }
+
+    cols.push({
+      title: 'Tỷ trọng (%)',
+      dataIndex: 'share',
+      key: 'share',
+      width: 120,
+      align: 'right',
+      render: (v: string | null) => fmtSignedCell(v, '%'),
+    });
+
+    return cols;
+  }, [groupBy, showCode, isComparing, prevTitle]);
 
   const totals = useMemo<TotalRow[] | undefined>(() => {
     const t = query.data?.totals;
@@ -168,8 +214,20 @@ export default function ExpenseReportPage() {
       amount: fmtSignedCell(t.amount),
       share: fmtSignedCell(t.share, '%'),
     };
+    if (isComparing) {
+      values.prev_amount = t.previous ? fmtSignedCell(t.previous.amount) : <span className="miho-text-muted">—</span>;
+      values.amount_change = (
+        <ChangeCell
+          change={t.previous?.change}
+          current={t.amount}
+          previous={t.previous?.amount}
+          goodWhen="down"
+          unavailable={!t.previous}
+        />
+      );
+    }
     return [{ label: 'Tổng cộng', values }];
-  }, [query.data]);
+  }, [query.data, isComparing]);
 
   const pagination = useMemo(
     () =>
@@ -210,6 +268,13 @@ export default function ExpenseReportPage() {
             quickPeriod={period.quickPeriod}
             onRangeChange={period.setRange}
             onQuickChange={period.selectQuick}
+          />
+          <ComparePicker
+            value={compare}
+            onChange={(v) => {
+              setCompare(v);
+              setPage(1);
+            }}
           />
           <ReportExportButton
             url="/reports/expense/export"
@@ -262,6 +327,11 @@ export default function ExpenseReportPage() {
       <ReportNote>
         Chi phí chưa VAT theo sổ kế toán (TK 641, 642), khớp báo cáo Lãi lỗ; không gồm giá vốn và chi phí tài chính.
       </ReportNote>
+
+      <CompareNote
+        compare={isComparing ? query.data?.compare : null}
+        extra={isTimeGroup ? 'Nhóm theo ngày / tháng chỉ so sánh ở dòng tổng' : undefined}
+      />
 
       <ReportErrorAlert error={query.error} onRetry={() => query.refetch()} />
 

@@ -49,7 +49,7 @@ test('TC-RPT-04..06: lãi lỗ — khớp tổng quan, ẩn tháng trống, mở
   const revenueDash = vnNumber(await kpi.locator('.miho-odometer').getAttribute('aria-label'));
 
   await open(page, '/reports/profit');
-  const sw = page.locator('.ant-space').filter({ hasText: 'Ẩn tháng trống' }).last().getByRole('switch');
+  const sw = page.getByRole('switch', { name: 'Ẩn tháng trống' });
   await sw.click();
   await sw.click();
   const rev = page.locator('.ant-table-row').filter({ hasText: /Doanh thu thuần/ }).first();

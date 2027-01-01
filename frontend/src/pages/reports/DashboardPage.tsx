@@ -12,7 +12,7 @@ import {
   Warehouse,
   WarningCircle,
 } from '@phosphor-icons/react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api } from '@/api/client';
@@ -22,14 +22,46 @@ import EmptyState from '@/components/ui/EmptyState';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import SplitBar from '@/components/ui/SplitBar';
 import { PressableCard, SlidingNumber } from '@/motion/primitives';
+import {
+  ChangeCell,
+  ComparePicker,
+  calcChangePercent,
+  cleanReportParams,
+  formatComparePeriod,
+  type CompareMode,
+  type CompareRange,
+} from './reportCommon';
 
 const OverviewCharts = lazy(() => import('./OverviewCharts'));
 
 type Num = string | number;
 
+interface OverviewProfit {
+  net_revenue: Num;
+  cogs: Num;
+  gross_profit: Num;
+  gross_margin: Num | null;
+  profit_before_tax: Num;
+}
+
+interface OverviewOrders {
+  count: Num;
+  value: Num;
+  aov: Num | null;
+  cancelled: Num;
+  cancel_rate: Num | null;
+  returned: Num;
+  return_rate: Num | null;
+}
+
 interface Overview {
-  profit?: { net_revenue: Num; cogs: Num; gross_profit: Num; gross_margin: Num | null; profit_before_tax: Num };
-  orders?: { count: Num; value: Num; aov: Num | null; cancelled: Num; cancel_rate: Num | null; returned: Num; return_rate: Num | null };
+  profit?: OverviewProfit;
+  orders?: OverviewOrders;
+  compare?: CompareRange | null;
+  previous?: {
+    profit?: OverviewProfit;
+    orders?: OverviewOrders;
+  } | null;
   pending_approval?: number;
   cash?: { total: Num; accounts: { id: number; name: string; balance: Num }[] };
   receivable?: { balance: Num; overdue: Num; overdue_partners: number };
@@ -61,6 +93,7 @@ interface KpiCardProps {
   title: string;
   numericValue?: Num | null;
   textValue?: ReactNode;
+  compareLine?: ReactNode;
   sub?: ReactNode;
   icon: ReactNode;
   lead?: boolean;
@@ -68,7 +101,7 @@ interface KpiCardProps {
   onClick?: () => void;
 }
 
-function KpiCard({ title, numericValue, textValue, sub, icon, lead, index, onClick }: KpiCardProps) {
+function KpiCard({ title, numericValue, textValue, compareLine, sub, icon, lead, index, onClick }: KpiCardProps) {
   const num = numericValue != null && numericValue !== '' ? Number(numericValue) : null;
   return (
     <PressableCard
@@ -94,6 +127,7 @@ function KpiCard({ title, numericValue, textValue, sub, icon, lead, index, onCli
             '—'
           )}
         </div>
+        {compareLine && <div className="miho-kpi-compare">{compareLine}</div>}
         {sub && (
           <Typography.Text className="miho-kpi-sub">
             {sub}
@@ -110,12 +144,15 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
   const [quickPeriod, setQuickPeriod] = useState<string>('month');
+  const [compare, setCompare] = useState<CompareMode>('');
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
   const allowed = can('report.dashboard.view');
+  const queryParams = cleanReportParams({ from, to, compare: compare || undefined });
   const { data: d, isFetching } = useQuery({
-    queryKey: ['report-overview', from, to],
-    queryFn: async () => (await api.get<Overview>('/reports/overview', { params: { from, to } })).data,
+    queryKey: ['report-overview', from, to, compare],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => (await api.get<Overview>('/reports/overview', { params: queryParams, signal })).data,
     enabled: allowed,
   });
 
@@ -126,6 +163,11 @@ export default function DashboardPage() {
       </Card>
     );
   }
+
+  const isComparing = compare !== '';
+  const compareText = isComparing ? formatComparePeriod(d?.compare) : null;
+  const prevLabel = compare === 'last_year' ? 'Năm trước' : 'Kỳ trước';
+  const prevLower = compare === 'last_year' ? 'năm trước' : 'kỳ trước';
 
   const alerts: { text: string; count: Num; link: string; severity: 'warning' | 'danger' }[] = [];
   if (d?.pending_approval) {
@@ -164,21 +206,26 @@ export default function DashboardPage() {
           <Typography.Title level={4} className="miho-dash-title">
             Tổng quan kinh doanh
           </Typography.Title>
-          <Typography.Text className="miho-dash-period">
-            Kỳ xem: {range[0].format('DD/MM/YYYY')} — {range[1].format('DD/MM/YYYY')}
-          </Typography.Text>
+          <div className="miho-dash-period-row">
+            <Typography.Text className="miho-dash-period">
+              Kỳ xem: {range[0].format('DD/MM/YYYY')} — {range[1].format('DD/MM/YYYY')}
+            </Typography.Text>
+            {compareText && <span className="miho-dash-compare-tag">{compareText}</span>}
+          </div>
         </div>
-        <Space size={8} wrap>
-          <Segmented
-            value={quickPeriod}
-            options={QUICK_PERIODS.map((p) => ({ label: p.label, value: p.value }))}
-            onChange={(val) => {
-              const key = String(val);
-              setQuickPeriod(key);
-              const found = QUICK_PERIODS.find((p) => p.value === key);
-              if (found) setRange(found.range());
-            }}
-          />
+        <div className="miho-dash-controls">
+          <div className="miho-report-quick-period">
+            <Segmented
+              value={quickPeriod}
+              options={QUICK_PERIODS.map((p) => ({ label: p.label, value: p.value }))}
+              onChange={(val) => {
+                const key = String(val);
+                setQuickPeriod(key);
+                const found = QUICK_PERIODS.find((p) => p.value === key);
+                if (found) setRange(found.range());
+              }}
+            />
+          </div>
           <ResponsiveRangePicker
             value={range}
             presets={PRESETS}
@@ -187,7 +234,8 @@ export default function DashboardPage() {
               setRange(next);
             }}
           />
-        </Space>
+          <ComparePicker value={compare} onChange={setCompare} />
+        </div>
       </div>
 
       {isFetching && !d && <Card loading />}
@@ -205,6 +253,21 @@ export default function DashboardPage() {
                     index={0}
                     title="Doanh thu thuần"
                     numericValue={d.profit.net_revenue}
+                    compareLine={
+                      isComparing && d.previous?.profit ? (
+                        <>
+                          <ChangeCell
+                            change={calcChangePercent(d.profit.net_revenue, d.previous.profit.net_revenue)}
+                            current={d.profit.net_revenue}
+                            previous={d.previous.profit.net_revenue}
+                            goodWhen="up"
+                          />
+                          <span className="miho-kpi-compare-ref tabular-nums">
+                            {prevLower}: {money(d.previous.profit.net_revenue)}
+                          </span>
+                        </>
+                      ) : undefined
+                    }
                     sub={`Giá vốn ${money(d.profit.cogs)}`}
                     icon={<TrendUp size={18} />}
                     lead
@@ -216,6 +279,21 @@ export default function DashboardPage() {
                     index={1}
                     title="Lãi gộp"
                     numericValue={d.profit.gross_profit}
+                    compareLine={
+                      isComparing && d.previous?.profit ? (
+                        <>
+                          <ChangeCell
+                            change={calcChangePercent(d.profit.gross_profit, d.previous.profit.gross_profit)}
+                            current={d.profit.gross_profit}
+                            previous={d.previous.profit.gross_profit}
+                            goodWhen="up"
+                          />
+                          <span className="miho-kpi-compare-ref tabular-nums">
+                            {prevLower}: {money(d.previous.profit.gross_profit)}
+                          </span>
+                        </>
+                      ) : undefined
+                    }
                     sub={`Biên lãi gộp ${pct(d.profit.gross_margin)}`}
                     icon={<ChartLineUp size={18} />}
                     onClick={() => navigate('/reports/profit')}
@@ -230,6 +308,21 @@ export default function DashboardPage() {
                     index={2}
                     title="Số đơn bán"
                     numericValue={d.orders.count}
+                    compareLine={
+                      isComparing && d.previous?.orders ? (
+                        <>
+                          <ChangeCell
+                            change={calcChangePercent(d.orders.count, d.previous.orders.count)}
+                            current={d.orders.count}
+                            previous={d.previous.orders.count}
+                            goodWhen="up"
+                          />
+                          <span className="miho-kpi-compare-ref tabular-nums">
+                            {prevLower}: {money(d.previous.orders.count)}
+                          </span>
+                        </>
+                      ) : undefined
+                    }
                     sub={`Giá trị TB/đơn ${money(d.orders.aov)}`}
                     icon={<ShoppingCart size={18} />}
                     onClick={() => navigate('/sales/orders')}
@@ -240,6 +333,13 @@ export default function DashboardPage() {
                     index={3}
                     title="Tỷ lệ huỷ / trả"
                     textValue={`${pct(d.orders.cancel_rate)} / ${pct(d.orders.return_rate)}`}
+                    compareLine={
+                      isComparing && d.previous?.orders ? (
+                        <span className="miho-kpi-compare-ref tabular-nums">
+                          {prevLabel}: {pct(d.previous.orders.cancel_rate)} / {pct(d.previous.orders.return_rate)}
+                        </span>
+                      ) : undefined
+                    }
                     sub={`${money(d.orders.cancelled)} đơn huỷ · ${money(d.orders.returned)} đơn trả / đổi`}
                     icon={<ArrowsLeftRight size={18} />}
                     onClick={() => navigate('/sales/returns')}

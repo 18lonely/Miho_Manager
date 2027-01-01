@@ -12,6 +12,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate, Utc};
+use miho_core::metrics::{change_percent, Compare};
 use miho_core::stock::vn_date;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -22,8 +23,10 @@ use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::routes::cash_accounts::movement_sql;
 use crate::routes::debts::push_owner_scope;
-use crate::routes::report_tables::{build_xlsx, limit_export, page_of, period_label, titles, xlsx_response, Cell};
-use crate::routes::reports::{check_range, percent};
+use crate::routes::report_tables::{
+    build_xlsx, compare_label, limit_export, page_of, period_label, titles, xlsx_response, Cell,
+};
+use crate::routes::reports::{check_range, compare_json, compare_range, percent};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -57,14 +60,24 @@ impl CashGroup {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct CashQuery {
     from: NaiveDate,
     to: NaiveDate,
     group_by: CashGroup,
+    compare: Option<Compare>,
     cash_account_id: Option<u64>,
     page: Option<u32>,
     page_size: Option<u32>,
+}
+
+/// Thu, chi của kỳ so sánh.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct CashPrevious {
+    receipts: Decimal,
+    payments: Decimal,
+    receipts_change: Option<Decimal>,
+    payments_change: Option<Decimal>,
 }
 
 /// Một dòng dòng tiền; số dư bỏ trống khi nhóm theo loại thu / chi.
@@ -80,9 +93,20 @@ struct CashRow {
     transfer_out: Decimal,
     net: Decimal,
     closing: Option<Decimal>,
+    /// Trống khi không so sánh, và ở từng dòng khi nhóm theo ngày / tháng (chỉ so sánh dòng tổng).
+    previous: Option<CashPrevious>,
 }
 
 impl CashRow {
+    fn compare_with(&mut self, before: &Self) {
+        self.previous = Some(CashPrevious {
+            receipts: before.receipts,
+            payments: before.payments,
+            receipts_change: change_percent(self.receipts, before.receipts),
+            payments_change: change_percent(self.payments, before.payments),
+        });
+    }
+
     fn add(&mut self, kind: &str, amount: Decimal) {
         match kind {
             "RECEIPT" => self.receipts += amount,
@@ -228,17 +252,58 @@ async fn cash_data(db: &MySqlPool, q: &CashQuery) -> ApiResult<(Vec<CashRow>, Ca
     Ok(build_cash(q.group_by, &accounts, &moves))
 }
 
+/// Ghép số kỳ trước vào từng dòng; nhóm chỉ có ở kỳ trước thành dòng mới. Quỹ không còn tiền và không phát sinh kỳ này thì
+/// số dư bằng 0.
+fn merge_cash(rows: &mut Vec<CashRow>, before: Vec<CashRow>) {
+    let mut map: BTreeMap<String, CashRow> = before.into_iter().map(|r| (r.key.clone(), r)).collect();
+    for r in rows.iter_mut() {
+        let b = map.remove(&r.key).unwrap_or_default();
+        r.compare_with(&b);
+    }
+    rows.extend(map.into_values().filter(|b| !b.receipts.is_zero() || !b.payments.is_zero()).map(|b| {
+        let zero = b.opening.map(|_| Decimal::ZERO);
+        let mut r = CashRow {
+            key: b.key.clone(),
+            code: b.code.clone(),
+            name: b.name.clone(),
+            opening: zero,
+            closing: zero,
+            ..Default::default()
+        };
+        r.compare_with(&b);
+        r
+    }));
+}
+
+type DateRange = (NaiveDate, NaiveDate);
+
+/// Số liệu báo cáo Dòng tiền kèm kỳ so sánh (nếu có).
+async fn cash_compared(db: &MySqlPool, q: &CashQuery) -> ApiResult<(Vec<CashRow>, CashRow, Option<DateRange>)> {
+    let range = compare_range(q.compare, q.from, q.to)?;
+    let (mut rows, mut total) = cash_data(db, q).await?;
+    if let Some((from, to)) = range {
+        let (before, before_total) = cash_data(db, &CashQuery { from, to, ..q.clone() }).await?;
+        total.compare_with(&before_total);
+        if !matches!(q.group_by, CashGroup::Day | CashGroup::Month) {
+            merge_cash(&mut rows, before);
+        }
+    }
+    Ok((rows, total, range))
+}
+
 async fn cash(State(state): State<AppState>, user: AuthUser, Query(q): Query<CashQuery>) -> ApiResult<Json<Value>> {
     user.require("report.cash.view")?;
-    let (rows, totals) = cash_data(&state.db, &q).await?;
-    Ok(Json(json!({ "page": page_of(rows, q.page, q.page_size), "totals": totals })))
+    let (rows, totals, range) = cash_compared(&state.db, &q).await?;
+    Ok(Json(json!({
+        "page": page_of(rows, q.page, q.page_size), "totals": totals, "compare": compare_json(range),
+    })))
 }
 
 async fn cash_export(State(state): State<AppState>, user: AuthUser, Query(q): Query<CashQuery>) -> ApiResult<Response> {
     user.require("report.cash.export")?;
     limit_export(&state, &user).await?;
-    let (rows, totals) = cash_data(&state.db, &q).await?;
-    let columns = titles(&[
+    let (rows, totals, range) = cash_compared(&state.db, &q).await?;
+    let mut columns = titles(&[
         "Mã",
         q.group_by.title(),
         "Số dư đầu",
@@ -249,9 +314,30 @@ async fn cash_export(State(state): State<AppState>, user: AuthUser, Query(q): Qu
         "Dòng tiền thuần",
         "Số dư cuối",
     ]);
-    let cells: Vec<Vec<Cell>> = rows.iter().map(CashRow::cells).collect();
-    let title = format!("Báo cáo dòng tiền theo {} {}", q.group_by.title().to_lowercase(), period_label(q.from, q.to));
-    xlsx_response("dong-tien", q.from, q.to, build_xlsx(&title, &columns, &cells, &totals.cells()))
+    if range.is_some() {
+        columns.extend(titles(&["Thu kỳ trước", "Thu tăng / giảm (%)", "Chi kỳ trước", "Chi tăng / giảm (%)"]));
+    }
+    let line = |r: &CashRow| -> Vec<Cell> {
+        let mut cells = r.cells();
+        if range.is_some() {
+            let p = r.previous.as_ref();
+            cells.extend([
+                p.map(|p| p.receipts).into(),
+                p.and_then(|p| p.receipts_change).into(),
+                p.map(|p| p.payments).into(),
+                p.and_then(|p| p.payments_change).into(),
+            ]);
+        }
+        cells
+    };
+    let cells: Vec<Vec<Cell>> = rows.iter().map(line).collect();
+    let title = format!(
+        "Báo cáo dòng tiền theo {} {}{}",
+        q.group_by.title().to_lowercase(),
+        period_label(q.from, q.to),
+        compare_label(range)
+    );
+    xlsx_response("dong-tien", q.from, q.to, build_xlsx(&title, &columns, &cells, &line(&totals)))
 }
 
 #[derive(Deserialize)]
@@ -367,15 +453,23 @@ impl ExpenseGroup {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct ExpenseQuery {
     from: NaiveDate,
     to: NaiveDate,
     group_by: ExpenseGroup,
+    compare: Option<Compare>,
     category_id: Option<u64>,
     department_id: Option<u64>,
     page: Option<u32>,
     page_size: Option<u32>,
+}
+
+/// Tổng chi phí của kỳ so sánh.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct ExpensePrevious {
+    amount: Decimal,
+    change: Option<Decimal>,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -389,9 +483,15 @@ struct ExpenseRow {
     amount: Decimal,
     /// Tỷ trọng (%) trên tổng chi phí đang lọc.
     share: Option<Decimal>,
+    /// Trống khi không so sánh, và ở từng dòng khi nhóm theo tháng (chỉ so sánh dòng tổng).
+    previous: Option<ExpensePrevious>,
 }
 
 impl ExpenseRow {
+    fn compare_with(&mut self, before: Decimal) {
+        self.previous = Some(ExpensePrevious { amount: before, change: change_percent(self.amount, before) });
+    }
+
     fn cells(&self) -> Vec<Cell> {
         vec![
             self.code.clone().map_or(Cell::Empty, Cell::Text),
@@ -481,7 +581,7 @@ async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<Expens
         total.selling += selling;
         total.admin += admin;
         let name = name.unwrap_or_else(|| q.group_by.fallback_name(&key));
-        rows.push(ExpenseRow { key, code, name, selling, admin, amount: selling + admin, share: None });
+        rows.push(ExpenseRow { key, code, name, selling, admin, amount: selling + admin, share: None, previous: None });
     }
     total.amount = total.selling + total.admin;
     total.share = percent(total.amount, total.amount);
@@ -494,14 +594,50 @@ async fn expense_data(db: &MySqlPool, q: &ExpenseQuery) -> ApiResult<(Vec<Expens
     Ok((rows, total))
 }
 
+/// Ghép số kỳ trước vào từng dòng; nhóm chỉ có ở kỳ trước thành dòng mới với số kỳ này bằng 0.
+fn merge_expense(rows: &mut Vec<ExpenseRow>, before: Vec<ExpenseRow>, total: Decimal) {
+    let mut map: BTreeMap<String, ExpenseRow> = before.into_iter().map(|r| (r.key.clone(), r)).collect();
+    for r in rows.iter_mut() {
+        let b = map.remove(&r.key).map_or(Decimal::ZERO, |b| b.amount);
+        r.compare_with(b);
+    }
+    let mut gone: Vec<ExpenseRow> = map.into_values().collect();
+    gone.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.key.cmp(&b.key)));
+    rows.extend(gone.into_iter().map(|b| {
+        let share = percent(Decimal::ZERO, total);
+        let mut r = ExpenseRow { key: b.key, code: b.code, name: b.name, share, ..Default::default() };
+        r.compare_with(b.amount);
+        r
+    }));
+}
+
+/// Số liệu báo cáo Chi phí kèm kỳ so sánh (nếu có).
+async fn expense_compared(
+    db: &MySqlPool,
+    q: &ExpenseQuery,
+) -> ApiResult<(Vec<ExpenseRow>, ExpenseRow, Option<DateRange>)> {
+    let range = compare_range(q.compare, q.from, q.to)?;
+    let (mut rows, mut total) = expense_data(db, q).await?;
+    if let Some((from, to)) = range {
+        let (before, before_total) = expense_data(db, &ExpenseQuery { from, to, ..q.clone() }).await?;
+        total.compare_with(before_total.amount);
+        if q.group_by != ExpenseGroup::Month {
+            merge_expense(&mut rows, before, total.amount);
+        }
+    }
+    Ok((rows, total, range))
+}
+
 async fn expense(
     State(state): State<AppState>,
     user: AuthUser,
     Query(q): Query<ExpenseQuery>,
 ) -> ApiResult<Json<Value>> {
     user.require("report.expense.view")?;
-    let (rows, totals) = expense_data(&state.db, &q).await?;
-    Ok(Json(json!({ "page": page_of(rows, q.page, q.page_size), "totals": totals })))
+    let (rows, totals, range) = expense_compared(&state.db, &q).await?;
+    Ok(Json(json!({
+        "page": page_of(rows, q.page, q.page_size), "totals": totals, "compare": compare_json(range),
+    })))
 }
 
 async fn expense_export(
@@ -511,8 +647,8 @@ async fn expense_export(
 ) -> ApiResult<Response> {
     user.require("report.expense.export")?;
     limit_export(&state, &user).await?;
-    let (rows, totals) = expense_data(&state.db, &q).await?;
-    let columns = titles(&[
+    let (rows, totals, range) = expense_compared(&state.db, &q).await?;
+    let mut columns = titles(&[
         "Mã",
         q.group_by.title(),
         "Chi phí bán hàng (641)",
@@ -520,9 +656,25 @@ async fn expense_export(
         "Tổng chi phí",
         "Tỷ trọng (%)",
     ]);
-    let cells: Vec<Vec<Cell>> = rows.iter().map(ExpenseRow::cells).collect();
-    let title = format!("Báo cáo chi phí theo {} {}", q.group_by.title().to_lowercase(), period_label(q.from, q.to));
-    xlsx_response("chi-phi", q.from, q.to, build_xlsx(&title, &columns, &cells, &totals.cells()))
+    if range.is_some() {
+        columns.extend(titles(&["Tổng chi phí kỳ trước", "Tăng / giảm (%)"]));
+    }
+    let line = |r: &ExpenseRow| -> Vec<Cell> {
+        let mut cells = r.cells();
+        if range.is_some() {
+            let p = r.previous.as_ref();
+            cells.extend([p.map(|p| p.amount).into(), p.and_then(|p| p.change).into()]);
+        }
+        cells
+    };
+    let cells: Vec<Vec<Cell>> = rows.iter().map(line).collect();
+    let title = format!(
+        "Báo cáo chi phí theo {} {}{}",
+        q.group_by.title().to_lowercase(),
+        period_label(q.from, q.to),
+        compare_label(range)
+    );
+    xlsx_response("chi-phi", q.from, q.to, build_xlsx(&title, &columns, &cells, &line(&totals)))
 }
 
 #[cfg(test)]
@@ -593,6 +745,29 @@ mod tests {
         let t = rows.iter().find(|r| r.key == "transfer").unwrap();
         assert_eq!((t.receipts, t.payments, t.transfer_in, t.transfer_out, t.net), (d(0), d(0), d(30), d(30), d(0)));
         assert!(rows.iter().all(|r| r.opening.is_none() && r.closing.is_none()));
+    }
+
+    #[test]
+    fn merges_add_groups_only_in_previous_period() {
+        let (accounts, moves) = sample();
+        let (mut rows, _) = build_cash(CashGroup::Type, &accounts, &moves);
+        let (before, _) = build_cash(
+            CashGroup::Type,
+            &accounts,
+            &[mv(2, 1, "RECEIPT", Some(7), 20), mv(2, 1, "PAYMENT", Some(9), 5)],
+        );
+        merge_cash(&mut rows, before);
+        let p = |key: &str| rows.iter().find(|r| r.key == key).unwrap().previous.clone().unwrap();
+        assert_eq!((p("7").receipts, p("7").receipts_change), (d(20), Some(d(100))));
+        assert_eq!((p("8").payments, p("8").payments_change), (d(0), None));
+        assert_eq!((p("9").payments, p("9").payments_change), (d(5), Some(d(-100))));
+
+        let row = |key: &str, amount: i64| ExpenseRow { key: key.into(), amount: d(amount), ..Default::default() };
+        let mut rows = vec![row("1", 30)];
+        merge_expense(&mut rows, vec![row("1", 40), row("2", 10)], d(30));
+        let got: Vec<_> = rows.iter().map(|r| (r.key.as_str(), r.amount, r.previous.clone().unwrap())).collect();
+        assert_eq!(got[0].2, ExpensePrevious { amount: d(40), change: Some(d(-25)) });
+        assert_eq!((got[1].0, got[1].1, got[1].2.amount), ("2", d(0), d(10)));
     }
 
     #[test]

@@ -8,11 +8,12 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate, Utc};
+use miho_core::metrics::{change_percent, Compare};
 use miho_core::report::{build_pnl, pnl_prefixes, recon_by_key, PnlAccount, PnlCell, PnlRow, ReconLine};
 use miho_core::stock::{cost_method_at, vn_date};
 use miho_core::AppError;
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{MySql, MySqlPool, QueryBuilder};
 use std::collections::{BTreeMap, HashMap};
@@ -66,11 +67,47 @@ pub fn check_range(from: NaiveDate, to: NaiveDate) -> ApiResult<()> {
     Ok(())
 }
 
+/// Khoảng ngày so sánh; không có khi không yêu cầu so sánh.
+pub fn compare_range(
+    compare: Option<Compare>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> ApiResult<Option<(NaiveDate, NaiveDate)>> {
+    check_range(from, to)?;
+    let Some(c) = compare else { return Ok(None) };
+    Ok(Some(c.range(from, to).ok_or_else(|| AppError::field("from", "Ngày không hợp lệ"))?))
+}
+
+/// Phần `compare` trong phản hồi: khoảng ngày so sánh, null khi không so sánh.
+pub fn compare_json(range: Option<(NaiveDate, NaiveDate)>) -> Value {
+    range.map_or(Value::Null, |(from, to)| json!({ "from": from, "to": to }))
+}
+
 // ---------------------------------------------------------------- lãi lỗ theo tháng
 
 #[derive(Deserialize)]
 struct PnlQuery {
     year: i32,
+    /// Kèm cột năm trước; năm đang chạy thì chỉ lấy tới cùng ngày hôm nay của năm trước.
+    #[serde(default)]
+    compare: bool,
+}
+
+/// Dòng Lãi lỗ kèm số cả năm trước (`previous`) và % tăng giảm khi có so sánh.
+#[derive(Serialize)]
+struct PnlCompareRow {
+    #[serde(flatten)]
+    row: PnlRow,
+    previous: Option<Decimal>,
+    change: Option<Decimal>,
+}
+
+/// Tách cột so sánh (cột 13) khỏi 12 tháng; cột tổng đang gồm cả nó nên trừ ra.
+fn split_previous(mut row: PnlRow) -> PnlCompareRow {
+    let previous = row.amounts.remove(12);
+    row.amounts[12] -= previous;
+    let change = change_percent(row.amounts[12], previous);
+    PnlCompareRow { row, previous: Some(previous), change }
 }
 
 /// Lãi lỗ 12 tháng của một năm (năm tài chính bắt đầu tháng 1) kèm cột cả năm.
@@ -80,9 +117,24 @@ async fn pnl(State(state): State<AppState>, user: AuthUser, Query(q): Query<PnlQ
     else {
         return Err(AppError::field("year", "Năm không hợp lệ").into());
     };
-    let cells = pnl_cells(&state.db, from, to, true).await?;
-    let rows = build_pnl(&pnl_accounts(&state.db).await?, &cells, 12);
-    Ok(Json(json!({ "year": q.year, "items": rows })))
+    let mut cells = pnl_cells(&state.db, from, to, true).await?;
+    let accounts = pnl_accounts(&state.db).await?;
+    let today = vn_date(Utc::now());
+    let until = if from <= today { to.min(today) } else { to };
+    let range = compare_range(q.compare.then_some(Compare::LastYear), from, until)?;
+    let rows: Vec<PnlCompareRow> = match range {
+        None => build_pnl(&accounts, &cells, 12)
+            .into_iter()
+            .map(|row| PnlCompareRow { row, previous: None, change: None })
+            .collect(),
+        // Năm trước thành một cột nữa để TK chỉ phát sinh năm trước vẫn có dòng.
+        Some((start, end)) => {
+            let before = pnl_cells(&state.db, start, end, false).await?;
+            cells.extend(before.into_iter().map(|c| PnlCell { col: 12, ..c }));
+            build_pnl(&accounts, &cells, 13).into_iter().map(split_previous).collect()
+        }
+    };
+    Ok(Json(json!({ "year": q.year, "items": rows, "compare": compare_json(range) })))
 }
 
 // ---------------------------------------------------------------- tổng quan
@@ -91,6 +143,7 @@ async fn pnl(State(state): State<AppState>, user: AuthUser, Query(q): Query<PnlQ
 struct OverviewQuery {
     from: NaiveDate,
     to: NaiveDate,
+    compare: Option<Compare>,
 }
 
 fn total_of(rows: &[PnlRow], key: &str) -> Decimal {
@@ -136,20 +189,17 @@ async fn debt_totals(state: &AppState, user: &AuthUser, side: &str, today: Naive
     Ok(json!({ "balance": balance, "overdue": overdue, "overdue_partners": overdue_partners }))
 }
 
-/// Tổng quan trong khoảng ngày: doanh thu thuần, lãi gộp, đơn hàng; tiền quỹ, công nợ, giá trị tồn và các cảnh báo hiện tại.
-async fn overview(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<OverviewQuery>,
-) -> ApiResult<Json<Value>> {
-    user.require("report.dashboard.view")?;
-    check_range(q.from, q.to)?;
-    let today = vn_date(Utc::now());
+/// Phần "Kinh doanh trong kỳ" của Tổng quan: `profit` theo sổ và `orders` theo ngày đơn, mỗi phần chỉ có khi đủ quyền.
+async fn business_figures(
+    db: &MySqlPool,
+    user: &AuthUser,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> ApiResult<serde_json::Map<String, Value>> {
     let mut out = serde_json::Map::new();
-
     // Doanh thu thuần, giá vốn, lãi gộp theo sổ.
     if user.can("report.profit.view") {
-        let rows = build_pnl(&pnl_accounts(&state.db).await?, &pnl_cells(&state.db, q.from, q.to, false).await?, 1);
+        let rows = build_pnl(&pnl_accounts(db).await?, &pnl_cells(db, from, to, false).await?, 1);
         let net_revenue = total_of(&rows, "net_revenue");
         let gross_profit = total_of(&rows, "gross_profit");
         out.insert(
@@ -176,12 +226,10 @@ async fn overview(
                            AND r.return_type IN ('CUSTOMER_RETURN', 'EXCHANGE') AND r.status = 'COMPLETED')), 0)
                FROM sales_orders so WHERE so.source_return_id IS NULL AND so.order_date >= ",
         );
-        qb.push_bind(vn_day_start(q.from))
-            .push(" AND so.order_date < ")
-            .push_bind(vn_day_start(q.to + Duration::days(1)));
-        push_order_scope(&mut qb, &user);
+        qb.push_bind(vn_day_start(from)).push(" AND so.order_date < ").push_bind(vn_day_start(to + Duration::days(1)));
+        push_order_scope(&mut qb, user);
         let (orders, value, cancelled, all, returned): (Decimal, Decimal, Decimal, Decimal, Decimal) =
-            qb.build_query_as().fetch_one(&state.db).await?;
+            qb.build_query_as().fetch_one(db).await?;
         out.insert(
             "orders".into(),
             json!({
@@ -194,6 +242,29 @@ async fn overview(
                 "return_rate": percent(returned, orders),
             }),
         );
+    }
+    Ok(out)
+}
+
+/// Tổng quan trong khoảng ngày: doanh thu thuần, lãi gộp, đơn hàng; tiền quỹ, công nợ, giá trị tồn và các cảnh báo hiện tại.
+async fn overview(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<OverviewQuery>,
+) -> ApiResult<Json<Value>> {
+    user.require("report.dashboard.view")?;
+    check_range(q.from, q.to)?;
+    let today = vn_date(Utc::now());
+    let mut out = serde_json::Map::new();
+
+    let range = compare_range(q.compare, q.from, q.to)?;
+    out.extend(business_figures(&state.db, &user, q.from, q.to).await?);
+    out.insert("compare".into(), compare_json(range));
+    if let Some((from, to)) = range {
+        out.insert("previous".into(), Value::Object(business_figures(&state.db, &user, from, to).await?));
+    }
+
+    if user.can("sales.order.view") {
         let mut qb =
             QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM sales_orders so WHERE so.status = 'PENDING_APPROVAL'");
         push_order_scope(&mut qb, &user);
@@ -415,4 +486,28 @@ async fn reconciliation(State(state): State<AppState>, user: AuthUser) -> ApiRes
         "cash": cash,
         "has_opening": has_opening,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_previous_keeps_year_total() {
+        let mut amounts = vec![Decimal::ZERO; 12];
+        (amounts[0], amounts[1]) = (Decimal::from(100), Decimal::from(50));
+        // Cột 13 = năm trước 120, cột tổng = 100 + 50 + 120.
+        amounts.extend([Decimal::from(120), Decimal::from(270)]);
+        let row = PnlRow {
+            key: "revenue".into(),
+            label: String::new(),
+            kind: "GROUP",
+            account_id: None,
+            code: None,
+            amounts,
+        };
+        let r = split_previous(row);
+        assert_eq!((r.row.amounts.len(), r.row.amounts[12]), (13, Decimal::from(150)));
+        assert_eq!((r.previous, r.change), (Some(Decimal::from(120)), Some(Decimal::from(25))));
+    }
 }

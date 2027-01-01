@@ -8,6 +8,9 @@ import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
 import {
+  ChangeCell,
+  CompareNote,
+  ComparePicker,
   DEFAULT_REPORT_PAGE_SIZE,
   ReportErrorAlert,
   ReportExportButton,
@@ -21,10 +24,18 @@ import {
   fmtSignedCell,
   fmtText,
   useReportPeriod,
+  type CompareMode,
   type ReportPageResponse,
 } from './reportCommon';
 
 type SalesGroup = 'product' | 'category' | 'channel' | 'salesperson' | 'customer' | 'day' | 'month';
+
+interface SalesPrevious {
+  net_revenue: string;
+  gross_profit: string | null;
+  net_revenue_change: string | null;
+  gross_profit_change: string | null;
+}
 
 interface SalesRow {
   key: number;
@@ -39,6 +50,7 @@ interface SalesRow {
   cogs: string | null;
   gross_profit: string | null;
   gross_margin: string | null;
+  previous?: SalesPrevious | null;
 }
 
 const GROUP_OPTIONS: { value: SalesGroup; label: string }[] = [
@@ -68,6 +80,7 @@ export default function SalesReportPage() {
   const canViewCost = can('sales.order.view_cost');
 
   const [groupBy, setGroupBy] = useState<SalesGroup>('product');
+  const [compare, setCompare] = useState<CompareMode>('');
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [channelId, setChannelId] = useState<number | null>(null);
   const [salespersonId, setSalespersonId] = useState<number | null>(null);
@@ -83,12 +96,13 @@ export default function SalesReportPage() {
       from: period.from,
       to: period.to,
       group_by: groupBy,
+      compare: compare || undefined,
       warehouse_id: warehouseId ?? undefined,
       channel_id: channelId ?? undefined,
       salesperson_id: salespersonId ?? undefined,
       category_id: categoryId ?? undefined,
     }),
-    [period.from, period.to, groupBy, warehouseId, channelId, salespersonId, categoryId],
+    [period.from, period.to, groupBy, compare, warehouseId, channelId, salespersonId, categoryId],
   );
 
   const queryParams = useMemo(
@@ -109,6 +123,7 @@ export default function SalesReportPage() {
 
   const handleReset = useCallback(() => {
     setGroupBy('product');
+    setCompare('');
     setWarehouseId(null);
     setChannelId(null);
     setSalespersonId(null);
@@ -117,7 +132,10 @@ export default function SalesReportPage() {
     setPage(1);
   }, [period]);
 
-  const showCode = groupBy !== 'day' && groupBy !== 'month';
+  const isComparing = compare !== '';
+  const isTimeGroup = groupBy === 'day' || groupBy === 'month';
+  const showCode = !isTimeGroup;
+  const prevLabel = compare === 'last_year' ? 'năm trước' : 'kỳ trước';
 
   const columns = useMemo<ColumnsType<SalesRow>>(() => {
     const base: ColumnsType<SalesRow> = [
@@ -190,6 +208,34 @@ export default function SalesReportPage() {
       },
     ];
 
+    if (isComparing) {
+      base.push(
+        {
+          title: `DT thuần ${prevLabel}`,
+          key: 'prev_net_revenue',
+          width: 150,
+          align: 'right',
+          render: (_: unknown, r: SalesRow) =>
+            r.previous ? fmtSignedCell(r.previous.net_revenue) : <span className="miho-text-muted">—</span>,
+        },
+        {
+          title: 'Tăng / giảm',
+          key: 'net_revenue_change',
+          width: 120,
+          align: 'right',
+          render: (_: unknown, r: SalesRow) => (
+            <ChangeCell
+              change={r.previous?.net_revenue_change}
+              current={r.net_revenue}
+              previous={r.previous?.net_revenue}
+              goodWhen="up"
+              unavailable={!r.previous}
+            />
+          ),
+        },
+      );
+    }
+
     if (canViewCost) {
       base.push(
         {
@@ -208,19 +254,53 @@ export default function SalesReportPage() {
           align: 'right',
           render: (v: string | null) => fmtSignedCell(v),
         },
-        {
-          title: 'Biên lãi gộp (%)',
-          dataIndex: 'gross_margin',
-          key: 'gross_margin',
-          width: 136,
-          align: 'right',
-          render: (v: string | null) => fmtSignedCell(v, '%'),
-        },
       );
+
+      if (isComparing) {
+        base.push(
+          {
+            title: `Lãi gộp ${prevLabel}`,
+            key: 'prev_gross_profit',
+            width: 140,
+            align: 'right',
+            render: (_: unknown, r: SalesRow) =>
+              r.previous ? fmtSignedCell(r.previous.gross_profit) : <span className="miho-text-muted">—</span>,
+          },
+          {
+            title: 'Tăng / giảm',
+            key: 'gross_profit_change',
+            width: 120,
+            align: 'right',
+            render: (_: unknown, r: SalesRow) => (
+              <ChangeCell
+                change={r.previous?.gross_profit_change}
+                current={r.gross_profit}
+                previous={r.previous?.gross_profit}
+                goodWhen="up"
+                unavailable={!r.previous || r.previous.gross_profit == null}
+              />
+            ),
+          },
+        );
+      }
+
+      base.push({
+        title: 'Biên lãi gộp (%)',
+        dataIndex: 'gross_margin',
+        key: 'gross_margin',
+        width: 136,
+        align: 'right',
+        render: (v: string | null) => fmtSignedCell(v, '%'),
+      });
     }
 
-    return base;
-  }, [groupBy, showCode, canViewCost]);
+    if (!isComparing) return base;
+    // Đang so sánh: đưa nhóm Doanh thu thuần lên ngay sau tên để thấy tăng / giảm mà không phải cuộn ngang
+    const lead = ['net_revenue', 'prev_net_revenue', 'net_revenue_change'];
+    const heads = ['code', 'name'];
+    const pick = (keys: string[]) => base.filter((c) => keys.includes(String(c.key)));
+    return [...pick(heads), ...pick(lead), ...base.filter((c) => ![...heads, ...lead].includes(String(c.key)))];
+  }, [groupBy, showCode, canViewCost, isComparing, prevLabel]);
 
   const totals = useMemo<TotalRow[] | undefined>(() => {
     const t = query.data?.totals;
@@ -233,13 +313,45 @@ export default function SalesReportPage() {
       returned_revenue: fmtCell(t.returned_revenue),
       net_revenue: fmtSignedCell(t.net_revenue),
     };
+    if (isComparing) {
+      values.prev_net_revenue = t.previous ? (
+        fmtSignedCell(t.previous.net_revenue)
+      ) : (
+        <span className="miho-text-muted">—</span>
+      );
+      values.net_revenue_change = (
+        <ChangeCell
+          change={t.previous?.net_revenue_change}
+          current={t.net_revenue}
+          previous={t.previous?.net_revenue}
+          goodWhen="up"
+          unavailable={!t.previous}
+        />
+      );
+    }
     if (canViewCost) {
       values.cogs = fmtCell(t.cogs);
       values.gross_profit = fmtSignedCell(t.gross_profit);
+      if (isComparing) {
+        values.prev_gross_profit = t.previous ? (
+          fmtSignedCell(t.previous.gross_profit)
+        ) : (
+          <span className="miho-text-muted">—</span>
+        );
+        values.gross_profit_change = (
+          <ChangeCell
+            change={t.previous?.gross_profit_change}
+            current={t.gross_profit}
+            previous={t.previous?.gross_profit}
+            goodWhen="up"
+            unavailable={!t.previous || t.previous.gross_profit == null}
+          />
+        );
+      }
       values.gross_margin = fmtSignedCell(t.gross_margin, '%');
     }
     return [{ label: 'Tổng cộng', values }];
-  }, [query.data, canViewCost]);
+  }, [query.data, canViewCost, isComparing]);
 
   const pagination = useMemo(
     () =>
@@ -280,6 +392,13 @@ export default function SalesReportPage() {
             quickPeriod={period.quickPeriod}
             onRangeChange={period.setRange}
             onQuickChange={period.selectQuick}
+          />
+          <ComparePicker
+            value={compare}
+            onChange={(v) => {
+              setCompare(v);
+              setPage(1);
+            }}
           />
           <ReportExportButton
             url="/reports/sales/export"
@@ -352,6 +471,11 @@ export default function SalesReportPage() {
       <ReportNote>
         Doanh thu chưa VAT, không gồm phí ship, ghi theo ngày giao; hàng trả ghi theo ngày hoàn tất phiếu trả.
       </ReportNote>
+
+      <CompareNote
+        compare={isComparing ? query.data?.compare : null}
+        extra={isTimeGroup ? 'Nhóm theo ngày / tháng chỉ so sánh ở dòng tổng' : undefined}
+      />
 
       <ReportErrorAlert error={query.error} onRetry={() => query.refetch()} />
 

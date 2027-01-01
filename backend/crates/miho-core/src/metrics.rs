@@ -1,8 +1,48 @@
 //! Chỉ số quản trị tồn kho và công nợ (§5.13), phần tính thuần: phân loại ABC, số dư bình quân theo ngày, vòng quay,
-//! số ngày tồn / thu tiền / trả tiền.
+//! số ngày tồn / thu tiền / trả tiền, kỳ so sánh của báo cáo.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use rust_decimal::Decimal;
+use serde::Deserialize;
+
+/// Kỳ đem ra so sánh với kỳ đang xem.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compare {
+    /// Kỳ liền trước
+    Previous,
+    /// Cùng kỳ năm trước
+    LastYear,
+}
+
+impl Compare {
+    /// Khoảng ngày so sánh. Kỳ bắt đầu từ mùng 1 thì lùi theo tháng (01–15/01 so với 01–15/12, trọn tháng so với trọn
+    /// tháng); kỳ khác lùi đúng số ngày của kỳ. Ngày cuối tháng luôn ứng với ngày cuối tháng.
+    pub fn range(self, from: NaiveDate, to: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+        let months = match self {
+            Self::LastYear => 12,
+            Self::Previous if from.day() == 1 => {
+                let n = (to.year() - from.year()) * 12 + to.month() as i32 - from.month() as i32 + 1;
+                u32::try_from(n).ok()?
+            }
+            Self::Previous => {
+                let days = Duration::days(period_days(from, to));
+                return Some((from.checked_sub_signed(days)?, to.checked_sub_signed(days)?));
+            }
+        };
+        let is_month_end = |d: NaiveDate| d.succ_opt().is_some_and(|n| n.day() == 1);
+        let start = from.checked_sub_months(Months::new(months))?;
+        let end = to.checked_sub_months(Months::new(months))?;
+        let end = if is_month_end(to) { end.with_day(1)?.checked_add_months(Months::new(1))?.pred_opt()? } else { end };
+        Some((start, end))
+    }
+}
+
+/// Tăng / giảm (%) so với kỳ trước, làm tròn 1 số lẻ. Kỳ trước âm thì chia cho trị tuyệt đối nên dấu vẫn đúng chiều tăng
+/// giảm. Không có khi kỳ trước bằng 0.
+pub fn change_percent(now: Decimal, before: Decimal) -> Option<Decimal> {
+    (!before.is_zero()).then(|| ((now - before) * Decimal::from(100) / before.abs()).round_dp(1))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AbcRank {
@@ -99,6 +139,37 @@ mod tests {
         assert_eq!(average_balance(d(0), &[(day(1), d(10)), (day(10), d(90))], day(1), day(10)), d(19));
         // Trả trước 100 trong 5 ngày không bù trừ vào những ngày còn nợ.
         assert_eq!(average_balance(d(-100), &[(day(6), d(300))], day(1), day(10)), d(100));
+    }
+
+    fn ymd(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn compare_ranges() {
+        let check = |c: Compare, from: &str, to: &str, start: &str, end: &str| {
+            assert_eq!(c.range(ymd(from), ymd(to)), Some((ymd(start), ymd(end))), "{c:?} {from} {to}");
+        };
+        use Compare::{LastYear, Previous};
+        check(Previous, "2027-01-01", "2027-01-15", "2026-12-01", "2026-12-15");
+        check(Previous, "2027-02-01", "2027-02-28", "2027-01-01", "2027-01-31");
+        check(Previous, "2027-03-01", "2027-03-30", "2027-02-01", "2027-02-28");
+        check(Previous, "2027-01-01", "2027-03-31", "2026-10-01", "2026-12-31");
+        check(Previous, "2027-01-01", "2027-12-31", "2026-01-01", "2026-12-31");
+        // Không bắt đầu từ mùng 1: 7 ngày liền trước, không chồng lên kỳ đang xem.
+        check(Previous, "2027-01-05", "2027-01-11", "2026-12-29", "2027-01-04");
+        check(Previous, "2027-01-01", "2027-01-01", "2026-12-01", "2026-12-01");
+        check(LastYear, "2027-01-05", "2027-01-11", "2026-01-05", "2026-01-11");
+        check(LastYear, "2029-02-01", "2029-02-28", "2028-02-01", "2028-02-29");
+        check(LastYear, "2028-02-29", "2028-02-29", "2027-02-28", "2027-02-28");
+    }
+
+    #[test]
+    fn change_keeps_direction() {
+        assert_eq!(change_percent(d(150), d(100)), Some(d(50)));
+        assert_eq!(change_percent(d(-50), d(-100)), Some(d(50)));
+        assert_eq!(change_percent(d(-150), d(100)), Some(d(-250)));
+        assert_eq!((change_percent(d(0), d(40)), change_percent(d(40), d(0))), (Some(d(-100)), None));
     }
 
     #[test]
