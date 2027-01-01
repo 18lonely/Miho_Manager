@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
@@ -20,11 +21,13 @@ use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/resolve", get(resolve))
         .route("/{id}", get(get_one).put(update).delete(remove))
 }
@@ -83,6 +86,64 @@ async fn list(
     qb.push(" ORDER BY l.code LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
     let rows = qb.build_query_as::<HeaderRow>().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+#[derive(sqlx::FromRow)]
+struct ExportRow {
+    code: String,
+    name: String,
+    customer_type_id: Option<u64>,
+    valid_from: Option<NaiveDate>,
+    valid_to: Option<NaiveDate>,
+    is_active: bool,
+    sku: Option<String>,
+    variant_name: Option<String>,
+    unit_name: Option<String>,
+    price: Option<Decimal>,
+}
+
+/// Mỗi dòng giá (SKU × ĐVT) của các bảng giá khớp bộ lọc là một dòng; bảng giá chưa có dòng giá vẫn hiện một dòng.
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "sales.price_list").await?;
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT l.code, l.name, l.customer_type_id, l.valid_from, l.valid_to, l.is_active, v.sku, v.name AS variant_name,
+                u.name AS unit_name, i.price
+           FROM price_lists l LEFT JOIN price_list_items i ON i.price_list_id = l.id
+           LEFT JOIN product_variants v ON v.id = i.variant_id LEFT JOIN units u ON u.id = i.unit_id",
+    );
+    push_filters(&mut qb, &q);
+    qb.push(" ORDER BY l.code, v.sku, i.id LIMIT ").push_bind(EXPORT_MAX + 1);
+    let rows = qb.build_query_as::<ExportRow>().fetch_all(&state.db).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            Line::new(vec![
+                text(r.code),
+                text(r.name),
+                names.id(r.customer_type_id),
+                date(r.valid_from),
+                date(r.valid_to),
+                text(if r.is_active { "Đang dùng" } else { "Ngừng dùng" }),
+                opt(r.sku),
+                opt(r.variant_name),
+                opt(r.unit_name),
+                num(r.price),
+            ])
+        })
+        .collect();
+    let columns = [
+        "Mã bảng giá",
+        "Tên bảng giá",
+        "Loại KH",
+        "Từ ngày",
+        "Đến ngày",
+        "Trạng thái",
+        "SKU",
+        "Tên hàng",
+        "ĐVT",
+        "Giá",
+    ];
+    list_export::finish("bang-gia", "Bảng giá", (None, None), &columns, &[], lines)
 }
 
 #[derive(Serialize, sqlx::FromRow)]

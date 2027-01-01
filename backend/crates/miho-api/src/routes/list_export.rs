@@ -118,6 +118,18 @@ fn total_line(columns: usize, sums: &[usize], lines: &[Line]) -> Vec<Cell> {
         .collect()
 }
 
+/// Chặn khi số dòng lấy được vượt trần (không tính dòng số dư đầu kỳ nơi gọi thêm vào).
+pub fn check_size(rows: usize) -> ApiResult<()> {
+    if rows > EXPORT_MAX as usize {
+        return Err(AppError::business(
+            "EXPORT_TOO_LARGE",
+            "Có hơn 20.000 dòng khớp bộ lọc, hãy thu hẹp khoảng ngày hoặc bộ lọc rồi xuất lại",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Dựng file từ các dòng đã lấy với `LIMIT EXPORT_MAX + 1`; quá trần thì báo lỗi, không cắt bớt dòng.
 pub fn finish(
     file: &str,
@@ -127,13 +139,20 @@ pub fn finish(
     sums: &[usize],
     lines: Vec<Line>,
 ) -> ApiResult<Response> {
-    if lines.len() > EXPORT_MAX as usize {
-        return Err(AppError::business(
-            "EXPORT_TOO_LARGE",
-            "Có hơn 20.000 dòng khớp bộ lọc, hãy thu hẹp khoảng ngày hoặc bộ lọc rồi xuất lại",
-        )
-        .into());
-    }
+    check_size(lines.len())?;
+    let totals = total_line(columns.len(), sums, &lines);
+    finish_with(file, title, (from, to), columns, totals, lines)
+}
+
+/// Như `finish`, dòng cuối do nơi gọi tính (sổ có số dư cuối kỳ).
+pub fn finish_with(
+    file: &str,
+    title: &str,
+    (from, to): (Option<NaiveDate>, Option<NaiveDate>),
+    columns: &[&str],
+    totals: Vec<Cell>,
+    lines: Vec<Line>,
+) -> ApiResult<Response> {
     let today = vn_date(Utc::now());
     let fmt = |d: NaiveDate| d.format("%d/%m/%Y");
     let title = match (from, to) {
@@ -142,7 +161,6 @@ pub fn finish(
         (Some(f), None) => format!("{title} từ {}", fmt(f)),
         (None, Some(t)) => format!("{title} đến {}", fmt(t)),
     };
-    let totals = total_line(columns.len(), sums, &lines);
     let rows: Vec<Vec<Cell>> = lines.into_iter().map(|l| l.cells).collect();
     let to = to.unwrap_or(today);
     xlsx_response(file, from.unwrap_or(to), to, build_xlsx(&title, &titles(columns), &rows, &totals))

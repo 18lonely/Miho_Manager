@@ -727,7 +727,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `19-allocation` | Phân bổ chi phí cho kênh bán / sản phẩm: quy tắc, chia khớp báo cáo Bán hàng, xác nhận đồng thời, đảo, chạy lại, kỳ đã đóng, quyền; báo cáo lãi lỗ sau phân bổ khớp Chi phí và Lãi lỗ; giao diện |
 | `20-metrics` | Chỉ số tồn kho (ABC, vòng quay, số ngày tồn, hàng lâu không bán) và công nợ (DSO / DPO): đối chiếu với số tính tay từ các báo cáo khác, bộ lọc, quyền, Excel, giao diện |
 | `21-compare` | So sánh kỳ trước / cùng kỳ năm trước của Tổng quan, Lãi lỗ, Bán hàng, Dòng tiền, Chi phí: khớp chính báo cáo đó chạy cho kỳ so sánh, Excel, giao diện |
-| `22-list-export` | Xuất Excel 16 màn danh sách: số dòng và dòng tổng khớp danh sách, bộ lọc, quyền, ẩn giá trị, nút tải, 390px |
+| `22-list-export` | Xuất Excel 27 màn danh sách / sổ: số dòng, dòng tổng, số dư đầu / cuối kỳ khớp màn hình, bộ lọc, quyền, ẩn giá trị, nút tải, 390px |
 | `23-data-checks` | Kiểm số liệu qua API: phân trang sổ công nợ khi chèn chứng từ giữa chừng, chi tiết khách hàng khớp màn gốc, ảnh riêng của SKU |
 | `24-search` | Tìm kiếm Ctrl+K: đối tác, sản phẩm, 14 loại chứng từ; quyền và phạm vi kho; bàn phím, mở thẳng chi tiết, mạng chậm / lỗi |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |

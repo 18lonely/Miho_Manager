@@ -14,6 +14,7 @@ import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenP
 import ProductPickerPopup, { ProductLineCell, ProductPickerTrigger, type VariantPickerItem } from '@/components/ProductPickerPopup';
 import { STOCK_STATUS } from './StockPage';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'COUNTING' | 'REVIEW' | 'APPROVED' | 'CANCELLED';
 type Scope = 'ALL' | 'CATEGORY' | 'LOCATION';
@@ -105,6 +106,8 @@ export default function CountsPage() {
 
   const list = usePaged<CountRow>('/stock-counts', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-counts'] });
+  const canExport = can('inventory.count.view') && can('inventory.count.export');
+  const canCreate = can('inventory.count.create');
   const status = detail?.status;
   const editable = editing === 'new' ? can('inventory.count.create') : status === 'DRAFT' && can('inventory.count.create');
   const counting = status === 'COUNTING' && can('inventory.count.update');
@@ -201,7 +204,19 @@ export default function CountsPage() {
 
   return (
     <Card title="Kiểm kê"
-      extra={can('inventory.count.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/stock-counts/export"
+              params={filters}
+              fallbackFilename="kiem-ke.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />

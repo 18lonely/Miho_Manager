@@ -14,6 +14,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'CONFIRMED' | 'RECEIVED' | 'CANCELLED';
 const STATUS: Record<Status, JSX.Element> = {
@@ -132,6 +133,8 @@ export default function CodSettlementsPage() {
 
   const list = usePaged<Row>('/cod-settlements', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cod-settlements'] });
+  const canExport = can('sales.cod.view') && can('sales.cod.export');
+  const canCreate = can('sales.cod.create');
   const editable = editing === 'new' ? can('sales.cod.create') : detail?.status === 'DRAFT' && can('sales.cod.update');
   const partnerId = Form.useWatch('partner_id', form) as number | undefined;
   const lines = (Form.useWatch('lines', form) ?? []) as FormLine[];
@@ -247,7 +250,19 @@ export default function CodSettlementsPage() {
 
   return (
     <Card title="Đối soát COD / sàn"
-      extra={can('sales.cod.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/cod-settlements/export"
+              params={filters}
+              fallbackFilename="doi-soat-cod.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, bảng kê, vận đơn"
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" className="miho-w-220"

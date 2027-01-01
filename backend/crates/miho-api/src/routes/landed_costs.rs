@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -27,6 +28,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
@@ -35,6 +37,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/receipts", get(receipts))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/post", post(post_cost))
@@ -146,20 +149,55 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser)
     }
 }
 
+async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
+    let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
+    push_filter(&mut qb, q, user);
+    qb.push(" ORDER BY c.cost_date DESC, c.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
+}
+
 async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<Row>>> {
     user.require("purchase.landed_cost.view")?;
     let paging = PageQuery { page: q.page, page_size: q.page_size };
     let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM landed_costs c");
     push_filter(&mut qb, &q, &user);
     let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
-    push_filter(&mut qb, &q, &user);
-    qb.push(" ORDER BY c.cost_date DESC, c.id DESC LIMIT ")
-        .push_bind(paging.size())
-        .push(" OFFSET ")
-        .push_bind(paging.offset());
-    let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, paging.size(), paging.offset()).await?;
     Ok(Json(Page::new(rows, total, &paging)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "purchase.landed_cost").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                date(Some(r.cost_date)),
+                opt(r.receipt_codes),
+                opt(r.partner_names),
+                text(if r.basis == "QTY" { "Theo số lượng" } else { "Theo giá trị" }),
+                num(Some(r.total_amount)),
+                num(Some(r.vat_amount)),
+                names.code("DOC_STATUS", &r.status),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày",
+        "Phiếu nhập",
+        "Nhà cung cấp dịch vụ",
+        "Cách phân bổ",
+        "Chưa VAT",
+        "VAT",
+        "Trạng thái",
+        "Ghi chú",
+    ];
+    list_export::finish("chi-phi-mua-hang", "Chi phí mua hàng", (q.from, q.to), &columns, &[5, 6], lines)
 }
 
 #[derive(Deserialize)]

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { App, Button, Card, Select, Space, Tabs, Typography } from 'antd';
 import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
@@ -6,9 +6,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged, useOptions } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
 import { SELECT_SUFFIX_ICON, fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 interface TbRow {
   id: number;
@@ -101,6 +103,7 @@ function printLedger(d: LedgerData, from: string, to: string) {
 /** Bảng cân đối phát sinh và Sổ cái theo bút toán đã ghi sổ (số dư đầu kỳ = luỹ kế bút toán trước ngày bắt đầu).
  *  `?account=<id>&from=&to=` mở thẳng Sổ cái của TK (liên kết từ báo cáo Lãi lỗ). */
 export default function LedgerPage() {
+  const { can } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const initAccount = Number(params.get('account')) || undefined;
@@ -114,6 +117,11 @@ export default function LedgerPage() {
   const { data: accounts } = useOptions('gl-accounts');
   const from = range[0].format('YYYY-MM-DD');
   const to = range[1].format('YYYY-MM-DD');
+  const canExport = can('report.ledger.view') && can('report.ledger.export');
+  const exportParams = useMemo(
+    () => (tab === 'tb' ? { from, to } : { account_id: account, from, to }),
+    [tab, account, from, to],
+  );
 
   const tb = useQuery({
     queryKey: ['trial-balance', from, to],
@@ -223,6 +231,15 @@ export default function LedgerPage() {
       extra={
         <Space wrap>
           <ResponsiveRangePicker value={range} onChange={setRange} />
+          {canExport && (
+            <ReportExportButton
+              url={tab === 'tb' ? '/accounting/trial-balance/export' : '/accounting/ledger/export'}
+              params={exportParams}
+              fallbackFilename={tab === 'tb' ? 'can-doi-phat-sinh.xlsx' : 'so-cai.xlsx'}
+              allowed={canExport}
+              disabled={tab === 'ledger' && !account}
+            />
+          )}
           <Button icon={<Printer />} onClick={print} loading={printing} disabled={tab === 'tb' ? !tb.data?.items.length : !d}>In</Button>
         </Space>
       }>

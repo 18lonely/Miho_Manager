@@ -17,6 +17,7 @@ import FormSection from '@/components/ui/FormSection';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
 
@@ -112,6 +113,8 @@ export default function TransfersPage() {
 
   const list = usePaged<TransferRow>('/stock-transfers', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-transfers'] });
+  const canExport = can('inventory.transfer.view') && can('inventory.transfer.export');
+  const canCreate = can('inventory.transfer.create');
   const editable = editing === 'new' ? can('inventory.transfer.create') : detail?.status === 'DRAFT' && can('inventory.transfer.update');
   const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
 
@@ -214,7 +217,19 @@ export default function TransfersPage() {
 
   return (
     <Card title="Chuyển kho"
-      extra={can('inventory.transfer.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/stock-transfers/export"
+              params={filters}
+              fallbackFilename="chuyen-kho.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho nguồn" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, from_warehouse_id: v }); setPage(1); }} />

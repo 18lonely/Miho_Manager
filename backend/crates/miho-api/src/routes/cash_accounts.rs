@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::NaiveDate;
@@ -16,6 +17,8 @@ use serde_json::{json, Value};
 use crate::auth::AuthUser;
 use crate::common::{log_change, non_empty, require_version, CursorPage};
 use crate::error::ApiResult;
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::report_tables::Cell;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -24,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/options", get(options))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/book", get(book))
+        .route("/{id}/book/export", get(export_book))
 }
 
 /// Biến động đã ghi sổ của quỹ `a.id` (thu + chuyển đến − chi − chuyển đi), tuỳ chọn trước ngày `?`.
@@ -331,6 +335,19 @@ struct BookRow {
     balance: Decimal,
 }
 
+#[derive(Serialize)]
+struct Book {
+    account: Row,
+    from: NaiveDate,
+    to: NaiveDate,
+    opening: Decimal,
+    total_in: Decimal,
+    total_out: Decimal,
+    closing: Decimal,
+    #[serde(flatten)]
+    page: CursorPage<BookRow>,
+}
+
 /// Số tiền thu / chi của phiếu `v` với quỹ `?` (chuyển quỹ: thu ở quỹ đến, chi ở quỹ đi).
 const RECEIPT_SQL: &str =
     "CASE WHEN v.voucher_type = 'RECEIPT' OR (v.voucher_type = 'TRANSFER' AND v.to_cash_account_id = ?) THEN v.amount ELSE 0 END";
@@ -340,15 +357,8 @@ const PAYMENT_SQL: &str =
 /// Sổ quỹ tiền mặt / tiền gửi (S07-DN / S08-DN): số dư đầu kỳ, các phiếu đã ghi sổ kèm số dư luỹ kế, cuối kỳ.
 /// Phân trang keyset (§3.5 đặc tả): `after` là id phiếu cuối trang trước, `LIMIT n + 1`, không đếm tổng;
 /// số dư đầu trang = số dư đầu kỳ + biến động trong kỳ tới hết phiếu con trỏ.
-async fn book(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(id): Path<u64>,
-    Query(q): Query<BookQuery>,
-) -> ApiResult<Json<Value>> {
-    user.require("cash.book.view")?;
-    let account = load(&state, id).await?;
-    let size = q.page_size.unwrap_or(100).clamp(1, 500);
+async fn book_page(state: &AppState, id: u64, q: &BookQuery, size: u32) -> ApiResult<Book> {
+    let account = load(state, id).await?;
     let cursor: Option<(NaiveDate, u64)> = match q.after {
         Some(after) => {
             let date: Option<NaiveDate> = sqlx::query_scalar(
@@ -423,8 +433,61 @@ async fn book(
         bal += r.receipt - r.payment;
         r.balance = bal;
     }
-    Ok(Json(json!({
-        "account": account, "from": q.from, "to": q.to, "opening": opening, "total_in": total_in, "total_out": total_out,
-        "closing": opening + total_in - total_out, "items": page.items, "next_cursor": page.next_cursor,
-    })))
+    Ok(Book {
+        account,
+        from: q.from,
+        to: q.to,
+        opening,
+        total_in,
+        total_out,
+        closing: opening + total_in - total_out,
+        page,
+    })
+}
+
+async fn book(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Query(q): Query<BookQuery>,
+) -> ApiResult<Json<Book>> {
+    user.require("cash.book.view")?;
+    Ok(Json(book_page(&state, id, &q, q.page_size.unwrap_or(100).clamp(1, 500)).await?))
+}
+
+/// Cả sổ trong kỳ: dòng đầu là số dư đầu kỳ, dòng cuối là cộng phát sinh và số dư cuối kỳ.
+async fn export_book(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<u64>,
+    Query(mut q): Query<BookQuery>,
+) -> ApiResult<Response> {
+    list_export::begin(&state, &user, "cash.book").await?;
+    q.after = None;
+    let b = book_page(&state, id, &q, EXPORT_MAX + 1).await?;
+    let sum = |label: &str, receipt: Option<Decimal>, payment: Option<Decimal>, balance: Decimal| {
+        vec![Cell::Empty, Cell::Empty, text(label), Cell::Empty, num(receipt), num(payment), num(Some(balance))]
+    };
+    let mut lines: Vec<Line> = b
+        .page
+        .items
+        .into_iter()
+        .map(|r| {
+            Line::new(vec![
+                date(Some(r.posting_date)),
+                text(r.code),
+                text(r.reason),
+                opt(r.object_name),
+                num(Some(r.receipt)),
+                num(Some(r.payment)),
+                num(Some(r.balance)),
+            ])
+        })
+        .collect();
+    list_export::check_size(lines.len())?;
+    lines.insert(0, Line::new(sum("Số dư đầu kỳ", None, None, b.opening)));
+    let totals = sum("Cộng phát sinh, số dư cuối kỳ", Some(b.total_in), Some(b.total_out), b.closing);
+    let title = format!("Sổ quỹ {}", b.account.name);
+    let columns = ["Ngày", "Số phiếu", "Diễn giải", "Đối tượng", "Thu", "Chi", "Tồn quỹ"];
+    list_export::finish_with("so-quy", &title, (Some(q.from), Some(q.to)), &columns, totals, lines)
 }

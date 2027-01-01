@@ -11,6 +11,7 @@ import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import FilterBar, { type ActiveFilterChip } from '@/components/ui/FilterBar';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 interface JLine {
   account_code: string;
@@ -89,6 +90,7 @@ export default function JournalPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const { data: accounts } = useOptions('gl-accounts');
+  const canExport = can('accounting.journal.view') && can('accounting.journal.export');
   const params = { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD'), account_id: account, q: q || undefined };
   const journal = useQuery({
     queryKey: ['journal', params, page],
@@ -135,13 +137,21 @@ export default function JournalPage() {
   return (
     <Card title="Sổ nhật ký chung"
       extra={
-        <Space>
+        <Space wrap>
           {can('accounting.journal.regenerate') && (
             <Popconfirm title="Dựng lại sổ"
               description="Xoá bút toán tự động của các kỳ đang mở và sinh lại theo ánh xạ tài khoản hiện tại?"
               okText="Dựng lại" cancelText="Không" onConfirm={() => rebuild.mutateAsync()}>
               <Button icon={<ArrowsClockwise />} loading={rebuild.isPending}>Dựng lại sổ</Button>
             </Popconfirm>
+          )}
+          {canExport && (
+            <ReportExportButton
+              url="/accounting/journal/export"
+              params={params}
+              fallbackFilename="so-nhat-ky-chung.xlsx"
+              allowed={canExport}
+            />
           )}
           <Button icon={<Printer />} onClick={print} disabled={!d?.total}>In sổ</Button>
         </Space>

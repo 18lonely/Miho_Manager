@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -31,6 +32,8 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::report_tables::Cell;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -39,6 +42,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/start", post(start))
         .route("/{id}/counts", post(save_counts))
@@ -100,6 +104,27 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT c.id, c.code, c.warehouse_id, w.name AS warehouse_name, c.scope_type, c.status,
+                (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id) AS line_count,
+                (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id AND l.counted_qty IS NOT NULL) AS counted_count,
+                c.snapshot_at, c.approved_at, c.note, c.created_at, u.full_name AS created_by_name
+           FROM stock_counts c
+           JOIN warehouses w ON w.id = c.warehouse_id
+           LEFT JOIN users u ON u.id = c.created_by",
+    );
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY c.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
 async fn list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -110,19 +135,56 @@ async fn list(
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_counts c");
     push_filters(&mut c, &q, &user);
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(
-        "SELECT c.id, c.code, c.warehouse_id, w.name AS warehouse_name, c.scope_type, c.status,
-                (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id) AS line_count,
-                (SELECT COUNT(*) FROM stock_count_lines l WHERE l.count_id = c.id AND l.counted_qty IS NOT NULL) AS counted_count,
-                c.snapshot_at, c.approved_at, c.note, c.created_at, u.full_name AS created_by_name
-           FROM stock_counts c
-           JOIN warehouses w ON w.id = c.warehouse_id
-           LEFT JOIN users u ON u.id = c.created_by",
-    );
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY c.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let _ = list_export::begin(&state, &user, "inventory.count").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                time(r.created_at),
+                text(r.warehouse_name),
+                text(match r.scope_type.as_str() {
+                    "CATEGORY" => "Theo danh mục",
+                    "LOCATION" => "Theo vị trí",
+                    _ => "Toàn kho",
+                }),
+                text(match r.status.as_str() {
+                    "DRAFT" => "Nháp",
+                    "COUNTING" => "Đang đếm",
+                    "REVIEW" => "Chờ duyệt",
+                    "APPROVED" => "Đã duyệt",
+                    _ => "Đã huỷ",
+                }),
+                num(Some(r.line_count.into())),
+                num(Some(r.counted_count.into())),
+                r.snapshot_at.map_or(Cell::Empty, time),
+                r.approved_at.map_or(Cell::Empty, time),
+                opt(r.created_by_name),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày lập",
+        "Kho",
+        "Phạm vi",
+        "Trạng thái",
+        "Số dòng",
+        "Đã đếm",
+        "Chụp sổ lúc",
+        "Ngày duyệt",
+        "Người lập",
+        "Ghi chú",
+    ];
+    list_export::finish("kiem-ke", "Kiểm kê", (q.from, q.to), &columns, &[], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

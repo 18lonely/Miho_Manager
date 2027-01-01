@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -30,6 +31,8 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{signed_url, thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::report_tables::Cell;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -38,6 +41,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/submit", post(submit))
         .route("/{id}/approve", post(approve))
@@ -101,16 +105,13 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<ListQuery>,
-) -> ApiResult<Json<Page<ListRow>>> {
-    user.require("inventory.damage.view")?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM damage_reports r");
-    push_filters(&mut c, &q, &user);
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT r.id, r.code, r.warehouse_id, w.name AS warehouse_name, r.disposition, r.status,
                 (SELECT COUNT(*) FROM damage_report_lines l WHERE l.report_id = r.id) AS line_count,
@@ -121,10 +122,71 @@ async fn list(
            LEFT JOIN users u ON u.id = r.created_by
            LEFT JOIN users a ON a.id = r.approved_by",
     );
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
+    user.require("inventory.damage.view")?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM damage_reports r");
+    push_filters(&mut c, &q, &user);
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let _ = list_export::begin(&state, &user, "inventory.damage").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                time(r.created_at),
+                text(r.warehouse_name),
+                text(match r.disposition.as_str() {
+                    "MARK_DEFECTIVE" => "Ghi nhận lỗi",
+                    "REPAIR" => "Sửa xong",
+                    _ => "Huỷ hàng",
+                }),
+                text(match r.status.as_str() {
+                    "DRAFT" => "Nháp",
+                    "PENDING_APPROVAL" => "Chờ duyệt",
+                    "APPROVED" => "Đã duyệt",
+                    "DONE" => "Đã xử lý",
+                    _ => "Đã huỷ",
+                }),
+                num(Some(r.line_count.into())),
+                num(Some(r.total_qty)),
+                opt(r.created_by_name),
+                opt(r.approved_by_name),
+                r.done_at.map_or(Cell::Empty, time),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày lập",
+        "Kho",
+        "Loại xử lý",
+        "Trạng thái",
+        "Số dòng",
+        "Tổng SL",
+        "Người lập",
+        "Người duyệt",
+        "Ngày xử lý",
+        "Ghi chú",
+    ];
+    list_export::finish("hang-loi", "Hàng lỗi / hỏng", (q.from, q.to), &columns, &[6], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

@@ -4,10 +4,12 @@ import { CaretLeft, CaretRight, Printer } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { problemOf } from '@/api/client';
 import { fetchAllCursor, useCursorPaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
 import { fmtNumber } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import FilterBar from '@/components/ui/FilterBar';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useCashAccounts, type CashAccount } from './CashAccountsPage';
 
 interface BookRow {
@@ -66,6 +68,7 @@ function printBook(b: Book) {
 }
 
 export default function CashBookPage() {
+  const { can } = useAuth();
   const { data: accounts } = useCashAccounts();
   const [account, setAccount] = useState<number>();
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
@@ -73,6 +76,7 @@ export default function CashBookPage() {
   const accountId = account ?? accounts?.find((a) => a.is_default)?.id ?? accounts?.[0]?.id;
   const { message } = App.useApp();
   const [printing, setPrinting] = useState(false);
+  const canExport = can('cash.book.view') && can('cash.book.export');
   const url = `/cash-accounts/${accountId}/book`;
   const params = { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') };
   const book = useCursorPaged<BookRow, BookHead>(url, { ...params, page_size: 100 },
@@ -101,7 +105,23 @@ export default function CashBookPage() {
     }
   };
   return (
-    <Card title="Sổ quỹ" extra={b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}>
+    <Card
+      title="Sổ quỹ"
+      extra={(canExport || b) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url={accountId ? `/cash-accounts/${accountId}/book/export` : ''}
+              params={params}
+              fallbackFilename="so-quy.xlsx"
+              allowed={canExport}
+              disabled={!accountId}
+            />
+          )}
+          {b && <Button icon={<Printer />} loading={printing} onClick={print}>In sổ quỹ</Button>}
+        </Space>
+      )}
+    >
       <FilterBar
         search={q}
         onSearch={setQ}

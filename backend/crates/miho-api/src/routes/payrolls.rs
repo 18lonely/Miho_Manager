@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Months, NaiveDate, Utc};
@@ -26,6 +27,7 @@ use crate::auth::AuthUser;
 use crate::common::{log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, VoucherReq};
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::state::AppState;
 
 type Tx<'a> = Transaction<'a, MySql>;
@@ -33,6 +35,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/suggest", get(suggest))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/post", post(post_payroll))
@@ -113,6 +116,79 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
         .push_bind(paging.offset());
     let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(Page::new(rows, total, &paging)))
+}
+
+#[derive(sqlx::FromRow)]
+struct ExportRow {
+    code: String,
+    month: String,
+    posting_date: NaiveDate,
+    status: String,
+    employee_name: String,
+    department_name: Option<String>,
+    category_name: String,
+    base_salary: Decimal,
+    allowance: Decimal,
+    bonus: Decimal,
+    deduction: Decimal,
+    net_amount: Decimal,
+    voucher_code: Option<String>,
+    note: Option<String>,
+}
+
+/// Mỗi nhân viên trên các bảng lương khớp bộ lọc là một dòng.
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let names = list_export::begin(&state, &user, "expense.payroll").await?;
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT x.code, DATE_FORMAT(x.posting_date, '%m/%Y') AS month, x.posting_date, x.status, u.full_name AS employee_name,
+                d.name AS department_name, c.name AS category_name, l.base_salary, l.allowance, l.bonus, l.deduction,
+                l.net_amount, v.code AS voucher_code, l.note
+           FROM payrolls x JOIN payroll_lines l ON l.payroll_id = x.id JOIN users u ON u.id = l.employee_id
+           JOIN expense_categories c ON c.id = l.category_id LEFT JOIN departments d ON d.id = l.department_id
+           LEFT JOIN cash_vouchers v ON v.id = l.cash_voucher_id",
+    );
+    push_filter(&mut qb, &q);
+    qb.push(" ORDER BY x.posting_date DESC, x.id DESC, l.id LIMIT ").push_bind(EXPORT_MAX + 1);
+    let rows = qb.build_query_as::<ExportRow>().fetch_all(&state.db).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                text(r.month),
+                date(Some(r.posting_date)),
+                text(r.employee_name),
+                opt(r.department_name),
+                text(r.category_name),
+                num(Some(r.base_salary)),
+                num(Some(r.allowance)),
+                num(Some(r.bonus)),
+                num(Some(r.deduction)),
+                num(Some(r.net_amount)),
+                opt(r.voucher_code),
+                names.code("DOC_STATUS", &r.status),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số bảng lương",
+        "Tháng",
+        "Ngày hạch toán",
+        "Nhân viên",
+        "Bộ phận",
+        "Danh mục lương",
+        "Lương cơ bản",
+        "Phụ cấp",
+        "Thưởng",
+        "Khấu trừ",
+        "Thực lĩnh",
+        "Phiếu chi",
+        "Trạng thái",
+        "Ghi chú",
+    ];
+    list_export::finish("bang-luong", "Bảng lương", (None, None), &columns, &[6, 7, 8, 9, 10], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

@@ -14,6 +14,7 @@ import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNu
 import { ProductLineCell } from '@/components/ProductPickerPopup';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
 const STATUS: Record<Status, JSX.Element> = {
@@ -104,6 +105,8 @@ export default function LandedCostsPage() {
 
   const list = usePaged<LcRow>('/landed-costs', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/landed-costs'] });
+  const canExport = can('purchase.landed_cost.view') && can('purchase.landed_cost.export');
+  const canCreate = can('purchase.landed_cost.create');
   const receipts = useQuery({
     queryKey: ['landed-receipts', receiptQ],
     enabled: editing !== null,
@@ -175,7 +178,19 @@ export default function LandedCostsPage() {
 
   return (
     <Card title="Chi phí mua hàng"
-      extra={can('purchase.landed_cost.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/landed-costs/export"
+              params={filters}
+              fallbackFilename="chi-phi-mua-hang.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, phiếu nhập, NCC" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}

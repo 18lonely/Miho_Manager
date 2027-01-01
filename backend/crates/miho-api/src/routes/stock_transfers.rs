@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -30,6 +31,8 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
+use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::report_tables::Cell;
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -38,6 +41,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/ship", post(ship))
         .route("/{id}/receive", post(receive))
@@ -120,16 +124,13 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     }
 }
 
-async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<ListQuery>,
-) -> ApiResult<Json<Page<ListRow>>> {
-    user.require("inventory.transfer.view")?;
-    let pq = PageQuery { page: q.page, page_size: q.page_size };
-    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_transfers t");
-    push_filters(&mut c, &q, &user);
-    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT t.id, t.code, t.from_warehouse_id, fw.name AS from_warehouse_name, t.to_warehouse_id, tw.name AS to_warehouse_name,
                 t.status, (SELECT COUNT(*) FROM stock_transfer_lines l WHERE l.transfer_id = t.id) AS line_count,
@@ -140,10 +141,66 @@ async fn list(
            JOIN warehouses tw ON tw.id = t.to_warehouse_id
            LEFT JOIN users u ON u.id = t.created_by",
     );
-    push_filters(&mut qb, &q, &user);
-    qb.push(" ORDER BY t.id DESC LIMIT ").push_bind(pq.size()).push(" OFFSET ").push_bind(pq.offset());
-    let rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
+    push_filters(&mut qb, q, user);
+    qb.push(" ORDER BY t.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Page<ListRow>>> {
+    user.require("inventory.transfer.view")?;
+    let pq = PageQuery { page: q.page, page_size: q.page_size };
+    let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_transfers t");
+    push_filters(&mut c, &q, &user);
+    let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let _ = list_export::begin(&state, &user, "inventory.transfer").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                time(r.created_at),
+                text(r.from_warehouse_name),
+                text(r.to_warehouse_name),
+                text(match r.status.as_str() {
+                    "DRAFT" => "Nháp",
+                    "IN_TRANSIT" => "Đang chuyển",
+                    "RECEIVED" => "Đã nhận",
+                    _ => "Đã huỷ",
+                }),
+                num(Some(r.line_count.into())),
+                text(if r.has_shortage { "Có" } else { "" }),
+                r.shipped_at.map_or(Cell::Empty, time),
+                r.received_at.map_or(Cell::Empty, time),
+                opt(r.created_by_name),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày lập",
+        "Kho xuất",
+        "Kho nhận",
+        "Trạng thái",
+        "Số dòng",
+        "Nhận thiếu",
+        "Ngày xuất",
+        "Ngày nhận",
+        "Người lập",
+        "Ghi chú",
+    ];
+    list_export::finish("chuyen-kho", "Chuyển kho", (q.from, q.to), &columns, &[], lines)
 }
 
 // ---------------------------------------------------------------- chi tiết

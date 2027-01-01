@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
@@ -24,6 +25,8 @@ use sqlx::{MySql, QueryBuilder, Transaction};
 use crate::auth::AuthUser;
 use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, CursorPage, Page, PageQuery};
 use crate::error::ApiResult;
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::report_tables::Cell;
 use crate::state::AppState;
 
 type Tx<'a> = Transaction<'a, MySql>;
@@ -35,11 +38,14 @@ pub fn router() -> Router<AppState> {
         .route("/mappings", get(list_mappings).post(create_mapping))
         .route("/mappings/{id}", put(update_mapping).delete(remove_mapping))
         .route("/journal", get(journal))
+        .route("/journal/export", get(export_journal))
         .route("/journal/rebuild", post(rebuild))
         .nest("/manual-entries", crate::routes::manual_journal::router())
         .nest("/opening", crate::routes::opening_balances::router())
         .route("/trial-balance", get(trial_balance))
+        .route("/trial-balance/export", get(export_trial_balance))
         .route("/ledger", get(ledger))
+        .route("/ledger/export", get(export_ledger))
         .nest("/periods", crate::routes::periods::router())
 }
 
@@ -647,6 +653,58 @@ async fn journal(
     })))
 }
 
+#[derive(sqlx::FromRow)]
+struct JournalExportRow {
+    entry_date: NaiveDate,
+    code: String,
+    source_code: Option<String>,
+    description: String,
+    account_code: String,
+    account_name: String,
+    partner_name: Option<String>,
+    debit: Decimal,
+    credit: Decimal,
+}
+
+/// Mỗi dòng Nợ / Có một dòng, cùng bộ lọc và thứ tự với Sổ nhật ký chung.
+async fn export_journal(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<JournalQuery>,
+) -> ApiResult<Response> {
+    list_export::begin(&state, &user, "accounting.journal").await?;
+    check_range(q.from, q.to)?;
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT e.entry_date, e.code, e.source_code, e.description, a.code AS account_code, a.name AS account_name,
+                p.name AS partner_name, l.debit, l.credit
+           FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN gl_accounts a ON a.id = l.gl_account_id
+           LEFT JOIN partners p ON p.id = l.partner_id",
+    );
+    push_journal_filter(&mut qb, &q);
+    qb.push(" ORDER BY e.entry_date, e.id, l.credit > 0, l.id LIMIT ").push_bind(EXPORT_MAX + 1);
+    let lines = qb
+        .build_query_as::<JournalExportRow>()
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|r| {
+            Line::new(vec![
+                date(Some(r.entry_date)),
+                text(r.code),
+                opt(r.source_code),
+                text(r.description),
+                text(r.account_code),
+                text(r.account_name),
+                opt(r.partner_name),
+                num(Some(r.debit)),
+                num(Some(r.credit)),
+            ])
+        })
+        .collect();
+    let columns = ["Ngày", "Số bút toán", "Chứng từ", "Diễn giải", "TK", "Tên TK", "Đối tượng", "Nợ", "Có"];
+    list_export::finish("so-nhat-ky-chung", "Sổ nhật ký chung", (Some(q.from), Some(q.to)), &columns, &[7, 8], lines)
+}
+
 /// Dựng lại sổ các kỳ đang mở theo ánh xạ hiện tại (một giao dịch).
 async fn rebuild(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require("accounting.journal.regenerate")?;
@@ -690,13 +748,8 @@ struct TbRow {
     closing_credit: Decimal,
 }
 
-/// Bảng cân đối phát sinh: mọi TK có số dư hoặc phát sinh, TK cha cộng dồn TK con; dòng tổng cộng TK cấp 1.
-async fn trial_balance(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(q): Query<RangeQuery>,
-) -> ApiResult<Json<Value>> {
-    user.require("report.ledger.view")?;
+/// Các dòng và dòng tổng (đầu kỳ, phát sinh, cuối kỳ: Nợ / Có) của Bảng cân đối phát sinh.
+async fn tb_rows(state: &AppState, q: &RangeQuery) -> ApiResult<(Vec<TbRow>, [Decimal; 6])> {
     check_range(q.from, q.to)?;
     let accounts: Vec<(u64, String, String, i8, Option<u64>, bool)> =
         sqlx::query_as("SELECT id, code, name, level, parent_id, is_postable = 1 FROM gl_accounts ORDER BY code")
@@ -753,6 +806,17 @@ async fn trial_balance(
         }
         rows.push(row);
     }
+    Ok((rows, sum))
+}
+
+/// Bảng cân đối phát sinh: mọi TK có số dư hoặc phát sinh, TK cha cộng dồn TK con; dòng tổng cộng TK cấp 1.
+async fn trial_balance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<RangeQuery>,
+) -> ApiResult<Json<Value>> {
+    user.require("report.ledger.view")?;
+    let (rows, sum) = tb_rows(&state, &q).await?;
     Ok(Json(json!({
         "items": rows,
         "total": {
@@ -760,6 +824,34 @@ async fn trial_balance(
             "closing_debit": sum[4], "closing_credit": sum[5],
         },
     })))
+}
+
+async fn export_trial_balance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<RangeQuery>,
+) -> ApiResult<Response> {
+    list_export::begin(&state, &user, "report.ledger").await?;
+    let (rows, sum) = tb_rows(&state, &q).await?;
+    let amounts = |v: [Decimal; 6]| v.into_iter().map(|v| num(Some(v)));
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let v = [r.opening_debit, r.opening_credit, r.debit, r.credit, r.closing_debit, r.closing_credit];
+            Line::new([text(r.code), text(r.name)].into_iter().chain(amounts(v)).collect())
+        })
+        .collect();
+    let totals = [text("Tổng cộng (TK cấp 1)"), Cell::Empty].into_iter().chain(amounts(sum)).collect();
+    let columns =
+        ["TK", "Tên tài khoản", "Đầu kỳ Nợ", "Đầu kỳ Có", "Phát sinh Nợ", "Phát sinh Có", "Cuối kỳ Nợ", "Cuối kỳ Có"];
+    list_export::finish_with(
+        "can-doi-phat-sinh",
+        "Bảng cân đối phát sinh",
+        (Some(q.from), Some(q.to)),
+        &columns,
+        totals,
+        lines,
+    )
 }
 
 #[derive(Deserialize)]
@@ -793,11 +885,28 @@ struct LedgerLine {
     balance: Decimal,
 }
 
+#[derive(Serialize)]
+struct LedgerAccount {
+    id: u64,
+    code: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct Ledger {
+    account: LedgerAccount,
+    opening: Decimal,
+    debit: Decimal,
+    credit: Decimal,
+    closing: Decimal,
+    #[serde(flatten)]
+    page: CursorPage<LedgerLine>,
+}
+
 /// Sổ cái một TK (gồm TK con): số dư đầu kỳ, từng dòng phát sinh kèm TK đối ứng và số dư luỹ kế, số dư cuối kỳ.
 /// Phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước, `LIMIT n + 1`, không đếm tổng;
 /// số dư đầu trang = số dư đầu kỳ + phát sinh trong kỳ tới hết dòng con trỏ.
-async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<LedgerQuery>) -> ApiResult<Json<Value>> {
-    user.require("report.ledger.view")?;
+async fn ledger_page(state: &AppState, q: &LedgerQuery, size: u32) -> ApiResult<Ledger> {
     check_range(q.from, q.to)?;
     let (code, name): (String, String) = sqlx::query_as("SELECT code, name FROM gl_accounts WHERE id = ?")
         .bind(q.account_id)
@@ -805,7 +914,6 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
         .await?
         .ok_or_else(|| AppError::NotFound("Không tìm thấy tài khoản".into()))?;
     let prefix = format!("{code}%");
-    let size = q.page_size.unwrap_or(100).clamp(1, 500);
     let cursor: Option<(NaiveDate, u64, u64)> = match q.after {
         Some(after) => {
             let row: Option<(NaiveDate, u64)> = sqlx::query_as(
@@ -884,9 +992,73 @@ async fn ledger(State(state): State<AppState>, user: AuthUser, Query(q): Query<L
         balance += l.debit - l.credit;
         l.balance = balance;
     }
-    Ok(Json(json!({
-        "account": { "id": q.account_id, "code": code, "name": name },
-        "opening": opening, "debit": debit, "credit": credit, "closing": opening + debit - credit,
-        "items": page.items, "next_cursor": page.next_cursor,
-    })))
+    Ok(Ledger {
+        account: LedgerAccount { id: q.account_id, code, name },
+        opening,
+        debit,
+        credit,
+        closing: opening + debit - credit,
+        page,
+    })
+}
+
+async fn ledger(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<LedgerQuery>,
+) -> ApiResult<Json<Ledger>> {
+    user.require("report.ledger.view")?;
+    Ok(Json(ledger_page(&state, &q, q.page_size.unwrap_or(100).clamp(1, 500)).await?))
+}
+
+/// Cả sổ cái trong kỳ: dòng đầu là số dư đầu kỳ, dòng cuối là cộng phát sinh và số dư cuối kỳ (Nợ − Có).
+async fn export_ledger(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(mut q): Query<LedgerQuery>,
+) -> ApiResult<Response> {
+    list_export::begin(&state, &user, "report.ledger").await?;
+    q.after = None;
+    let b = ledger_page(&state, &q, EXPORT_MAX + 1).await?;
+    let sum = |label: &str, debit: Option<Decimal>, credit: Option<Decimal>, balance: Decimal| {
+        let mut cells = vec![Cell::Empty, Cell::Empty, Cell::Empty, text(label), Cell::Empty, Cell::Empty, Cell::Empty];
+        cells.extend([num(debit), num(credit), num(Some(balance))]);
+        cells
+    };
+    let mut lines: Vec<Line> = b
+        .page
+        .items
+        .into_iter()
+        .map(|r| {
+            Line::new(vec![
+                date(Some(r.entry_date)),
+                text(r.entry_code),
+                opt(r.source_code),
+                text(r.description),
+                text(r.account_code),
+                opt(r.contra),
+                opt(r.partner_name),
+                num(Some(r.debit)),
+                num(Some(r.credit)),
+                num(Some(r.balance)),
+            ])
+        })
+        .collect();
+    list_export::check_size(lines.len())?;
+    lines.insert(0, Line::new(sum("Số dư đầu kỳ", None, None, b.opening)));
+    let totals = sum("Cộng phát sinh, số dư cuối kỳ", Some(b.debit), Some(b.credit), b.closing);
+    let title = format!("Sổ cái TK {} - {}", b.account.code, b.account.name);
+    let columns = [
+        "Ngày",
+        "Số bút toán",
+        "Chứng từ",
+        "Diễn giải",
+        "TK",
+        "TK đối ứng",
+        "Đối tượng",
+        "Nợ",
+        "Có",
+        "Số dư (Nợ - Có)",
+    ];
+    list_export::finish_with("so-cai", &title, (Some(q.from), Some(q.to)), &columns, totals, lines)
 }

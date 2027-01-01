@@ -18,6 +18,7 @@ import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'DONE' | 'CANCELLED';
 type Disposition = 'MARK_DEFECTIVE' | 'REPAIR' | 'DESTROY';
@@ -144,6 +145,8 @@ export default function DamagesPage() {
 
   const list = usePaged<ReportRow>('/damage-reports', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/damage-reports'] });
+  const canExport = can('inventory.damage.view') && can('inventory.damage.export');
+  const canCreate = can('inventory.damage.create');
   const editable = editing === 'new' ? can('inventory.damage.create') : detail?.status === 'DRAFT' && can('inventory.damage.update');
   const remember = (vs: VariantOption[]) => setVariants((m) => ({ ...m, ...Object.fromEntries(vs.map((v) => [v.id, v])) }));
 
@@ -250,7 +253,19 @@ export default function DamagesPage() {
 
   return (
     <Card title="Hàng lỗi / hỏng"
-      extra={can('inventory.damage.create') && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/damage-reports/export"
+              params={filters}
+              fallbackFilename="hang-loi.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
+        </Space>
+      )}>
       <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />

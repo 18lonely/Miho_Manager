@@ -52,6 +52,7 @@ import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type PayrollStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
 type PaymentStatus = 'UNPAID' | 'PARTIAL' | 'PAID';
@@ -193,6 +194,7 @@ export default function PayrollsPage() {
   const qc = useQueryClient();
 
   const canView = can('expense.payroll.view');
+  const canExport = canView && can('expense.payroll.export');
   const canCreate = can('expense.payroll.create');
   const canUpdate = can('expense.payroll.update');
   const canDelete = can('expense.payroll.delete');
@@ -225,6 +227,15 @@ export default function PayrollsPage() {
   const [cancellingBatch, setCancellingBatch] = useState<PayBatch | null>(null);
   const [cancellingPayroll, setCancellingPayroll] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+
+  const exportParams = useMemo(
+    () => ({
+      year: year ? year.year() : undefined,
+      status: statusFilter,
+      payment_status: paymentFilter,
+    }),
+    [year, statusFilter, paymentFilter],
+  );
 
   const list = usePaged<PayrollRow>(
     '/payrolls',
@@ -874,10 +885,22 @@ export default function PayrollsPage() {
     <Card
       title="Bảng lương tháng"
       extra={
-        canCreate && (
-          <Button type="primary" icon={<Plus />} onClick={() => open('new')}>
-            Lập bảng lương
-          </Button>
+        (canExport || canCreate) && (
+          <Space wrap>
+            {canExport && (
+              <ReportExportButton
+                url="/payrolls/export"
+                params={exportParams}
+                fallbackFilename="bang-luong.xlsx"
+                allowed={canExport}
+              />
+            )}
+            {canCreate && (
+              <Button type="primary" icon={<Plus />} onClick={() => open('new')}>
+                Lập bảng lương
+              </Button>
+            )}
+          </Space>
         )
       }
     >

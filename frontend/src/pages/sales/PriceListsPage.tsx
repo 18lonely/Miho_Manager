@@ -14,6 +14,7 @@ import DataTable from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 import ImportExcel from '@/components/ImportExcel';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
 interface PriceListRow {
@@ -77,6 +78,8 @@ export default function PriceListsPage() {
 
   const list = usePaged<PriceListRow>('/price-lists', { ...filters, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/price-lists'] });
+  const canExport = can('sales.price_list.view') && can('sales.price_list.export');
+  const canCreate = can('sales.price_list.create');
   const editable = editing === 'new' ? can('sales.price_list.create') : can('sales.price_list.update');
 
   const rememberVariants = (vs: VariantOption[]) =>
@@ -225,8 +228,20 @@ export default function PriceListsPage() {
   return (
     <Card
       title="Bảng giá"
-      extra={can('sales.price_list.create') && (
-        <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm bảng giá</Button>
+      extra={(canExport || canCreate) && (
+        <Space wrap>
+          {canExport && (
+            <ReportExportButton
+              url="/price-lists/export"
+              params={filters}
+              fallbackFilename="bang-gia.xlsx"
+              allowed={canExport}
+            />
+          )}
+          {canCreate && (
+            <Button type="primary" icon={<Plus />} onClick={() => openEdit('new')}>Thêm bảng giá</Button>
+          )}
+        </Space>
       )}
     >
       <FilterBar

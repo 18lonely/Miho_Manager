@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Button, Card, Descriptions, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import { useCursorPaged } from '@/api/hooks';
+import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, fmtDateTime } from '@/components/common';
 import DataTable from '@/components/DataTable';
 import JsonViewer from '@/components/ui/JsonViewer';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 interface Row {
   id: number;
@@ -149,13 +151,25 @@ function Diff({ before, after }: { before: Record<string, unknown> | null; after
 }
 
 export default function ActivityPage() {
+  const { can } = useAuth();
   const [f, setF] = useState<Record<string, unknown>>({});
   const [pageSize, setPageSize] = useState(50);
+  const canExport = can('monitor.activity.view') && can('monitor.activity.export');
   const list = useCursorPaged<Row>('/monitor/activity', { ...f, page_size: pageSize });
   const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
 
   return (
-    <Card title="Nhật ký hoạt động">
+    <Card
+      title="Nhật ký hoạt động"
+      extra={canExport && (
+        <ReportExportButton
+          url="/monitor/activity/export"
+          params={f}
+          fallbackFilename="nhat-ky-hoat-dong.xlsx"
+          allowed={canExport}
+        />
+      )}
+    >
       <FilterBar placeholder="Tìm theo mã đối tượng" onSearch={(q) => set('q', q)} onReload={() => list.refetch()}>
         <ResponsiveRangePicker allowClear onChange={(r) => {
           setF((x) => ({ ...x, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }));

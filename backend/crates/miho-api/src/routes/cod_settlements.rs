@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -28,6 +29,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
+use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
 use crate::routes::sales_orders::{can_access, event, refresh_payment};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
 use crate::state::AppState;
@@ -37,6 +39,7 @@ type Tx<'a> = Transaction<'a, MySql>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/export", get(export))
         .route("/orders", get(orders))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/confirm", post(confirm))
@@ -158,6 +161,18 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser)
     }
 }
 
+async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
+    let mut qb = QueryBuilder::<MySql>::new(
+        "SELECT s.id, s.code, s.doc_date, pt.name AS partner_name, s.from_date, s.to_date, s.partner_statement_no,
+                (SELECT COUNT(*) FROM cod_settlement_lines l WHERE l.settlement_id = s.id) AS order_count,
+                s.total_collected, s.total_fees, s.total_net, s.received_amount, s.status, s.note
+           FROM cod_settlements s JOIN partners pt ON pt.id = s.partner_id",
+    );
+    push_filter(&mut qb, q, user);
+    qb.push(" ORDER BY s.doc_date DESC, s.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
+}
+
 async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Json<Page<Row>>> {
     user.require("sales.cod.view")?;
     let paging = PageQuery { page: q.page, page_size: q.page_size };
@@ -165,19 +180,55 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
         QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM cod_settlements s JOIN partners pt ON pt.id = s.partner_id");
     push_filter(&mut qb, &q, &user);
     let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
-    let mut qb = QueryBuilder::<MySql>::new(
-        "SELECT s.id, s.code, s.doc_date, pt.name AS partner_name, s.from_date, s.to_date, s.partner_statement_no,
-                (SELECT COUNT(*) FROM cod_settlement_lines l WHERE l.settlement_id = s.id) AS order_count,
-                s.total_collected, s.total_fees, s.total_net, s.received_amount, s.status, s.note
-           FROM cod_settlements s JOIN partners pt ON pt.id = s.partner_id",
-    );
-    push_filter(&mut qb, &q, &user);
-    qb.push(" ORDER BY s.doc_date DESC, s.id DESC LIMIT ")
-        .push_bind(paging.size())
-        .push(" OFFSET ")
-        .push_bind(paging.offset());
-    let rows: Vec<Row> = qb.build_query_as().fetch_all(&state.db).await?;
+    let rows = list_rows(&state, &user, &q, paging.size(), paging.offset()).await?;
     Ok(Json(Page::new(rows, total, &paging)))
+}
+
+async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
+    let _ = list_export::begin(&state, &user, "sales.cod").await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
+    let lines = rows
+        .into_iter()
+        .map(|r| {
+            let cells = vec![
+                text(r.code),
+                date(r.doc_date),
+                text(r.partner_name),
+                opt(r.partner_statement_no),
+                date(r.from_date),
+                date(r.to_date),
+                num(Some(r.order_count.into())),
+                num(Some(r.total_collected)),
+                num(Some(r.total_fees)),
+                num(Some(r.total_net)),
+                num(Some(r.received_amount)),
+                text(match r.status.as_str() {
+                    "DRAFT" => "Nháp",
+                    "CONFIRMED" => "Đã xác nhận",
+                    "RECEIVED" => "Đã nhận tiền",
+                    _ => "Đã huỷ",
+                }),
+                opt(r.note),
+            ];
+            Line::doc(&r.status, cells)
+        })
+        .collect();
+    let columns = [
+        "Số phiếu",
+        "Ngày",
+        "Đối tác",
+        "Số bảng kê",
+        "Từ ngày",
+        "Đến ngày",
+        "Số đơn",
+        "Đã thu hộ",
+        "Tổng phí",
+        "Thực nhận",
+        "Đã nhận tiền",
+        "Trạng thái",
+        "Ghi chú",
+    ];
+    list_export::finish("doi-soat-cod", "Đối soát COD / sàn", (q.from, q.to), &columns, &[6, 7, 8, 9, 10], lines)
 }
 
 #[derive(Deserialize)]
