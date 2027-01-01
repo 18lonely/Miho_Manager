@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Card, Segmented, Tag } from 'antd';
+import { Card, Segmented, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
+import DebtTurnoverTab, { type DebtSide } from './DebtTurnoverTab';
 import {
   DEFAULT_REPORT_PAGE_SIZE,
   ReportErrorAlert,
@@ -24,8 +25,6 @@ import {
   useReportPeriod,
   type ReportPageResponse,
 } from './reportCommon';
-
-type DebtSide = 'AR' | 'AP';
 
 interface DebtRow {
   partner_id: number;
@@ -45,29 +44,22 @@ interface DebtReportResponse extends ReportPageResponse<DebtRow> {
   aging_as_of: string;
 }
 
+type DebtTabKey = 'summary' | 'turnover';
+
 const SIDE_LABELS: Record<DebtSide, string> = {
   AR: 'Phải thu',
   AP: 'Phải trả',
 };
 
-export default function DebtReportPage() {
-  const { can } = useAuth();
-  const canViewReport = can('report.debt.view');
-  const canAR = can('debt.receivable.view');
-  const canAP = can('debt.payable.view');
-  const canExport = can('report.debt.export');
-
-  const availableSides = useMemo<DebtSide[]>(() => {
-    const sides: DebtSide[] = [];
-    if (canAR) sides.push('AR');
-    if (canAP) sides.push('AP');
-    return sides;
-  }, [canAR, canAP]);
-
-  const [selectedSide, setSelectedSide] = useState<DebtSide>(() => (canAR ? 'AR' : 'AP'));
-  const activeSide: DebtSide | null = availableSides.includes(selectedSide)
-    ? selectedSide
-    : (availableSides[0] ?? null);
+function DebtSummaryTab({
+  availableSides,
+  canExport,
+}: {
+  availableSides: DebtSide[];
+  canExport: boolean;
+}) {
+  const [selectedSide, setSelectedSide] = useState<DebtSide>(() => availableSides[0]);
+  const activeSide: DebtSide = availableSides.includes(selectedSide) ? selectedSide : availableSides[0];
 
   const [q, setQ] = useState('');
   const [ownerUserId, setOwnerUserId] = useState<number | null>(null);
@@ -77,11 +69,9 @@ export default function DebtReportPage() {
   const resetPage = useCallback(() => setPage(1), []);
   const period = useReportPeriod(resetPage);
 
-  const canQuery = canViewReport && activeSide !== null;
-
   const filterParams = useMemo(
     () => ({
-      side: activeSide ?? undefined,
+      side: activeSide,
       from: period.from,
       to: period.to,
       q: q.trim() || undefined,
@@ -97,7 +87,6 @@ export default function DebtReportPage() {
 
   const query = useQuery({
     queryKey: ['report-debt', queryParams],
-    enabled: canQuery,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) =>
       (await api.get<DebtReportResponse>('/reports/debt', {
@@ -221,27 +210,13 @@ export default function DebtReportPage() {
     [page, pageSize, query.data?.page.total],
   );
 
-  if (!canQuery || !activeSide) {
-    return (
-      <ReportNoAccess
-        title="Báo cáo công nợ"
-        description="Bạn cần có quyền xem báo cáo công nợ cùng ít nhất một phía công nợ (Phải thu hoặc Phải trả). Liên hệ quản trị viên để được cấp quyền."
-      />
-    );
-  }
-
   const asOfLabel = query.data?.aging_as_of
     ? dayjs(query.data.aging_as_of).format('DD/MM/YYYY')
     : 'hôm nay';
 
   return (
-    <Card
-      title={
-        availableSides.length === 1
-          ? `Báo cáo công nợ — ${SIDE_LABELS[activeSide]}`
-          : 'Báo cáo công nợ'
-      }
-      extra={
+    <div>
+      <div className="miho-report-tab-toolbar">
         <ReportHeaderExtra>
           {availableSides.length > 1 ? (
             <Segmented<DebtSide>
@@ -269,8 +244,8 @@ export default function DebtReportPage() {
             disabled={query.isFetching && !query.data}
           />
         </ReportHeaderExtra>
-      }
-    >
+      </div>
+
       <FilterBar
         search={q}
         placeholder="Tìm theo mã, tên, SĐT đối tác…"
@@ -310,6 +285,60 @@ export default function DebtReportPage() {
         totals={totals}
         pagination={pagination}
         locale={{ emptyText: <EmptyState description="Không có dữ liệu công nợ phù hợp bộ lọc" /> }}
+      />
+    </div>
+  );
+}
+
+export default function DebtReportPage() {
+  const { can } = useAuth();
+  const canViewReport = can('report.debt.view');
+  const canAR = can('debt.receivable.view');
+  const canAP = can('debt.payable.view');
+  const canExport = can('report.debt.export');
+
+  const availableSides = useMemo<DebtSide[]>(() => {
+    const sides: DebtSide[] = [];
+    if (canAR) sides.push('AR');
+    if (canAP) sides.push('AP');
+    return sides;
+  }, [canAR, canAP]);
+
+  const [activeTab, setActiveTab] = useState<DebtTabKey>('summary');
+
+  if (!canViewReport || availableSides.length === 0) {
+    return (
+      <ReportNoAccess
+        title="Báo cáo công nợ"
+        description="Bạn cần có quyền xem báo cáo công nợ cùng ít nhất một phía công nợ (Phải thu hoặc Phải trả). Liên hệ quản trị viên để được cấp quyền."
+      />
+    );
+  }
+
+  return (
+    <Card
+      title={
+        availableSides.length === 1
+          ? `Báo cáo công nợ — ${SIDE_LABELS[availableSides[0]]}`
+          : 'Báo cáo công nợ'
+      }
+    >
+      <Tabs
+        activeKey={activeTab}
+        onChange={(k) => setActiveTab(k as DebtTabKey)}
+        destroyOnHidden
+        items={[
+          {
+            key: 'summary',
+            label: 'Tổng hợp công nợ',
+            children: <DebtSummaryTab availableSides={availableSides} canExport={canExport} />,
+          },
+          {
+            key: 'turnover',
+            label: 'Số ngày thu / trả tiền',
+            children: <DebtTurnoverTab availableSides={availableSides} canExport={canExport} />,
+          },
+        ]}
       />
     </Card>
   );

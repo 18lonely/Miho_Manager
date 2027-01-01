@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Card } from 'antd';
+import { Card, Tabs } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
+import InventoryAnalysisTab from './InventoryAnalysisTab';
 import {
   DEFAULT_REPORT_PAGE_SIZE,
   ReportErrorAlert,
@@ -42,12 +43,19 @@ interface InventoryRow extends StockAmounts {
   warehouse_name: string;
 }
 
-export default function InventoryReportPage() {
-  const { can } = useAuth();
-  const canView = can('report.inventory.view');
-  const canExport = can('report.inventory.export');
-  const canViewValue = can('inventory.stock.view_value');
+type InventoryTabKey = 'stock' | 'analysis';
 
+function InventoryStockTab({
+  canView,
+  canExport,
+  canViewValue,
+  inTabs,
+}: {
+  canView: boolean;
+  canExport: boolean;
+  canViewValue: boolean;
+  inTabs: boolean;
+}) {
   const [q, setQ] = useState('');
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -164,36 +172,28 @@ export default function InventoryReportPage() {
     [page, pageSize, query.data?.page.total],
   );
 
-  if (!canView) {
-    return (
-      <ReportNoAccess
-        title="Báo cáo xuất nhập tồn"
-        description="Bạn chưa được cấp quyền xem báo cáo xuất nhập tồn. Liên hệ quản trị viên để được cấp quyền."
+  const controls = (
+    <ReportHeaderExtra>
+      <ReportPeriodPicker
+        range={period.range}
+        quickPeriod={period.quickPeriod}
+        onRangeChange={period.setRange}
+        onQuickChange={period.selectQuick}
       />
-    );
-  }
+      <ReportExportButton
+        url="/reports/inventory/export"
+        params={filterParams}
+        fallbackFilename={`xuat-nhap-ton-${period.from}-${period.to}.xlsx`}
+        allowed={canExport}
+        disabled={query.isFetching && !query.data}
+      />
+    </ReportHeaderExtra>
+  );
 
-  return (
-    <Card
-      title="Báo cáo xuất nhập tồn"
-      extra={
-        <ReportHeaderExtra>
-          <ReportPeriodPicker
-            range={period.range}
-            quickPeriod={period.quickPeriod}
-            onRangeChange={period.setRange}
-            onQuickChange={period.selectQuick}
-          />
-          <ReportExportButton
-            url="/reports/inventory/export"
-            params={filterParams}
-            fallbackFilename={`xuat-nhap-ton-${period.from}-${period.to}.xlsx`}
-            allowed={canExport}
-            disabled={query.isFetching && !query.data}
-          />
-        </ReportHeaderExtra>
-      }
-    >
+  const body = (
+    <>
+      {inTabs && <div className="miho-report-tab-toolbar">{controls}</div>}
+
       <FilterBar
         search={q}
         placeholder="Tìm theo SKU, tên hàng, barcode…"
@@ -245,6 +245,74 @@ export default function InventoryReportPage() {
         totals={totals}
         pagination={pagination}
         locale={{ emptyText: <EmptyState description="Không có phát sinh hoặc tồn kho phù hợp bộ lọc" /> }}
+      />
+    </>
+  );
+
+  if (inTabs) return body;
+
+  return (
+    <Card title="Báo cáo xuất nhập tồn" extra={controls}>
+      {body}
+    </Card>
+  );
+}
+
+export default function InventoryReportPage() {
+  const { can } = useAuth();
+  const canView = can('report.inventory.view');
+  const canExport = can('report.inventory.export');
+  const canViewValue = can('inventory.stock.view_value');
+  const canViewAnalysis =
+    canView && can('report.sales.view') && can('sales.order.view_cost') && canViewValue;
+
+  const [activeTab, setActiveTab] = useState<InventoryTabKey>('stock');
+
+  if (!canView) {
+    return (
+      <ReportNoAccess
+        title="Báo cáo xuất nhập tồn"
+        description="Bạn chưa được cấp quyền xem báo cáo xuất nhập tồn. Liên hệ quản trị viên để được cấp quyền."
+      />
+    );
+  }
+
+  if (!canViewAnalysis) {
+    return (
+      <InventoryStockTab
+        canView={canView}
+        canExport={canExport}
+        canViewValue={canViewValue}
+        inTabs={false}
+      />
+    );
+  }
+
+  return (
+    <Card title="Báo cáo xuất nhập tồn">
+      <Tabs
+        activeKey={activeTab}
+        onChange={(k) => setActiveTab(k as InventoryTabKey)}
+        destroyOnHidden
+        items={[
+          {
+            key: 'stock',
+            label: 'Xuất nhập tồn',
+            children: (
+              <InventoryStockTab
+                canView={canView}
+                canExport={canExport}
+                canViewValue={canViewValue}
+                inTabs
+              />
+            ),
+          },
+          {
+            key: 'analysis',
+            label: 'Vòng quay & ABC',
+            children: <InventoryAnalysisTab canExport={canExport} />,
+          },
+        ]}
       />
     </Card>
   );

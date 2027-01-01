@@ -295,6 +295,16 @@ export function fmtCell(v?: NumStr | null): string {
   return v == null || v === '' ? DASH : fmtNumber(v);
 }
 
+/** Định dạng phần trăm từ chuỗi API: `null` hiện "—". */
+export function fmtPercentCell(v?: NumStr | null): string {
+  return v == null || v === '' ? DASH : `${fmtNumber(v)}%`;
+}
+
+/** Định dạng ngày YYYY-MM-DD sang dd/MM/yyyy; `null` hiện "—". */
+export function fmtDateCell(v?: string | null): string {
+  return v ? dayjs(v).format('DD/MM/YYYY') : DASH;
+}
+
 /** Định dạng số có thể âm (doanh thu thuần, lãi gộp, chi phí, số dư cuối công nợ…): số âm tô màu cảnh báo. */
 export function fmtSignedCell(v?: NumStr | null, suffix = ''): ReactNode {
   if (v == null || v === '') return DASH;
@@ -304,6 +314,42 @@ export function fmtSignedCell(v?: NumStr | null, suffix = ''): ReactNode {
     <span className={isNeg ? 'miho-text-danger tabular-nums' : 'tabular-nums'}>
       {formatted}
     </span>
+  );
+}
+
+/** Thẻ số tổng dùng chung cho các màn báo cáo. */
+export function ReportStatCard({
+  label,
+  value,
+  sub,
+  tone,
+  valueTone,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  sub?: ReactNode;
+  tone?: 'lead' | 'overdue';
+  valueTone?: 'danger' | 'success';
+}) {
+  const cardClass =
+    tone === 'lead'
+      ? 'miho-report-stat-card miho-report-stat-card--lead'
+      : tone === 'overdue'
+        ? 'miho-report-stat-card miho-report-stat-card--overdue'
+        : 'miho-report-stat-card';
+  const valClass =
+    valueTone === 'danger'
+      ? 'miho-report-stat-value miho-report-stat-value--danger tabular-nums'
+      : valueTone === 'success'
+        ? 'miho-report-stat-value miho-report-stat-value--success tabular-nums'
+        : 'miho-report-stat-value tabular-nums';
+
+  return (
+    <div className={cardClass}>
+      <span className="miho-report-stat-label">{label}</span>
+      <span className={valClass}>{value}</span>
+      {sub != null && <span className="miho-report-stat-sub">{sub}</span>}
+    </div>
   );
 }
 

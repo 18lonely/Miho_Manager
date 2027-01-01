@@ -54,7 +54,7 @@ pub fn page_of<T: Serialize>(rows: Vec<T>, page: Option<u32>, page_size: Option<
     Page::new(items, total, &pq)
 }
 
-fn push_category(qb: &mut QueryBuilder<'_, MySql>, category_id: Option<u64>) {
+pub fn push_category(qb: &mut QueryBuilder<'_, MySql>, category_id: Option<u64>) {
     if let Some(c) = category_id {
         qb.push(" AND p.category_id IN (WITH RECURSIVE c AS (SELECT id FROM product_categories WHERE id = ")
             .push_bind(c)
@@ -356,6 +356,50 @@ async fn sales_data(db: &MySqlPool, user: &AuthUser, q: &SalesQuery) -> ApiResul
         rows.sort_by(|a, b| b.net_revenue.cmp(&a.net_revenue).then_with(|| a.key.cmp(&b.key)));
     }
     Ok((rows, total.finish(show_cost.then_some(total_cogs))))
+}
+
+/// Bán hàng thuần theo SKU (đã trừ hàng trả), cho báo cáo chỉ số tồn kho.
+pub struct ProductSale {
+    pub variant_id: u64,
+    pub sku: String,
+    pub name: String,
+    pub qty: Decimal,
+    pub revenue: Decimal,
+    pub cogs: Decimal,
+}
+
+/// Cùng số liệu với báo cáo Bán hàng nhóm theo sản phẩm. Người gọi phải có quyền xem giá vốn (không thì giá vốn bằng 0).
+pub async fn product_sales(
+    db: &MySqlPool,
+    user: &AuthUser,
+    from: NaiveDate,
+    to: NaiveDate,
+    warehouse_id: Option<u64>,
+    category_id: Option<u64>,
+) -> ApiResult<Vec<ProductSale>> {
+    let q = SalesQuery {
+        from,
+        to,
+        group_by: SalesGroup::Product,
+        warehouse_id,
+        channel_id: None,
+        salesperson_id: None,
+        category_id,
+        page: None,
+        page_size: None,
+    };
+    let (rows, _) = sales_data(db, user, &q).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| ProductSale {
+            variant_id: r.key,
+            sku: r.code.unwrap_or_default(),
+            name: r.name,
+            qty: r.qty - r.returned_qty,
+            revenue: r.net_revenue,
+            cogs: r.cogs.unwrap_or_default(),
+        })
+        .collect())
 }
 
 async fn sales(State(state): State<AppState>, user: AuthUser, Query(q): Query<SalesQuery>) -> ApiResult<Json<Value>> {

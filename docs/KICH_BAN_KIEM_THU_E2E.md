@@ -725,6 +725,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `16-attachments` | File đính kèm: quyền xem / gắn / gỡ theo chứng từ, tải lên và gỡ trên 12 màn chứng từ |
 | `18-debt-reconciliation` | Biên bản đối chiếu công nợ: khớp sổ chi tiết, bản chụp giữ nguyên sau khi gửi, vòng trạng thái, quyền, in / Excel / đính kèm |
 | `19-allocation` | Phân bổ chi phí cho kênh bán / sản phẩm: quy tắc, chia khớp báo cáo Bán hàng, xác nhận đồng thời, đảo, chạy lại, kỳ đã đóng, quyền; báo cáo lãi lỗ sau phân bổ khớp Chi phí và Lãi lỗ; giao diện |
+| `20-metrics` | Chỉ số tồn kho (ABC, vòng quay, số ngày tồn, hàng lâu không bán) và công nợ (DSO / DPO): đối chiếu với số tính tay từ các báo cáo khác, bộ lọc, quyền, Excel, giao diện |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 

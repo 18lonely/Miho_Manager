@@ -25,7 +25,9 @@ test('TC-JR-01..06: sổ nhật ký chung — lọc, mở chứng từ gốc, ph
   await page.goto('/accounting/journal');
 
   const next = btn(page, 'Trang sau');
-  if (await next.isEnabled()) {
+  // Đầu tháng sổ còn dưới một trang: màn hình không hiện nút chuyển trang
+  await expect(rows.first()).toBeVisible();
+  if (await next.count() && await next.isEnabled()) {
     await next.click();
     await expect(btn(page, 'Trang trước')).toBeEnabled();
     await click(page, 'Trang trước');

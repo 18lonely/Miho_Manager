@@ -15,9 +15,10 @@ test.describe.configure({ mode: 'serial' });
 /** Hậu tố mỗi lần chạy cho serial (serial là duy nhất toàn hệ thống; chạy lại trên cùng run không trùng). */
 const uid = Date.now().toString(36).slice(-4).toUpperCase();
 
-const firstOfMonth = () => {
-  const d = new Date();
-  return `01/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+/** Ngày ghi lùi: hôm qua, để mùng 1 vẫn là lùi ngày (sang kỳ trước, đang mở). */
+const yesterday = () => {
+  const d = new Date(Date.now() - 86_400_000);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 
 type Line = { sku: string; qty: number; price?: number; lotNo?: string; lot?: string | RegExp; serials?: string[]; pickSerial?: boolean };
@@ -125,7 +126,7 @@ test('TC-SD-08: ghi lùi ngày — chặn khi SKU có chi phí mua sau ngày đ�
   const c = codes(run);
   await open(page, '/inventory/receipts');
   // SP2 đã có chi phí mua hàng ghi sổ hôm nay (spec 06): không cho ghi lùi ngày trước đó
-  let d = await newStockDoc(page, 'receipt', run, 'Nhập khác', [{ sku: c.sku2, qty: 2, price: 40_000, lotNo: `${c.lot}C` }], firstOfMonth());
+  let d = await newStockDoc(page, 'receipt', run, 'Nhập khác', [{ sku: c.sku2, qty: 2, price: 40_000, lotNo: `${c.lot}C` }], yesterday());
   await click(d, 'Lưu & ghi sổ');
   await confirmPop(page, 'Ghi sổ');
   await expect(page.locator('.ant-message-notice-error').filter({ hasText: /chưa tính lại được giá vốn/ })).toBeVisible();
@@ -135,7 +136,7 @@ test('TC-SD-08: ghi lùi ngày — chặn khi SKU có chi phí mua sau ngày đ�
   await closeAllDialogs(page);
 
   // SP1-Xanh có phát sinh sau ngày chứng từ, không có chi phí mua: hỏi xem trước rồi ghi sổ
-  d = await newStockDoc(page, 'receipt', run, 'Nhập khác', [{ sku: c.sku1x, qty: 1, price: 80_000 }], firstOfMonth());
+  d = await newStockDoc(page, 'receipt', run, 'Nhập khác', [{ sku: c.sku1x, qty: 1, price: 80_000 }], yesterday());
   await click(d, 'Lưu & ghi sổ');
   await confirmPop(page, 'Ghi sổ');
   const box = page.locator('.ant-modal-confirm:visible');
