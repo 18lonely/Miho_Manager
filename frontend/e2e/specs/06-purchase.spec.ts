@@ -20,9 +20,15 @@ const lines = (d: Locator) => d.locator('.miho-order-lines-table tbody tr');
 
 async function payable(page: Page, partner: string) {
   await open(page, '/debts/payable');
-  await search(page, partner);
+  // Chờ kết quả tìm về rồi mới đọc: đọc lúc bảng đang tải sẽ tưởng nhầm là chưa có công nợ (0).
+  const [found] = await Promise.all([
+    page.waitForResponse((x) => x.url().includes('/debts/summary') && new URL(x.url()).searchParams.get('q') === partner),
+    search(page, partner),
+  ]);
+  if ((await found.json()).page.total === 0) return 0;
   const r = row(page, partner).first();
-  return (await r.count()) ? vnNumber(await r.locator('td').nth(2).innerText()) : 0;
+  await expect(r).toBeVisible();
+  return vnNumber(await r.locator('td').nth(2).innerText());
 }
 
 async function newPo(page: Page, run: string, items: { sku: string; qty: number; price: number; unit?: string }[]) {
