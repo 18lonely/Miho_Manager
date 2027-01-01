@@ -12,6 +12,24 @@
   border: 1px solid var(--border-subtle);
 }
 
+/* Modal mở bằng hiện dần thay cho phóng to từ 0.2 của AntD: ô chọn bấm trong lúc modal còn đang phóng
+   đo phải bề rộng đã bị thu nhỏ, danh sách thả xuống chỉ còn ~35px và giữ nguyên cỡ đó. */
+@keyframes miho-modal-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ant-modal.ant-zoom-enter.ant-zoom-enter-active,
+.ant-modal.ant-zoom-appear.ant-zoom-appear-active {
+  animation-name: miho-modal-in !important;
+}
+
+/* AntD đặt sẵn scale(0) ở khung hình đầu, trước khi animation chạy */
+.ant-modal.ant-zoom-enter,
+.ant-modal.ant-zoom-appear {
+  transform: none !important;
+}
+
 /* CrudPopup Modal căn giữa màn hình: cố định header/footer, cuộn dọc gọn trong body, cấm tràn ngang */
 .miho-crud-modal {
   max-width: calc(100vw - var(--space-8));

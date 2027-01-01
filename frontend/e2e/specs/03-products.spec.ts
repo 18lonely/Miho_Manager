@@ -111,13 +111,38 @@ test('TC-PRD-07: vị trí và tồn tối thiểu theo kho của SKU', async ({
   await r.locator('button').last().click();
   const k = dialog(page, `Kho của SKU ${c.sku1d}`);
   const wh = k.locator('.ant-table-row').filter({ hasText: c.whA });
-  // Chọn bằng bàn phím: LỖI CHẬP CHỜN đã thấy — danh sách thả xuống của ô Vị trí trong popup chồng popup
-  // đôi khi hiện lệch trái, rộng ~30px và bị thân modal chặn click (không tái hiện ổn định nên không có test riêng).
-  await pickIn(page, wh.locator('.ant-select'), 'A-01', { keyboard: true });
+  await pickIn(page, wh.locator('.ant-select'), 'A-01');
   await wh.locator('.ant-input-number-input').fill('5');
   await click(k, 'Lưu');
   await expectToast(page, 'Đã lưu');
   await d.locator('.ant-modal-close').click();
+});
+
+test('TC-PRD-07b: mở ô chọn ngay khi popup vừa hiện, danh sách vẫn rộng bằng ô', async ({ page, run }) => {
+  const c = codes(run);
+  await open(page, '/products/list');
+  await search(page, c.sp1);
+  await row(page, c.sp1).locator('a').first().click();
+  const d = dialog(page, 'Sản phẩm');
+  const r = section(d, 'Biến thể (SKU)').locator('.ant-table-row').filter({ hasText: 'Đỏ' });
+  // Bấm trong lúc popup còn đang chạy hiệu ứng mở (80ms sau khi ô xuất hiện): locator.click() sẽ chờ popup đứng yên nên không dùng được
+  await page.evaluate(() => {
+    const o = new MutationObserver(() => {
+      const m = [...document.querySelectorAll('.ant-modal')].find((x) => x.textContent?.includes('Kho của SKU'));
+      const s = m?.querySelector('.ant-table-row .ant-select-selector');
+      if (!s) return;
+      o.disconnect();
+      setTimeout(() => s.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })), 80);
+    });
+    o.observe(document.body, { childList: true, subtree: true });
+  });
+  await r.locator('button').last().click();
+  const k = dialog(page, `Kho của SKU ${c.sku1d}`);
+  const list = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+  await expect(list).toBeVisible();
+  const box = await k.locator('.ant-table-row .ant-select').first().boundingBox();
+  await expect.poll(async () => Math.round((await list.boundingBox())?.width ?? 0)).toBe(Math.round(box!.width));
+  await page.keyboard.press('Escape');
 });
 
 test('TC-PRD-08..09: sản phẩm theo lô và theo serial', async ({ page, run }) => {

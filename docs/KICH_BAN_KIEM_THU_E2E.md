@@ -748,7 +748,7 @@ Cũng 30/12: ô chọn đối tác chỉ lọc trong 50 đối tác đầu theo 
 ### 17.5 Quan sát khác khi chạy (chưa có test riêng)
 
 - **Cấu hình**: lưu một thẻ làm các thẻ khác nạp lại giá trị trên máy chủ, nên phần đang sửa dở ở thẻ khác (chưa lưu) bị mất.
-- **Sản phẩm → Kho của SKU** (popup chồng popup): danh sách thả xuống của ô Vị trí đôi khi hiện lệch trái, rộng ~30px, bị thân modal chặn click. Không tái hiện ổn định.
+- **Ô chọn trong popup** (đã sửa 01/01/2027, test TC-PRD-07b): bấm ô chọn trong lúc popup còn đang phóng to thì danh sách thả xuống chỉ rộng ~35px. Popup nay mở bằng hiện dần.
 - **Mở chứng từ không có quyền bằng URL** (`?open=<id>` của kho khác): không lộ dữ liệu, nhưng app không báo gì (lỗi API bị nuốt).
 - **Quy tắc IP**: tạo được nhiều quy tắc trùng cùng một IP / CIDR.
 - **Số liệu kế toán có phần lẻ đồng**: phân bổ chi phí mua hàng không chia hết (vd 60.000 cho 7 đơn vị) để lại số lẻ như 132.857,1 trên TK 1562 / 156 / 632. Sổ vẫn cân; cần kế toán xác nhận có làm tròn tới đồng hay không.
