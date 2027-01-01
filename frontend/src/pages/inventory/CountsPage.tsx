@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Switch,
   Table, Tag, Typography,
@@ -14,6 +14,7 @@ import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenP
 import ProductPickerPopup, { ProductLineCell, ProductPickerTrigger, type VariantPickerItem } from '@/components/ProductPickerPopup';
 import { STOCK_STATUS } from './StockPage';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'COUNTING' | 'REVIEW' | 'APPROVED' | 'CANCELLED';
@@ -90,6 +91,7 @@ export default function CountsPage() {
   const [form] = Form.useForm();
   const [addForm] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -104,7 +106,16 @@ export default function CountsPage() {
   const wh = Form.useWatch('warehouse_id', form) as number | undefined;
   const scope = Form.useWatch('scope_type', form) as Scope | undefined;
 
-  const list = usePaged<CountRow>('/stock-counts', { ...filters, page, page_size: 20 });
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+
+  const list = usePaged<CountRow>('/stock-counts', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-counts'] });
   const canExport = can('inventory.count.view') && can('inventory.count.export');
   const canCreate = can('inventory.count.create');
@@ -209,7 +220,7 @@ export default function CountsPage() {
           {canExport && (
             <ReportExportButton
               url="/stock-counts/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="kiem-ke.xlsx"
               allowed={canExport}
             />
@@ -217,12 +228,15 @@ export default function CountsPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu kiểm kê</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+        <ListFilterTools module="stock-counts" tableKey="stock-counts" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<CountRow> tableKey="stock-counts"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

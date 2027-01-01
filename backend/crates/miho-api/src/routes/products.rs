@@ -25,6 +25,7 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::files::{signed_url, thumb_url};
 use crate::routes::list_export::{self, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::state::AppState;
 
 /// Giới hạn số tổ hợp biến thể của một SP.
@@ -48,6 +49,8 @@ struct ListQuery {
     tracking_type: Option<String>,
     is_active: Option<bool>,
     has_image: Option<bool>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -86,7 +89,7 @@ struct ListItem {
     image_thumb_url: Option<String>,
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     if let Some(s) = non_empty(q.q.as_deref()) {
         // search_text của SKU gồm mã/tên SP cha, SKU, barcode, tên biến thể (không dấu).
@@ -123,9 +126,16 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
         }
         None => {}
     }
+    list_filter::push(qb, "products", q.conditions.as_deref(), user)
 }
 
-async fn list_rows(state: &AppState, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<ListRow>> {
+async fn list_rows(
+    state: &AppState,
+    user: &AuthUser,
+    q: &ListQuery,
+    limit: u32,
+    offset: u64,
+) -> ApiResult<Vec<ListRow>> {
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT p.id, p.code, p.name, pc.name AS category_name, p.brand_id, u.name AS base_unit_name, p.tracking_type,
                 p.is_active,
@@ -138,7 +148,7 @@ async fn list_rows(state: &AppState, q: &ListQuery, limit: u32, offset: u64) -> 
            JOIN units u ON u.id = p.base_unit_id
            LEFT JOIN product_categories pc ON pc.id = p.category_id",
     );
-    push_filters(&mut qb, q);
+    push_filters(&mut qb, q, user)?;
     qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
@@ -151,10 +161,10 @@ async fn list(
     user.require("product.product.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM products p");
-    push_filters(&mut c, &q);
+    push_filters(&mut c, &q, &user)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
-    let rows = list_rows(&state, &q, pq.size(), pq.offset()).await?;
+    let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     let items = rows
         .into_iter()
         .map(|r| ListItem {
@@ -178,7 +188,7 @@ async fn list(
 
 async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
     let names = list_export::begin(&state, &user, "product.product").await?;
-    let rows = list_rows(&state, &q, EXPORT_MAX + 1, 0).await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
     let lines = rows
         .into_iter()
         .map(|r| {

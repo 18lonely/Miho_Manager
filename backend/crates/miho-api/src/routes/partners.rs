@@ -24,6 +24,7 @@ use crate::auth::{AuthUser, DataScope};
 use crate::common::{like_pattern, log_change, non_empty, require_version, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::list_export::{self, num, opt, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
@@ -132,11 +133,13 @@ struct ListQuery {
     supplier_group_id: Option<u64>,
     owner_user_id: Option<u64>,
     tag_id: Option<u64>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE ").push(q.kind.condition());
     if own_only(user, q.kind) {
         qb.push(" AND p.owner_user_id = ").push_bind(user.id);
@@ -161,6 +164,12 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
             .push_bind(v)
             .push(")");
     }
+    let key = match q.kind {
+        Kind::Customer => "partners-customer",
+        Kind::Supplier => "partners-supplier",
+        Kind::Collector => "partners-collector",
+    };
+    list_filter::push(qb, key, q.conditions.as_deref(), user)
 }
 
 async fn list_rows(
@@ -171,7 +180,7 @@ async fn list_rows(
     offset: u64,
 ) -> ApiResult<Vec<PartnerRow>> {
     let mut qb = QueryBuilder::<MySql>::new(SELECT);
-    push_filters(&mut qb, q, user);
+    push_filters(&mut qb, q, user)?;
     qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<PartnerRow>().fetch_all(&state.db).await?)
 }
@@ -184,7 +193,7 @@ async fn list(
     user.require(&q.kind.perm("view"))?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM partners p");
-    push_filters(&mut c, &q, &user);
+    push_filters(&mut c, &q, &user)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))

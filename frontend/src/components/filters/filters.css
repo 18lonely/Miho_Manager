@@ -1,0 +1,275 @@
+/* ============================================================================
+ * Bộ lọc nâng cao & Bộ lọc đã lưu (ListFilterTools)
+ * 100% Design Tokens (Rose Berry Light & Dark), thang nhịp 4px, không inline CSS.
+ * ============================================================================ */
+
+.miho-filter-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.miho-filter-tools-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Popover danh sách Bộ lọc đã lưu */
+.miho-saved-views-panel {
+  width: 320px;
+  max-width: calc(100vw - var(--space-8));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.miho-saved-views-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-right: var(--space-1);
+}
+
+.miho-saved-views-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.miho-saved-views-heading {
+  padding: var(--space-1) var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.miho-saved-views-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1);
+  transition: background-color var(--dur-fast) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-saved-views-row:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+.miho-saved-views-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.miho-saved-views-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.miho-saved-views-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.miho-saved-views-owner {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miho-saved-views-star {
+  flex-shrink: 0;
+  color: var(--color-triadic-amber);
+}
+
+.miho-saved-views-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.miho-saved-views-empty {
+  padding: var(--space-4) var(--space-2);
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.miho-saved-views-footer {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.miho-saved-views-save-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+/* Popup Bộ lọc nâng cao */
+.miho-adv-filter-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.miho-adv-filter-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.miho-adv-filter-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.miho-adv-filter-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.miho-adv-filter-row--error {
+  border-color: var(--color-danger);
+}
+
+.miho-adv-filter-row-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) minmax(136px, 168px) minmax(0, 1fr) 36px;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.miho-adv-filter-val {
+  min-width: 0;
+  width: 100%;
+}
+
+.miho-adv-filter-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.miho-adv-filter-range-sep {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.miho-adv-filter-val-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 0 var(--space-2);
+}
+
+.miho-adv-filter-error {
+  font-size: 12.5px;
+  color: var(--color-danger);
+  line-height: 1.4;
+}
+
+.miho-adv-filter-add-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.miho-adv-filter-limit {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.miho-adv-filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.miho-adv-filter-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.miho-save-view-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.miho-save-view-checks .ant-form-item {
+  margin-bottom: 0;
+}
+
+/* Mobile (< 768px) */
+@media (max-width: 767px) {
+  .miho-filterbar-sheet-body .miho-filter-tools {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .miho-filterbar-sheet-body .miho-filter-tools > .ant-badge {
+    width: 100%;
+  }
+
+  .miho-filterbar-sheet-body .miho-filter-tools .ant-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .miho-adv-filter-row-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .miho-adv-filter-remove-cell {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .miho-adv-filter-footer {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

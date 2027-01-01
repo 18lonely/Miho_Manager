@@ -32,6 +32,7 @@ use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::report_tables::Cell;
 use crate::routes::stock_documents::{insert_lines, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -58,6 +59,8 @@ struct ListQuery {
     to_warehouse_id: Option<u64>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -100,7 +103,7 @@ pub fn push_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
     }
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_scope(qb, user);
     if let Some(s) = non_empty(q.q.as_deref()) {
@@ -122,6 +125,7 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND t.created_at < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
+    list_filter::push(qb, "stock-transfers", q.conditions.as_deref(), user)
 }
 
 async fn list_rows(
@@ -141,7 +145,7 @@ async fn list_rows(
            JOIN warehouses tw ON tw.id = t.to_warehouse_id
            LEFT JOIN users u ON u.id = t.created_by",
     );
-    push_filters(&mut qb, q, user);
+    push_filters(&mut qb, q, user)?;
     qb.push(" ORDER BY t.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
@@ -154,7 +158,7 @@ async fn list(
     user.require("inventory.transfer.view")?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM stock_transfers t");
-    push_filters(&mut c, &q, &user);
+    push_filters(&mut c, &q, &user)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))

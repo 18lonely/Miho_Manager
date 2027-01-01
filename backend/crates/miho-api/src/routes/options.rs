@@ -49,8 +49,8 @@ struct PartnerQ {
     /// customer | supplier | carrier | marketplace
     kind: Option<String>,
     q: Option<String>,
-    /// Đối tác đang chọn: luôn có trong kết quả (đứng đầu) để ô chọn hiện được tên.
-    include: Option<u64>,
+    /// Các đối tác đang chọn (id cách nhau dấu phẩy): luôn có trong kết quả (đứng đầu) để ô chọn hiện được tên.
+    include: Option<String>,
 }
 
 /// Tối đa 50 đối tác; ô chọn gõ để tìm trên máy chủ (`q`).
@@ -84,8 +84,15 @@ async fn partners(State(state): State<AppState>, _user: AuthUser, Query(p): Quer
             .push_bind(pat)
             .push(")");
     }
-    let include = p.include.unwrap_or(0);
-    qb.push(") OR id = ").push_bind(include).push(") ORDER BY id = ").push_bind(include).push(" DESC, name LIMIT 50");
+    let include: Vec<u64> =
+        p.include.as_deref().unwrap_or("").split(',').filter_map(|x| x.trim().parse().ok()).take(50).collect();
+    qb.push(")");
+    if include.is_empty() {
+        qb.push(") ORDER BY name LIMIT 50");
+    } else {
+        let ids = include.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+        qb.push(format!(" OR id IN ({ids})) ORDER BY id IN ({ids}) DESC, name LIMIT 50"));
+    }
     let rows: Vec<Opt> = qb.build_query_as().fetch_all(&state.db).await?;
     Ok(Json(json!({ "items": rows })))
 }

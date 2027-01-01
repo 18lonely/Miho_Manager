@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Tooltip, Typography,
 } from 'antd';
@@ -17,6 +17,7 @@ import FormSection from '@/components/ui/FormSection';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
@@ -84,6 +85,7 @@ export default function TransfersPage() {
   const isMobile = !screens.md;
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<TransferDetail | null>(null);
@@ -111,7 +113,16 @@ export default function TransfersPage() {
     return v && v.tracking_type !== 'NONE';
   }), [lines, variants]);
 
-  const list = usePaged<TransferRow>('/stock-transfers', { ...filters, page, page_size: 20 });
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+
+  const list = usePaged<TransferRow>('/stock-transfers', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-transfers'] });
   const canExport = can('inventory.transfer.view') && can('inventory.transfer.export');
   const canCreate = can('inventory.transfer.create');
@@ -222,7 +233,7 @@ export default function TransfersPage() {
           {canExport && (
             <ReportExportButton
               url="/stock-transfers/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="chuyen-kho.xlsx"
               allowed={canExport}
             />
@@ -230,14 +241,18 @@ export default function TransfersPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu chuyển</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho nguồn" className="miho-w-180"
+          value={filters.from_warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, from_warehouse_id: v }); setPage(1); }} />
         <RefSelect catalog="warehouses" placeholder="Kho đích" className="miho-w-180"
+          value={filters.to_warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, to_warehouse_id: v }); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(status) => { setFilters({ ...filters, status }); setPage(1); }} />
+        <ListFilterTools module="stock-transfers" tableKey="stock-transfers" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<TransferRow> tableKey="stock-transfers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Button, Card, Select, Space, Switch, Tag, Typography } from 'antd';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -10,6 +10,7 @@ import { DocTypeLabel } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 interface BalanceRow {
@@ -169,10 +170,19 @@ export default function StockPage() {
   const { can } = useAuth();
   const showValue = can('inventory.stock.view_value');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [card, setCard] = useState<{ variantId: number; warehouseId?: number } | null>(null);
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
   const canExport = can('inventory.stock.view') && can('inventory.stock.export');
-  const list = usePaged<BalanceRow>('/inventory/balances', { ...filters, page, page_size: 50 });
+  const list = usePaged<BalanceRow>('/inventory/balances', { ...filters, conditions: condParam, page, page_size: 50 });
   const setFilter = (k: string, v: unknown) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); };
 
   return (
@@ -181,30 +191,38 @@ export default function StockPage() {
       extra={canExport && (
         <ReportExportButton
           url="/inventory/balances/export"
-          params={filters}
+          params={exportParams}
           fallbackFilename="ton-kho.xlsx"
           allowed={canExport}
         />
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm SKU, tên, barcode, số lô"
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
       >
-        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-200" onChange={(v) => setFilter('warehouse_id', v)} />
-        <Select allowClear placeholder="Tình trạng" className="miho-w-140" onChange={(v) => setFilter('stock_status', v)}
+        <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-200"
+          value={filters.warehouse_id as number | null | undefined}
+          onChange={(v) => setFilter('warehouse_id', v)} />
+        <Select allowClear placeholder="Tình trạng" className="miho-w-140"
+          value={filters.stock_status as string | undefined}
+          onChange={(v) => setFilter('stock_status', v)}
           options={[{ value: 'GOOD', label: 'Tốt' }, { value: 'DEFECTIVE', label: 'Lỗi' }]} />
-        <Select allowClear placeholder="Cảnh báo" className="miho-w-180" onChange={(v) => setFilter('alert', v)}
+        <Select allowClear placeholder="Cảnh báo" className="miho-w-180"
+          value={filters.alert as string | undefined}
+          onChange={(v) => setFilter('alert', v)}
           options={[
             { value: 'low', label: 'Dưới tồn tối thiểu' },
             { value: 'expiring', label: 'Cận date' },
             { value: 'expired', label: 'Hết hạn' },
           ]} />
         <Space>
-          <Switch size="small" onChange={(v) => setFilter('include_zero', v || undefined)} />
+          <Switch size="small" checked={Boolean(filters.include_zero)} onChange={(v) => setFilter('include_zero', v || undefined)} />
           <span>Hiện dòng tồn 0</span>
         </Space>
+        <ListFilterTools module="stock-balances" tableKey="stock-balances" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<BalanceRow> tableKey="stock-balances"
         defaultHidden={['location_code', 'lot_no', 'exp_date', 'min_qty', 'qty_reserved']}

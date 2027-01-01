@@ -27,6 +27,7 @@ use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require
 use crate::error::ApiResult;
 use crate::routes::cod_settlements::refresh_received;
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::sales_orders::{exchange_credit, refresh_payment};
 use crate::state::AppState;
 
@@ -76,6 +77,8 @@ struct ListQuery {
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -139,7 +142,12 @@ async fn check_partner_scope(state: &AppState, user: &AuthUser, partner_id: Opti
 }
 
 /// `partners`: id đối tác có tên khớp ô tìm (tra trước trên bảng đối tác, câu lọc phiếu không phải join).
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser, partners: &[u64]) {
+fn push_filters(
+    qb: &mut QueryBuilder<'_, MySql>,
+    q: &ListQuery,
+    user: &AuthUser,
+    partners: &[u64],
+) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_scope(qb, user);
     if let Some(s) = non_empty(q.q.as_deref()) {
@@ -182,6 +190,7 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND v.posting_date <= ").push_bind(d);
     }
+    list_filter::push(qb, "cash-vouchers", q.conditions.as_deref(), user)
 }
 
 /// Id đối tác có tên khớp ô tìm.
@@ -213,7 +222,7 @@ async fn list_rows(
                 u.full_name AS created_by_name
            FROM (SELECT v.id FROM cash_vouchers v",
     );
-    push_filters(&mut qb, q, user, &partners);
+    push_filters(&mut qb, q, user, &partners)?;
     qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") pg JOIN cash_vouchers v ON v.id = pg.id JOIN cash_accounts a ON a.id = v.cash_account_id
@@ -234,7 +243,7 @@ async fn list(
     let partners = partner_ids(&state, &q).await?;
     // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `cash_vouchers` nên không join bảng tên.
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM cash_vouchers v");
-    push_filters(&mut c, &q, &user, &partners);
+    push_filters(&mut c, &q, &user, &partners)?;
     c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;

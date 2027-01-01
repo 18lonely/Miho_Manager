@@ -26,6 +26,7 @@ pub mod inventory;
 pub mod ip_rules;
 pub mod landed_costs;
 pub mod list_export;
+pub mod list_filter;
 pub mod lookups;
 pub mod manual_journal;
 pub mod notifications;
@@ -46,6 +47,7 @@ pub mod reports;
 pub mod returns;
 pub mod roles;
 pub mod sales_orders;
+pub mod saved_views;
 pub mod search;
 pub mod settings;
 pub mod stock_counts;
@@ -96,6 +98,8 @@ pub fn api_router() -> Router<AppState> {
         )
         .nest("/notifications", notifications::router())
         .nest("/me/table-settings", table_settings::router())
+        .nest("/list-filters", list_filter::router())
+        .nest("/saved-views", saved_views::router())
         .nest("/admin/users", users::router())
         .nest("/admin/roles", roles::router())
         .nest("/admin/permissions", roles::permissions_router())

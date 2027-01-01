@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Tooltip, Typography,
@@ -20,6 +20,7 @@ import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/compo
 import DataTable from '@/components/DataTable';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import ImportExcel from '@/components/ImportExcel';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Kind = 'receipt' | 'issue';
@@ -198,6 +199,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -227,15 +229,24 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
     return v && v.tracking_type !== 'NONE';
   }), [lines, variants]);
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setRange(v.range ?? null);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
   const exportParams = useMemo(
-    () => ({ kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE) }),
-    [kind, filters, range],
+    () => ({ kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam }),
+    [kind, filters, range, condParam],
   );
   const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
   const canCreate = can(`${t.perm}.create`);
 
   const list = usePaged<DocRow>('/stock-documents', {
-    kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
+    kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-documents'] });
   const isDraft = editing === 'new' || detail?.status === 'DRAFT';
@@ -434,17 +445,21 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm số phiếu, ghi chú"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
       >
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-140"
+          value={filters.status as DocRow['status'] | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
         <ResponsiveRangePicker allowClear value={range}
           onChange={(v) => { setRange(v); setPage(1); }} />
+        <ListFilterTools module={`stock-documents-${kind}`} tableKey={`stock-documents-${kind}`} value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<DocRow> tableKey={`stock-documents-${kind}`}
         rowKey="id"

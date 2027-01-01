@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { App } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { api } from './client';
+import { api, problemOf } from './client';
 
 export interface Paged<T> {
   items: T[];
@@ -71,12 +72,18 @@ export function useOptions(key: string | undefined, params?: Record<string, unkn
 
 /** Danh sách có phân trang + bộ lọc phía máy chủ. */
 export function usePaged<T>(url: string, params: Record<string, unknown>, enabled = true) {
-  return useQuery({
+  const { message } = App.useApp();
+  const query = useQuery({
     queryKey: ['paged', url, params],
     enabled,
     queryFn: async () => (await api.get<Paged<T>>(url, { params: clean(params) })).data,
     placeholderData: (prev) => prev,
   });
+  const condErr = params.conditions && query.error ? problemOf(query.error).errors?.conditions?.[0] : undefined;
+  useEffect(() => {
+    if (condErr) message.error(condErr);
+  }, [condErr, query.errorUpdatedAt, message]);
+  return query;
 }
 
 export interface CursorPaged<T> {

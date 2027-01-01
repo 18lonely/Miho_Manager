@@ -29,6 +29,7 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::stock_documents::push_warehouse_scope;
 use crate::state::AppState;
 
@@ -56,6 +57,8 @@ struct ListQuery {
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -117,7 +120,7 @@ async fn ensure_scope<'e>(db: impl sqlx::Executor<'e, Database = MySql>, user: &
     Ok(())
 }
 
-fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_scope(qb, user);
     if let Some(s) = non_empty(q.status.as_deref()) {
@@ -147,11 +150,12 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser)
         .push_bind(p)
         .push(")))");
     }
+    list_filter::push(qb, "landed-costs", q.conditions.as_deref(), user)
 }
 
 async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
     let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
-    push_filter(&mut qb, q, user);
+    push_filter(&mut qb, q, user)?;
     qb.push(" ORDER BY c.cost_date DESC, c.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
 }
@@ -160,7 +164,7 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
     user.require("purchase.landed_cost.view")?;
     let paging = PageQuery { page: q.page, page_size: q.page_size };
     let mut qb = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM landed_costs c");
-    push_filter(&mut qb, &q, &user);
+    push_filter(&mut qb, &q, &user)?;
     let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, paging.size(), paging.offset()).await?;
     Ok(Json(Page::new(rows, total, &paging)))

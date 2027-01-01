@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space, Tag,
   Tooltip, Typography,
@@ -19,6 +19,7 @@ import SalesOrderPickerPopup, { SalesOrderPickerTrigger, type SalesOrderPickerIt
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
@@ -195,6 +196,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const [params, setParams] = useSearchParams();
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
@@ -242,11 +244,19 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
     return { lineCount: rows.length, totalQty, subtotal, overStockCount };
   }, [newLines, variantMeta]);
 
-  const exportParams = useMemo(() => ({ ...filters, return_type: t.type }), [filters, t.type]);
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
+  const exportParams = useMemo(() => ({ ...filters, return_type: t.type, conditions: condParam }), [filters, t.type, condParam]);
   const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
   const canCreate = can(`${t.perm}.create`);
 
-  const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, page, page_size: 20 });
+  const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
   const status = detail?.status;
   const editable = editing === 'new' ? can(`${t.perm}.create`) : status === 'DRAFT' && can(`${t.perm}.update`);
@@ -474,13 +484,16 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
           )}
         </Space>
       )}>
-      <FilterBar placeholder={`Tìm số phiếu, chứng từ, ${t.partner.toLowerCase()}`}
+      <FilterBar search={filters.q as string | undefined} placeholder={`Tìm số phiếu, chứng từ, ${t.partner.toLowerCase()}`}
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+        <ListFilterTools module={`returns-${kind}`} tableKey="returns" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ReturnRow> tableKey="returns"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

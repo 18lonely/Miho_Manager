@@ -2,6 +2,7 @@ import {
   Children,
   Fragment,
   cloneElement,
+  createContext,
   isValidElement,
   useCallback,
   useEffect,
@@ -10,11 +11,14 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Badge, Button, Drawer, Input, Select, Tooltip, type InputRef } from 'antd';
+import { Badge, Button, Drawer, Input, Select, Tooltip } from 'antd';
 import { ArrowClockwise, CaretDown, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { useIsMobile } from '@/theme';
 
 const SELECT_ARROW = <CaretDown size={14} weight="regular" className="miho-select-arrow" aria-hidden="true" />;
+
+/** Vị trí gắn hàng chip lọc nâng cao trên FilterBar (cả desktop lẫn mobile). */
+export const FilterBarChipsContext = createContext<HTMLDivElement | null>(null);
 
 export interface ActiveFilterChip {
   key: string;
@@ -53,6 +57,9 @@ function countActiveChildren(children: ReactNode): number {
       count += 1;
     } else if (Array.isArray(value)) {
       if (value.some((v) => v != null && v !== '')) count += 1;
+    } else if (typeof value === 'object' && value !== null && 'conditions' in value) {
+      const conds = (value as { conditions?: unknown }).conditions;
+      if (Array.isArray(conds)) count += conds.length;
     } else if (value !== undefined && value !== null && value !== '') {
       count += 1;
     }
@@ -106,11 +113,16 @@ export default function FilterBar({
   const isMobile = useIsMobile();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
+  const [draft, setDraft] = useState(search ?? '');
+  const [chipsHost, setChipsHost] = useState<HTMLDivElement | null>(null);
   const spinTimerRef = useRef<number | null>(null);
-  const inputRef = useRef<InputRef>(null);
   const hasFilters = Children.toArray(children).some(Boolean);
   const filterCount = activeFilterCount ?? (activeFilters ? activeFilters.length : countActiveChildren(children));
   const enhancedChildren = enhanceFilterChildren(children);
+
+  useEffect(() => {
+    setDraft(search ?? '');
+  }, [search]);
 
   useEffect(() => {
     return () => {
@@ -134,16 +146,15 @@ export default function FilterBar({
   }, [onReload]);
 
   const triggerSearch = () => {
-    onSearch?.(inputRef.current?.input?.value ?? '');
+    onSearch?.(draft);
   };
 
   const searchInput = (className: string) => {
     if (hideSearch || !onSearch) return null;
     return (
       <Input
-        ref={inputRef}
         allowClear
-        defaultValue={search}
+        value={draft}
         placeholder={placeholder ?? 'Tìm theo mã, tên…'}
         className={className}
         prefix={
@@ -153,21 +164,18 @@ export default function FilterBar({
             aria-hidden="true"
           />
         }
-        onPressEnter={(e) => onSearch(e.currentTarget.value)}
+        onPressEnter={() => onSearch(draft)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && e.currentTarget.value) {
+          if (e.key === 'Escape' && draft) {
             e.preventDefault();
-            const nativeInput = inputRef.current?.input;
-            if (nativeInput) {
-              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-              setter?.call(nativeInput, '');
-              nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
-            }
+            setDraft('');
             onSearch('');
           }
         }}
         onChange={(e) => {
-          if (e.target.value === '') onSearch('');
+          const next = e.target.value;
+          setDraft(next);
+          if (next === '') onSearch('');
         }}
       />
     );
@@ -229,12 +237,14 @@ export default function FilterBar({
           )}
         </div>
         {activeChipsRow}
+        <div ref={setChipsHost} className="miho-filterbar-extra-chips" />
         {extra && <div className="miho-filterbar-mobile-extra">{extra}</div>}
         {hasFilters && (
           <Drawer
             placement="bottom"
             open={sheetOpen}
             onClose={() => setSheetOpen(false)}
+            forceRender
             height="auto"
             title={filterCount > 0 ? `Bộ lọc (${filterCount})` : 'Bộ lọc'}
             footer={
@@ -257,7 +267,9 @@ export default function FilterBar({
             }
           >
             <div className="miho-sheet-handle" />
-            <div className="miho-filterbar-sheet-body">{enhancedChildren}</div>
+            <FilterBarChipsContext.Provider value={chipsHost}>
+              <div className="miho-filterbar-sheet-body">{enhancedChildren}</div>
+            </FilterBarChipsContext.Provider>
           </Drawer>
         )}
       </div>
@@ -269,7 +281,9 @@ export default function FilterBar({
       <div className="miho-filterbar">
         <div className="miho-filterbar-controls">
           {searchInput('miho-filterbar-search')}
-          {enhancedChildren}
+          <FilterBarChipsContext.Provider value={chipsHost}>
+            {enhancedChildren}
+          </FilterBarChipsContext.Provider>
           {onReload && (
             <Tooltip title="Tải lại">
               <Button
@@ -285,6 +299,7 @@ export default function FilterBar({
         {extra && <div className="miho-filterbar-extra">{extra}</div>}
       </div>
       {activeChipsRow}
+      <div ref={setChipsHost} className="miho-filterbar-extra-chips" />
     </div>
   );
 }

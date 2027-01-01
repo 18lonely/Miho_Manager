@@ -30,6 +30,7 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::sales_orders::{can_access, event, refresh_payment};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
 use crate::state::AppState;
@@ -66,6 +67,8 @@ struct ListQuery {
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -128,7 +131,7 @@ async fn ensure_scope<'e>(db: impl sqlx::Executor<'e, Database = MySql>, user: &
     Ok(())
 }
 
-fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_scope(qb, user);
     if let Some(p) = q.partner_id {
@@ -159,6 +162,7 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser)
         .push_bind(p)
         .push(")))");
     }
+    list_filter::push(qb, "cod-settlements", q.conditions.as_deref(), user)
 }
 
 async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
@@ -168,7 +172,7 @@ async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32,
                 s.total_collected, s.total_fees, s.total_net, s.received_amount, s.status, s.note
            FROM cod_settlements s JOIN partners pt ON pt.id = s.partner_id",
     );
-    push_filter(&mut qb, q, user);
+    push_filter(&mut qb, q, user)?;
     qb.push(" ORDER BY s.doc_date DESC, s.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
 }
@@ -178,7 +182,7 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
     let paging = PageQuery { page: q.page, page_size: q.page_size };
     let mut qb =
         QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM cod_settlements s JOIN partners pt ON pt.id = s.partner_id");
-    push_filter(&mut qb, &q, &user);
+    push_filter(&mut qb, &q, &user)?;
     let (total,): (i64,) = qb.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, paging.size(), paging.offset()).await?;
     Ok(Json(Page::new(rows, total, &paging)))

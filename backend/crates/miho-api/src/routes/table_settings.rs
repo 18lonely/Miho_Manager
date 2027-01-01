@@ -75,6 +75,11 @@ fn validate(body: Value) -> Result<TableConfig, AppError> {
     Ok(cfg)
 }
 
+/// Kiểm và chuẩn hoá cấu hình cột để lưu (dùng chung với bộ lọc đã lưu).
+pub fn normalize(body: Value) -> Result<Value, AppError> {
+    serde_json::to_value(validate(body)?).map_err(|e| AppError::Internal(e.into()))
+}
+
 /// Mọi cài đặt bảng của người dùng: `{ khoá bảng: cấu hình }`.
 async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     let rows: Vec<(String, Value)> =
@@ -94,7 +99,7 @@ async fn save(
     if !valid_key(&key) {
         return Err(AppError::BadRequest("Khoá bảng không hợp lệ".into()).into());
     }
-    let cfg = serde_json::to_value(validate(body)?).map_err(|e| AppError::Internal(e.into()))?;
+    let cfg = normalize(body)?;
     sqlx::query(
         "INSERT INTO user_table_settings (user_id, table_key, config) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE config = VALUES(config)",

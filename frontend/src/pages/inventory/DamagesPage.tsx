@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space, Table, Tag, Tooltip,
   Typography,
@@ -18,6 +18,7 @@ import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import { LotSelect, SerialPick } from './StockDocumentsPage';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'DONE' | 'CANCELLED';
@@ -112,6 +113,7 @@ export default function DamagesPage() {
   const isMobile = !screens.md;
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReportDetail | null>(null);
@@ -143,7 +145,16 @@ export default function DamagesPage() {
     return v && v.tracking_type !== 'NONE';
   }), [lines, variants]);
 
-  const list = usePaged<ReportRow>('/damage-reports', { ...filters, page, page_size: 20 });
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+
+  const list = usePaged<ReportRow>('/damage-reports', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/damage-reports'] });
   const canExport = can('inventory.damage.view') && can('inventory.damage.export');
   const canCreate = can('inventory.damage.create');
@@ -258,7 +269,7 @@ export default function DamagesPage() {
           {canExport && (
             <ReportExportButton
               url="/damage-reports/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="hang-loi.xlsx"
               allowed={canExport}
             />
@@ -266,15 +277,19 @@ export default function DamagesPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, ghi chú" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="warehouses" placeholder="Kho" className="miho-w-180"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, warehouse_id: v }); setPage(1); }} />
         <Select allowClear placeholder="Cách xử lý" className="miho-w-160"
+          value={filters.disposition as Disposition | undefined}
           options={Object.entries(DISPOSITION).map(([value, d]) => ({ value, label: d.label }))}
           onChange={(v) => { setFilters({ ...filters, disposition: v }); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={Object.keys(STATUS).map((s) => ({ value: s, label: STATUS[s as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+        <ListFilterTools module="damage-reports" tableKey="damage-reports" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ReportRow> tableKey="damage-reports"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

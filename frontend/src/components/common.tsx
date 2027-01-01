@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ColorPicker, Select, Tag, type FormInstance } from 'antd';
 import { ArrowRight, CalendarBlank, CaretDown } from '@phosphor-icons/react';
@@ -76,23 +76,40 @@ interface RefSelectProps {
   params?: Record<string, unknown>;
   placeholder?: string;
   mode?: 'multiple';
+  maxCount?: number;
+  status?: 'error' | 'warning';
   disabled?: boolean;
   allowClear?: boolean;
   style?: React.CSSProperties;
   className?: string;
+  'aria-label'?: string;
 }
 
 const refOption = (o: OptionItem) => ({ value: o.id, label: o.name ? `${o.code} - ${o.name}` : o.code });
 
 /** Đối tác có thể rất nhiều nên máy chủ chỉ trả 50 dòng mỗi lần: gõ để tìm trên máy chủ, kèm đối tác đang chọn. */
-function PartnerSelect({ value, onChange, params, placeholder, disabled, allowClear = true, style, className }: RefSelectProps) {
+function PartnerSelect({
+  value, onChange, params, placeholder, mode, maxCount, status, disabled, allowClear = true, style, className, 'aria-label': ariaLabel,
+}: RefSelectProps) {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
+  const labelCacheRef = useRef<Map<number, { value: number; label: string }>>(new Map());
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), text ? 250 : 0);
     return () => clearTimeout(t);
   }, [text]);
-  const query = { ...params, ...(q ? { q } : typeof value === 'number' ? { include: value } : {}) };
+
+  const isMulti = mode === 'multiple';
+  const selectedIds = useMemo(() => {
+    if (Array.isArray(value)) return value.filter((x): x is number => typeof x === 'number');
+    return typeof value === 'number' ? [value] : [];
+  }, [value]);
+  const includeCsv = selectedIds.length > 0 ? selectedIds.join(',') : undefined;
+
+  const query = isMulti
+    ? { ...params, ...(q ? { q } : {}), ...(includeCsv ? { include: includeCsv } : {}) }
+    : { ...params, ...(q ? { q } : typeof value === 'number' ? { include: value } : {}) };
+
   const { data, isFetching } = useQuery({
     queryKey: ['options', 'partners', query],
     placeholderData: keepPreviousData,
@@ -100,6 +117,22 @@ function PartnerSelect({ value, onChange, params, placeholder, disabled, allowCl
     queryFn: async ({ signal }) =>
       (await api.get<{ items: OptionItem[] }>(optionsUrl('partners'), { params: query, signal })).data.items,
   });
+
+  const options = useMemo(() => {
+    const list = (data ?? []).map(refOption);
+    for (const opt of list) labelCacheRef.current.set(opt.value, opt);
+    if (!isMulti || selectedIds.length === 0) return list;
+    const seen = new Set(list.map((o) => o.value));
+    const extras: { value: number; label: string }[] = [];
+    for (const id of selectedIds) {
+      if (!seen.has(id)) {
+        const cached = labelCacheRef.current.get(id);
+        if (cached) extras.push(cached);
+      }
+    }
+    return extras.length > 0 ? [...extras, ...list] : list;
+  }, [data, isMulti, selectedIds]);
+
   return (
     <Select
       value={value ?? undefined}
@@ -107,21 +140,26 @@ function PartnerSelect({ value, onChange, params, placeholder, disabled, allowCl
       onSearch={setText}
       onOpenChange={(open) => { if (!open) setText(''); }}
       loading={isFetching}
+      mode={mode}
+      maxCount={maxCount}
+      maxTagCount={isMulti ? 'responsive' : undefined}
+      status={status}
       disabled={disabled}
       allowClear={allowClear}
       showSearch
       filterOption={false}
       suffixIcon={SELECT_SUFFIX_ICON}
       placeholder={placeholder ?? 'Chọn…'}
+      aria-label={ariaLabel}
       style={style}
       className={className}
-      options={(data ?? []).map(refOption)}
+      options={options}
     />
   );
 }
 
 function CatalogSelect({
-  catalog, value, onChange, params, placeholder, mode, disabled, allowClear = true, style, className,
+  catalog, value, onChange, params, placeholder, mode, maxCount, status, disabled, allowClear = true, style, className, 'aria-label': ariaLabel,
 }: RefSelectProps) {
   const { data, isLoading } = useOptions(catalog, params);
   return (
@@ -130,11 +168,15 @@ function CatalogSelect({
       onChange={(v) => onChange?.(v ?? null)}
       loading={isLoading}
       mode={mode}
+      maxCount={maxCount}
+      maxTagCount={mode === 'multiple' ? 'responsive' : undefined}
+      status={status}
       disabled={disabled}
       allowClear={allowClear}
       showSearch
       suffixIcon={SELECT_SUFFIX_ICON}
       placeholder={placeholder ?? 'Chọn…'}
+      aria-label={ariaLabel}
       optionFilterProp="label"
       style={style}
       className={className}

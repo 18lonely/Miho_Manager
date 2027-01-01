@@ -28,6 +28,7 @@ use crate::error::ApiResult;
 use crate::notify::{self, Note, Scope};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::stock_documents::{doc_datetime, insert_lines, push_warehouse_scope, warehouse_allowed, LineReq};
 use crate::state::AppState;
 
@@ -69,6 +70,8 @@ struct ListQuery {
     status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -93,7 +96,7 @@ const LIST_FROM: &str =
     " FROM purchase_orders po JOIN partners s ON s.id = po.supplier_id JOIN warehouses w ON w.id = po.warehouse_id
                  LEFT JOIN users u ON u.id = po.buyer_user_id";
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "po.warehouse_id");
     if let Some(s) = non_empty(q.q.as_deref()) {
@@ -129,6 +132,7 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND po.order_date <= ").push_bind(d);
     }
+    list_filter::push(qb, "purchase-orders", q.conditions.as_deref(), user)
 }
 
 async fn list_rows(
@@ -144,7 +148,7 @@ async fn list_rows(
                 (SELECT SUM(l.qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS ordered_qty,
                 (SELECT SUM(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = po.id) AS received_qty{LIST_FROM}"
     ));
-    push_filters(&mut qb, q, user);
+    push_filters(&mut qb, q, user)?;
     qb.push(" ORDER BY po.order_date DESC, po.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
@@ -157,7 +161,7 @@ async fn list(
     require_view(&user)?;
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){LIST_FROM}"));
-    push_filters(&mut c, &q, &user);
+    push_filters(&mut c, &q, &user)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))

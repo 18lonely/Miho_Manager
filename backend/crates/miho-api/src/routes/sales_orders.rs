@@ -38,6 +38,7 @@ use crate::notify::{self, Note, Scope};
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, AllocReq, VoucherReq};
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::price_lists::resolve_price;
 use crate::routes::stock_documents::{insert_lines, push_warehouse_scope, vn_day_start, warehouse_allowed, LineReq};
 use crate::state::AppState;
@@ -103,6 +104,8 @@ struct ListQuery {
     payment_status: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -128,7 +131,12 @@ struct ListRow {
 }
 
 /// `customers`: id KH có tên khớp ô tìm (tra trước trên bảng đối tác, để MySQL gộp được các index khi lọc đơn).
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser, customers: &[u64]) {
+fn push_filters(
+    qb: &mut QueryBuilder<'_, MySql>,
+    q: &ListQuery,
+    user: &AuthUser,
+    customers: &[u64],
+) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "so.warehouse_id");
     if user.authz.data_scope == DataScope::Own {
@@ -189,6 +197,7 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND so.order_date < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
+    list_filter::push(qb, "sales-orders", q.conditions.as_deref(), user)
 }
 
 /// Id khách hàng có tên khớp ô tìm.
@@ -220,7 +229,7 @@ async fn list_rows(
                 so.payment_status, so.approval_status, so.collection_method, so.total_amount, so.paid_amount, so.tracking_no
          FROM (SELECT so.id FROM sales_orders so",
     );
-    push_filters(&mut qb, q, user, customers);
+    push_filters(&mut qb, q, user, customers)?;
     qb.push(" ORDER BY so.order_date DESC, so.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") p JOIN sales_orders so ON so.id = p.id JOIN partners c ON c.id = so.customer_id
@@ -241,7 +250,7 @@ async fn list(
     let customers = customer_ids(&state, &q).await?;
     // Bộ lọc chỉ đụng cột của `sales_orders` nên câu đếm và câu lấy id trang không join bảng tên.
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM sales_orders so");
-    push_filters(&mut c, &q, &user, &customers);
+    push_filters(&mut c, &q, &user, &customers)?;
     c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, &customers, pq.size(), pq.offset()).await?;

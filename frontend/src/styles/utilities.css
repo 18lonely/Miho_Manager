@@ -824,6 +824,15 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.miho-filterbar-wrap > .miho-filterbar {
+  margin-bottom: 0;
+}
+
+.miho-filterbar-extra-chips:empty {
+  display: none;
 }
 
 .miho-filterbar-chips {

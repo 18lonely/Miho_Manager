@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Popconfirm, Radio, Row,
   Select, Space, Table, Tabs, Tag, Tooltip, Typography,
@@ -25,6 +25,7 @@ import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
+import ListFilterTools, { conditionsQuery, splitCsv, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
@@ -461,6 +462,7 @@ export default function SalesOrdersPage() {
   // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -500,15 +502,24 @@ export default function SalesOrdersPage() {
     return map;
   }, [lines]);
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setRange(v.range ?? null);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
   const exportParams = useMemo(
-    () => ({ ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE) }),
-    [filters, range],
+    () => ({ ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam }),
+    [filters, range, condParam],
   );
   const canExport = can('sales.order.view') && can('sales.order.export');
   const canCreate = can('sales.order.create');
 
   const list = usePaged<SoRow>('/sales-orders', {
-    ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), page, page_size: 20,
+    ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/sales-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
@@ -865,20 +876,26 @@ export default function SalesOrdersPage() {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm mã đơn, KH, SĐT, vận đơn"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
       >
         <RefSelect catalog="partners" params={{ kind: 'customer' }} placeholder="Khách hàng" className="miho-w-160"
+          value={filters.customer_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, customer_id: v })); setPage(1); }} />
         <RefSelect catalog="sales-channels" placeholder="Kênh bán" className="miho-w-140"
+          value={filters.channel_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, channel_id: v })); setPage(1); }} />
         <RefSelect catalog="warehouses" placeholder="Kho xuất" className="miho-w-140"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
         <Select mode="multiple" allowClear placeholder="Trạng thái" className="miho-w-160" options={statusOptions}
+          value={splitCsv(filters.status)}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
         <ResponsiveRangePicker allowClear value={range}
           onChange={(v) => { setRange(v); setPage(1); }} />
+        <ListFilterTools module="sales-orders" tableKey="sales-orders" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<SoRow> tableKey="sales-orders"
         defaultHidden={['tracking_no', 'salesperson_name']}

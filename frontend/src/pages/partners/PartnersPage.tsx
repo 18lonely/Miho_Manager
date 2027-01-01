@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { App, Button, Card, Checkbox, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Tooltip } from 'antd';
 import { IdentificationCard, Plus, Storefront, Tag as TagIcon, Trash, Truck, UsersThree } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import ImportExcel from '@/components/ImportExcel';
 import PartnerDetail from './PartnerDetail';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 export type PartnerKind = 'customer' | 'supplier' | 'collector';
@@ -53,6 +54,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -63,11 +65,19 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const isCustomer = Form.useWatch('is_customer', form);
   const isSupplier = Form.useWatch('is_supplier', form);
 
-  const exportParams = useMemo(() => ({ kind, ...filters }), [kind, filters]);
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
+  const exportParams = useMemo(() => ({ kind, ...filters, conditions: condParam }), [kind, filters, condParam]);
   const canExport = can(`${cfg.perm}.view`) && can(`${cfg.perm}.export`);
   const canCreate = can(`${cfg.perm}.create`);
 
-  const list = usePaged<PartnerRow>('/partners', { kind, ...filters, page, page_size: pageSize });
+  const list = usePaged<PartnerRow>('/partners', { kind, ...filters, conditions: condParam, page, page_size: pageSize });
   const reload = () => {
     qc.invalidateQueries({ queryKey: ['paged', '/partners'] });
     qc.invalidateQueries({ queryKey: ['partner', kind] });
@@ -145,27 +155,36 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm mã, tên, SĐT, MST"
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
       >
-        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120"
+          value={filters.status as string | undefined}
+          onChange={(v) => setFilter('status', v)}
           options={[{ value: 'ACTIVE', label: 'Hoạt động' }, { value: 'INACTIVE', label: 'Ngưng' }]} />
         {kind === 'customer' && (
           <>
             <LookupSelect type="CUSTOMER_TYPE" placeholder="Loại khách hàng" className="miho-w-160"
+              value={filters.customer_type_id as number | null | undefined}
               onChange={(v) => setFilter('customer_type_id', v)} />
             {!ownScope && (
               <RefSelect catalog="users" placeholder="NV phụ trách" className="miho-w-160"
+                value={filters.owner_user_id as number | null | undefined}
                 onChange={(v) => setFilter('owner_user_id', v)} />
             )}
           </>
         )}
         {kind === 'supplier' && (
           <LookupSelect type="SUPPLIER_GROUP" placeholder="Nhóm NCC" className="miho-w-160"
+            value={filters.supplier_group_id as number | null | undefined}
             onChange={(v) => setFilter('supplier_group_id', v)} />
         )}
-        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" className="miho-w-120" onChange={(v) => setFilter('tag_id', v)} />
+        <LookupSelect type="PARTNER_TAG" placeholder="Nhãn" className="miho-w-120"
+          value={filters.tag_id as number | null | undefined}
+          onChange={(v) => setFilter('tag_id', v)} />
+        <ListFilterTools module={`partners-${kind}`} tableKey={`partners-${kind}`} value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<PartnerRow> tableKey={`partners-${kind}`}
         rowKey="id"

@@ -225,6 +225,7 @@ pub const FEATURES: &[FeatureDef] = &[
     ("admin", "role", "Vai trò & phân quyền", CRUD),
     ("admin", "setting", "Cấu hình hệ thống", &[("view", "Xem"), ("update", "Sửa")]),
     ("admin", "print_template", "Mẫu in", CRUD),
+    ("admin", "saved_view", "Bộ lọc đã lưu", &[("share", "Chia sẻ cho vai trò")]),
     ("admin", "notification", "Thông báo & Zalo bot", CRUD),
     ("admin", "mcp", "Kết nối AI (MCP)", CRUD),
     // Giám sát

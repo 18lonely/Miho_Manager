@@ -20,6 +20,7 @@ use crate::common::{like_pattern, non_empty, Page, PageQuery};
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, date, num, opt, stock_status, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start, warehouse_allowed};
 use crate::state::AppState;
 
@@ -43,6 +44,8 @@ struct BalanceQuery {
     alert: Option<String>,
     #[serde(default)]
     include_zero: bool,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -99,7 +102,12 @@ struct BalanceItem {
 pub const WH_GOOD: &str = "(SELECT SUM(b2.qty_on_hand) FROM stock_balances b2
      WHERE b2.variant_id = b.variant_id AND b2.warehouse_id = b.warehouse_id AND b2.stock_status = 'GOOD')";
 
-fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user: &AuthUser, today: NaiveDate) {
+fn push_balance_filters(
+    qb: &mut QueryBuilder<'_, MySql>,
+    q: &BalanceQuery,
+    user: &AuthUser,
+    today: NaiveDate,
+) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     push_warehouse_scope(qb, user, "b.warehouse_id");
     if let Some(s) = non_empty(q.q.as_deref()) {
@@ -138,6 +146,7 @@ fn push_balance_filters(qb: &mut QueryBuilder<'_, MySql>, q: &BalanceQuery, user
     if !q.include_zero && q.alert.as_deref() != Some("low") {
         qb.push(" AND b.qty_on_hand > 0");
     }
+    list_filter::push(qb, "stock-balances", q.conditions.as_deref(), user)
 }
 
 /// Đơn giá tồn của dòng số dư `b`: FIFO theo các lớp còn lại (của chính lô nếu có lô); bình quân theo số dư giá trị SKU.
@@ -179,7 +188,7 @@ async fn list_rows(
                 b.qty_on_hand, b.qty_reserved, ms.min_qty, {WH_GOOD} AS wh_good_qty, p.expiry_warning_days,
                 CAST({cost_expr} AS DECIMAL(19,4)) AS unit_cost{BALANCE_FROM}"
     ));
-    push_balance_filters(&mut qb, q, user, today);
+    push_balance_filters(&mut qb, q, user, today)?;
     qb.push(" ORDER BY v.sku, w.code, lo.exp_date, b.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<BalanceRow>().fetch_all(&state.db).await?)
 }
@@ -194,7 +203,7 @@ async fn balances(
     let today = vn_date(Utc::now());
 
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){BALANCE_FROM}"));
-    push_balance_filters(&mut c, &q, &user, today);
+    push_balance_filters(&mut c, &q, &user, today)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;

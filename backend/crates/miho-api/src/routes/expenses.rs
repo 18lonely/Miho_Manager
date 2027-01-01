@@ -29,6 +29,7 @@ use crate::common::{like_pattern, log_change, non_empty, require_version, Page, 
 use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{cancel_in_tx, create_in_tx, VoucherReq};
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::state::AppState;
 
 type Tx<'a> = Transaction<'a, MySql>;
@@ -57,6 +58,8 @@ struct ListQuery {
     department_id: Option<u64>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -92,7 +95,7 @@ const ROW_SQL: &str = "SELECT x.id, x.code, x.expense_date, c.name AS category_n
    LEFT JOIN partners p ON p.id = x.partner_id
    LEFT JOIN cash_vouchers v ON v.id = x.cash_voucher_id";
 
-fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
+fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE 1 = 1");
     if let Some(s) = non_empty(q.status.as_deref()) {
         qb.push(" AND x.status = ").push_bind(s.to_string());
@@ -121,6 +124,7 @@ fn push_filter(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery) {
         qb.push(" OR x.invoice_no LIKE ").push_bind(p.clone());
         qb.push(" OR p.name LIKE ").push_bind(p).push(")");
     }
+    list_filter::push(qb, "expenses", q.conditions.as_deref(), user)
 }
 
 #[derive(Serialize)]
@@ -133,9 +137,9 @@ struct ListOut {
     sum_total: Decimal,
 }
 
-async fn list_rows(state: &AppState, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
+async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
     let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
-    push_filter(&mut qb, q);
+    push_filter(&mut qb, q, user)?;
     qb.push(" ORDER BY x.expense_date DESC, x.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
 }
@@ -149,16 +153,16 @@ async fn list(State(state): State<AppState>, user: AuthUser, Query(q): Query<Lis
                 COALESCE(SUM(IF(x.status <> 'CANCELLED', x.total_amount, 0)), 0)
            FROM expenses x JOIN expense_categories c ON c.id = x.category_id LEFT JOIN partners p ON p.id = x.partner_id",
     );
-    push_filter(&mut qb, &q);
+    push_filter(&mut qb, &q, &user)?;
     let (total, sum_amount, sum_vat, sum_total): (i64, Decimal, Decimal, Decimal) =
         qb.build_query_as().fetch_one(&state.db).await?;
-    let rows = list_rows(&state, &q, paging.size(), paging.offset()).await?;
+    let rows = list_rows(&state, &user, &q, paging.size(), paging.offset()).await?;
     Ok(Json(ListOut { page: Page::new(rows, total, &paging), sum_amount, sum_vat, sum_total }))
 }
 
 async fn export(State(state): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> ApiResult<Response> {
     let names = list_export::begin(&state, &user, "expense.expense").await?;
-    let rows = list_rows(&state, &q, EXPORT_MAX + 1, 0).await?;
+    let rows = list_rows(&state, &user, &q, EXPORT_MAX + 1, 0).await?;
     let lines = rows
         .into_iter()
         .map(|r| {

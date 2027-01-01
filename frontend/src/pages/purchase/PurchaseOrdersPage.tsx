@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Grid, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Tooltip, Typography,
@@ -18,6 +18,7 @@ import AttachmentsPanel from '@/components/AttachmentsPanel';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
+import ListFilterTools, { conditionsQuery, splitCsv, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 const PartnerDetail = lazy(() => import('@/pages/partners/PartnerDetail'));
@@ -245,6 +246,7 @@ export default function PurchaseOrdersPage() {
   const [form] = Form.useForm();
   const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -273,10 +275,19 @@ export default function PurchaseOrdersPage() {
   const lineCount = lines?.length ?? 0;
   const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
   const canExport = can('purchase.order.view') && can('purchase.order.export');
   const canCreate = can('purchase.order.create');
 
-  const list = usePaged<PoRow>('/purchase-orders', { ...filters, page, page_size: 20 });
+  const list = usePaged<PoRow>('/purchase-orders', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/purchase-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
   const editable = (status === 'DRAFT' || status === 'PENDING_APPROVAL')
@@ -411,7 +422,7 @@ export default function PurchaseOrdersPage() {
           {canExport && (
             <ReportExportButton
               url="/purchase-orders/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="don-mua-hang.xlsx"
               allowed={canExport}
             />
@@ -421,16 +432,21 @@ export default function PurchaseOrdersPage() {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm số đơn, tên NCC"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
       >
         <RefSelect catalog="partners" params={{ kind: 'supplier' }} placeholder="Nhà cung cấp" className="miho-w-200"
+          value={filters.supplier_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, supplier_id: v })); setPage(1); }} />
         <RefSelect catalog="warehouses" placeholder="Kho nhận" className="miho-w-140"
+          value={filters.warehouse_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, warehouse_id: v })); setPage(1); }} />
         <Select mode="multiple" allowClear placeholder="Trạng thái" className="miho-w-180" options={statusOptions}
+          value={splitCsv(filters.status)}
           onChange={(v: string[]) => { setFilters((f) => ({ ...f, status: v.join(',') })); setPage(1); }} />
+        <ListFilterTools module="purchase-orders" tableKey="purchase-orders" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<PoRow> tableKey="purchase-orders"
         rowKey="id"

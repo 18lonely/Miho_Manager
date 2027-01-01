@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space,
   Tag, Typography,
@@ -16,6 +16,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -90,17 +91,34 @@ export default function ExpensesPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ExpDetail | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setRange(v.range ?? null);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(
+    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam }),
+    [filters, range, condParam],
+  );
+
   const canExport = can('expense.expense.view') && can('expense.expense.export');
   const canCreate = can('expense.expense.create');
 
-  const list = usePaged<ExpRow>('/expenses', { ...filters, page, page_size: 20 });
+  const list = usePaged<ExpRow>('/expenses', {
+    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, page, page_size: 20,
+  });
   const sums = list.data as unknown as ExpList | undefined;
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/expenses'] });
   const editable = editing === 'new' ? can('expense.expense.create') : detail?.status === 'DRAFT' && can('expense.expense.update');
@@ -179,7 +197,7 @@ export default function ExpensesPage() {
           {canExport && (
             <ReportExportButton
               url="/expenses/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="chi-phi-hoat-dong.xlsx"
               allowed={canExport}
             />
@@ -187,15 +205,24 @@ export default function ExpensesPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Thêm chi phí</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, diễn giải, HĐ, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
-        <ResponsiveRangePicker allowClear
-          onChange={(r) => { setFilters({ ...filters, from: r?.[0]?.format('YYYY-MM-DD'), to: r?.[1]?.format('YYYY-MM-DD') }); setPage(1); }} />
-        <RefSelect catalog="expense-categories" placeholder="Danh mục" className="miho-w-160" onChange={(v) => setFilter('category_id', v)} />
-        <RefSelect catalog="departments" placeholder="Bộ phận" className="miho-w-140" onChange={(v) => setFilter('department_id', v)} />
-        <Select allowClear placeholder="Hình thức" className="miho-w-140" onChange={(v) => setFilter('settle_mode', v)}
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, diễn giải, HĐ, NCC" onSearch={(q) => setFilter('q', q)} onReload={reload}>
+        <ResponsiveRangePicker allowClear value={range}
+          onChange={(r) => { setRange(r); setPage(1); }} />
+        <RefSelect catalog="expense-categories" placeholder="Danh mục" className="miho-w-160"
+          value={filters.category_id as number | null | undefined}
+          onChange={(v) => setFilter('category_id', v)} />
+        <RefSelect catalog="departments" placeholder="Bộ phận" className="miho-w-140"
+          value={filters.department_id as number | null | undefined}
+          onChange={(v) => setFilter('department_id', v)} />
+        <Select allowClear placeholder="Hình thức" className="miho-w-140"
+          value={filters.settle_mode as Mode | undefined}
+          onChange={(v) => setFilter('settle_mode', v)}
           options={Object.entries(MODE).map(([value, label]) => ({ value, label }))} />
-        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('status', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120"
+          value={filters.status as Status | undefined}
+          onChange={(v) => setFilter('status', v)}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]} />
+        <ListFilterTools module="expenses" tableKey="expenses" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ExpRow> tableKey="expenses"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   App, Button, Card, Checkbox, Col, Form, Image, Input, InputNumber, Popconfirm, Radio, Row, Select,
   Space, Switch, Table, Tag, Tooltip, Typography,
@@ -15,6 +15,7 @@ import DataTable from '@/components/DataTable';
 import LazyImage from '@/components/ui/LazyImage';
 import CrudPopup from '@/components/ui/CrudPopup';
 import FormSection from '@/components/ui/FormSection';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 import { useIsMobile } from '@/theme';
 
@@ -82,6 +83,7 @@ export default function ProductsPage() {
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -92,10 +94,19 @@ export default function ProductsPage() {
   const attributes = Form.useWatch('attributes', form) as { name?: string; values?: string[] }[] | undefined;
   const images = (Form.useWatch('images', form) as ImageItem[] | undefined) ?? [];
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
   const canExport = can('product.product.view') && can('product.product.export');
   const canCreate = can('product.product.create');
 
-  const list = usePaged<ProductListItem>('/products', { ...filters, page, page_size: pageSize });
+  const list = usePaged<ProductListItem>('/products', { ...filters, conditions: condParam, page, page_size: pageSize });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/products'] });
   const editable = editing === 'new' ? can('product.product.create') : can('product.product.update');
 
@@ -200,7 +211,7 @@ export default function ProductsPage() {
           {canExport && (
             <ReportExportButton
               url="/products/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="san-pham.xlsx"
               allowed={canExport}
             />
@@ -210,19 +221,29 @@ export default function ProductsPage() {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm mã, tên, SKU, barcode"
         onSearch={(q) => setFilter('q', q)}
         onReload={() => list.refetch()}
       >
         <RefSelect catalog="product-categories" placeholder="Danh mục" className="miho-w-140"
+          value={filters.category_id as number | null | undefined}
           onChange={(v) => setFilter('category_id', v)} />
-        <LookupSelect type="BRAND" placeholder="Thương hiệu" className="miho-w-140" onChange={(v) => setFilter('brand_id', v)} />
+        <LookupSelect type="BRAND" placeholder="Thương hiệu" className="miho-w-140"
+          value={filters.brand_id as number | null | undefined}
+          onChange={(v) => setFilter('brand_id', v)} />
         <Select allowClear placeholder="Kiểu theo dõi" className="miho-w-140" options={TRACKING}
+          value={filters.tracking_type as Tracking | undefined}
           onChange={(v) => setFilter('tracking_type', v)} />
-        <Select allowClear placeholder="Trạng thái" className="miho-w-120" onChange={(v) => setFilter('is_active', v)}
+        <Select allowClear placeholder="Trạng thái" className="miho-w-120"
+          value={filters.is_active as boolean | undefined}
+          onChange={(v) => setFilter('is_active', v)}
           options={[{ value: true, label: 'Đang bán' }, { value: false, label: 'Ngưng bán' }]} />
-        <Select allowClear placeholder="Ảnh" className="miho-w-120" onChange={(v) => setFilter('has_image', v)}
+        <Select allowClear placeholder="Ảnh" className="miho-w-120"
+          value={filters.has_image as boolean | undefined}
+          onChange={(v) => setFilter('has_image', v)}
           options={[{ value: true, label: 'Có ảnh' }, { value: false, label: 'Chưa có ảnh' }]} />
+        <ListFilterTools module="products" tableKey="products" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ProductListItem> tableKey="products"
         rowKey="id"

@@ -732,6 +732,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `24-search` | Tìm kiếm Ctrl+K: đối tác, sản phẩm, 14 loại chứng từ; quyền và phạm vi kho; bàn phím, mở thẳng chi tiết, mạng chậm / lỗi |
 | `25-operations` | Xử lý đơn & giao hàng, hiệu suất nhân viên / bộ phận: tự tính lại từ lịch sử từng đơn rồi đối chiếu, khớp báo cáo Bán hàng, Chi phí, Tổng quan; quyền, Excel, giao diện |
 | `27-print` | Mẫu in xếp theo khối: mẫu gốc mọi loại phiếu, dựng trang (thoát HTML, ẩn hiện, sang trang, K80), API và quyền, nút In dùng mẫu mặc định / mẫu gốc, màn thiết kế |
+| `26-list-filter` | Bộ lọc nâng cao: mọi trường của 19 danh sách (phép lọc bù nhau cộng lại bằng tổng), đối chiếu tự lọc, Excel, quyền và phạm vi kho; bộ lọc đã lưu: mặc định, chia sẻ theo vai trò; giao diện 18 màn |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 
@@ -748,7 +749,7 @@ Cũng 30/12: ô chọn đối tác chỉ lọc trong 50 đối tác đầu theo 
 ### 17.5 Quan sát khác khi chạy (chưa có test riêng)
 
 - **Cấu hình**: lưu một thẻ làm các thẻ khác nạp lại giá trị trên máy chủ, nên phần đang sửa dở ở thẻ khác (chưa lưu) bị mất.
-- **Ô chọn trong popup** (đã sửa 01/01/2027, test TC-PRD-07b): bấm ô chọn trong lúc popup còn đang phóng to thì danh sách thả xuống chỉ rộng ~35px. Popup nay mở bằng hiện dần.
+- **Ô chọn trong popup** (đã sửa 01/01/2027, test TC-PRD-07b): bấm ô chọn trong lúc popup còn đang phóng to thì danh sách thả xuống chỉ rộng ~35px. Popup nay mở bằng hiện dần. Cùng chỗ: mở popup con khi popup ngoài chưa mở xong thì popup ngoài giành lại focus, danh sách đang mở tự đóng; nay popup chưa nhận bấm cho tới khi mở xong (150 ms).
 - **Mở chứng từ không có quyền bằng URL** (`?open=<id>` của kho khác): không lộ dữ liệu, nhưng app không báo gì (lỗi API bị nuốt).
 - **Quy tắc IP**: tạo được nhiều quy tắc trùng cùng một IP / CIDR.
 - **Số liệu kế toán có phần lẻ đồng**: phân bổ chi phí mua hàng không chia hết (vd 60.000 cho 7 đơn vị) để lại số lẻ như 132.857,1 trên TK 1562 / 156 / 632. Sổ vẫn cân; cần kế toán xác nhận có làm tròn tới đồng hay không.

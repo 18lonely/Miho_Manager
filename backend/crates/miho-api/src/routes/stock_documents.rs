@@ -25,6 +25,7 @@ use crate::common::{like_pattern, log_change, non_empty, prefix_pattern, require
 use crate::error::ApiResult;
 use crate::routes::files::{thumb_url, VARIANT_IMAGE_FILE_ID_SQL};
 use crate::routes::list_export::{self, num, opt, text, time, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -97,6 +98,8 @@ struct ListQuery {
     reason_id: Option<u64>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -127,7 +130,12 @@ pub fn doc_types(dir: Direction) -> &'static [&'static str] {
     }
 }
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, dir: Direction, user: &AuthUser) {
+fn push_filters(
+    qb: &mut QueryBuilder<'_, MySql>,
+    q: &ListQuery,
+    dir: Direction,
+    user: &AuthUser,
+) -> Result<(), AppError> {
     qb.push(" WHERE d.doc_type IN (");
     let mut sep = qb.separated(", ");
     for t in doc_types(dir) {
@@ -158,6 +166,11 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, dir: Direction,
     if let Some(d) = q.to {
         qb.push(" AND d.doc_date < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
+    let key = match dir {
+        Direction::In => "stock-documents-receipt",
+        Direction::Out => "stock-documents-issue",
+    };
+    list_filter::push(qb, key, q.conditions.as_deref(), user)
 }
 
 /// Giá trị / giá vốn phiếu xuất chỉ hiện với quyền xem giá trị tồn; phiếu nhập hiện giá nhập.
@@ -181,7 +194,7 @@ async fn list_rows(
                 r.code AS reversal_of_code, d.note, u.full_name AS created_by_name
            FROM (SELECT d.id FROM stock_documents d",
     );
-    push_filters(&mut qb, q, dir, user);
+    push_filters(&mut qb, q, dir, user)?;
     qb.push(" ORDER BY d.doc_date DESC, d.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") pg JOIN stock_documents d ON d.id = pg.id
@@ -208,7 +221,7 @@ async fn list(
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     // Đếm có trần (§3.5 đặc tả); bộ lọc chỉ đụng cột của `stock_documents`.
     let mut c = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM (SELECT 1 FROM stock_documents d");
-    push_filters(&mut c, &q, dir, &user);
+    push_filters(&mut c, &q, dir, &user)?;
     c.push(" LIMIT ").push_bind(COUNT_CAP + 1).push(") t");
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
 

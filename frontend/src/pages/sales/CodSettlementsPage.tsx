@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select, Space,
   Table, Tag, Typography,
@@ -14,6 +14,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'CONFIRMED' | 'RECEIVED' | 'CANCELLED';
@@ -123,6 +124,7 @@ export default function CodSettlementsPage() {
   const [form] = Form.useForm();
   const [receiveForm] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -131,7 +133,16 @@ export default function CodSettlementsPage() {
   const [receiving, setReceiving] = useState(false);
   const [reason, setReason] = useState('');
 
-  const list = usePaged<Row>('/cod-settlements', { ...filters, page, page_size: 20 });
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+
+  const list = usePaged<Row>('/cod-settlements', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cod-settlements'] });
   const canExport = can('sales.cod.view') && can('sales.cod.export');
   const canCreate = can('sales.cod.create');
@@ -255,7 +266,7 @@ export default function CodSettlementsPage() {
           {canExport && (
             <ReportExportButton
               url="/cod-settlements/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="doi-soat-cod.xlsx"
               allowed={canExport}
             />
@@ -263,13 +274,16 @@ export default function CodSettlementsPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, bảng kê, vận đơn"
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, bảng kê, vận đơn"
         onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <RefSelect catalog="partners" params={{ kind: 'receivable' }} placeholder="ĐVVC / sàn" className="miho-w-220"
+          value={filters.partner_id as number | null | undefined}
           onChange={(v) => { setFilters({ ...filters, partner_id: v ?? undefined }); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={Object.keys(STATUS).map((k) => ({ value: k, label: STATUS[k as Status] }))}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+        <ListFilterTools module="cod-settlements" tableKey="cod-settlements" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<Row> tableKey="cod-settlements"
         defaultHidden={['partner_statement_no', 'note']}

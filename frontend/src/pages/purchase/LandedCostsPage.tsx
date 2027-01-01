@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Row, Select, Space,
   Table, Tag, Typography,
@@ -14,6 +14,7 @@ import { FilterBar, LookupSelect, RefSelect, applyFormErrors, fmtDateTime, fmtNu
 import { ProductLineCell } from '@/components/ProductPickerPopup';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type Status = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -96,6 +97,7 @@ export default function LandedCostsPage() {
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<LcDetail | null>(null);
@@ -103,7 +105,16 @@ export default function LandedCostsPage() {
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 
-  const list = usePaged<LcRow>('/landed-costs', { ...filters, page, page_size: 20 });
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+
+  const list = usePaged<LcRow>('/landed-costs', { ...filters, conditions: condParam, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/landed-costs'] });
   const canExport = can('purchase.landed_cost.view') && can('purchase.landed_cost.export');
   const canCreate = can('purchase.landed_cost.create');
@@ -183,7 +194,7 @@ export default function LandedCostsPage() {
           {canExport && (
             <ReportExportButton
               url="/landed-costs/export"
-              params={filters}
+              params={exportParams}
               fallbackFilename="chi-phi-mua-hang.xlsx"
               allowed={canExport}
             />
@@ -191,10 +202,12 @@ export default function LandedCostsPage() {
           {canCreate && <Button type="primary" icon={<Plus />} onClick={() => open('new')}>Tạo phiếu</Button>}
         </Space>
       )}>
-      <FilterBar placeholder="Tìm số phiếu, phiếu nhập, NCC" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
+      <FilterBar search={filters.q as string | undefined} placeholder="Tìm số phiếu, phiếu nhập, NCC" onSearch={(q) => { setFilters({ ...filters, q }); setPage(1); }} onReload={reload}>
         <Select allowClear placeholder="Trạng thái" className="miho-w-160"
+          value={filters.status as Status | undefined}
           options={[{ value: 'DRAFT', label: 'Nháp' }, { value: 'POSTED', label: 'Đã ghi sổ' }, { value: 'CANCELLED', label: 'Đã huỷ' }]}
           onChange={(v) => { setFilters({ ...filters, status: v }); setPage(1); }} />
+        <ListFilterTools module="landed-costs" tableKey="landed-costs" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<LcRow> tableKey="landed-costs"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

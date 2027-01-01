@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Row, Select,
   Space, Table, Tag, Typography,
@@ -16,6 +16,7 @@ import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDate
 import { cashVoucherData, printDocument, printError } from '@/print';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
+import ListFilterTools, { conditionsQuery, type Condition, type FilterValue } from '@/components/filters/ListFilterTools';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
 
 type VType = 'RECEIPT' | 'PAYMENT' | 'TRANSFER';
@@ -117,6 +118,7 @@ export default function CashVouchersPage() {
   // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [conditions, setConditions] = useState<Condition[]>([]);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | VType | null>(null);
   const [detail, setDetail] = useState<Voucher | null>(null);
@@ -145,15 +147,24 @@ export default function CashVouchersPage() {
     })).data.items,
   });
 
+  const condParam = conditionsQuery(conditions);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const handleApplyFilter = useCallback((v: FilterValue) => {
+    setFilters(v.basic);
+    setRange(v.range ?? null);
+    setConditions(v.conditions);
+    setPage(1);
+  }, []);
+
   const exportParams = useMemo(
-    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD') }),
-    [filters, range],
+    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam }),
+    [filters, range, condParam],
   );
   const canExport = can('cash.voucher.view') && can('cash.voucher.export');
   const canCreate = can('cash.voucher.create');
 
   const list = usePaged<VoucherRow>('/cash-vouchers', {
-    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), page, page_size: 20,
+    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cash-vouchers'] });
 
@@ -262,20 +273,25 @@ export default function CashVouchersPage() {
       )}
     >
       <FilterBar
+        search={filters.q as string | undefined}
         placeholder="Tìm số phiếu, lý do"
         onSearch={(q) => { setFilters((f) => ({ ...f, q })); setPage(1); }}
         onReload={() => list.refetch()}
       >
         <Select allowClear placeholder="Loại phiếu" className="miho-w-120"
+          value={filters.voucher_type as VType | undefined}
           options={(Object.keys(TYPE_LABEL) as VType[]).map((k) => ({ value: k, label: TYPE_LABEL[k] }))}
           onChange={(v) => { setFilters((f) => ({ ...f, voucher_type: v })); setPage(1); }} />
         <RefSelect catalog="cash-accounts" placeholder="Quỹ" className="miho-w-160"
+          value={filters.cash_account_id as number | null | undefined}
           onChange={(v) => { setFilters((f) => ({ ...f, cash_account_id: v })); setPage(1); }} />
         <Select allowClear placeholder="Trạng thái" className="miho-w-120"
+          value={filters.status as string | undefined}
           options={Object.entries(STATUS).map(([k, [, l]]) => ({ value: k, label: l }))}
           onChange={(v) => { setFilters((f) => ({ ...f, status: v })); setPage(1); }} />
         <ResponsiveRangePicker allowClear value={range}
           onChange={(r) => { setRange(r); setPage(1); }} />
+        <ListFilterTools module="cash-vouchers" tableKey="cash-vouchers" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<VoucherRow> tableKey="cash-vouchers"
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}

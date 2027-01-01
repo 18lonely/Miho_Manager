@@ -45,6 +45,7 @@ use crate::error::ApiResult;
 use crate::routes::cash_vouchers::{create_in_tx, AllocReq, VoucherReq};
 use crate::routes::files::thumb_url;
 use crate::routes::list_export::{self, date, num, opt, text, Line, EXPORT_MAX};
+use crate::routes::list_filter;
 use crate::routes::sales_orders::{
     cancel_exchange_order, create_exchange_order, price_exchange, refresh_payment, ExchangeLine,
 };
@@ -109,6 +110,8 @@ struct ListQuery {
     partner_id: Option<u64>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    /// Bộ lọc nâng cao (JSON), xem `list_filter`.
+    conditions: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -143,7 +146,7 @@ const ORIGIN_JOIN: &str = " LEFT JOIN sales_orders so ON r.origin_type = 'SO' AN
                             LEFT JOIN stock_documents sd ON r.origin_type = 'RECEIPT' AND sd.id = r.origin_id
                             LEFT JOIN sales_orders xo ON xo.id = r.exchange_order_id";
 
-fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) {
+fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser) -> Result<(), AppError> {
     qb.push(" WHERE r.return_type = ").push_bind(q.return_type.clone());
     match user.authz.data_scope {
         DataScope::All => {}
@@ -191,6 +194,12 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND r.created_at < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
+    let key = match q.return_type.as_str() {
+        SUPPLIER => "returns-supplier",
+        EXCHANGE => "returns-exchange",
+        _ => "returns-customer",
+    };
+    list_filter::push(qb, key, q.conditions.as_deref(), user)
 }
 
 async fn list_rows(
@@ -207,7 +216,7 @@ async fn list_rows(
                 u.full_name AS created_by_name
            {from} JOIN warehouses w ON w.id = r.warehouse_id LEFT JOIN users u ON u.id = r.created_by"
     ));
-    push_filters(&mut qb, q, user);
+    push_filters(&mut qb, q, user)?;
     qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
@@ -221,7 +230,7 @@ async fn list(
     let pq = PageQuery { page: q.page, page_size: q.page_size };
     let from = format!(" FROM return_orders r JOIN partners p ON p.id = r.partner_id{ORIGIN_JOIN}");
     let mut c = QueryBuilder::<MySql>::new(format!("SELECT COUNT(*){from}"));
-    push_filters(&mut c, &q, &user);
+    push_filters(&mut c, &q, &user)?;
     let (total,): (i64,) = c.build_query_as().fetch_one(&state.db).await?;
     let rows = list_rows(&state, &user, &q, pq.size(), pq.offset()).await?;
     Ok(Json(Page::new(rows, total, &pq)))
