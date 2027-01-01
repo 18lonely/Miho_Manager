@@ -22,6 +22,19 @@
 .ant-modal.ant-zoom-enter.ant-zoom-enter-active,
 .ant-modal.ant-zoom-appear.ant-zoom-appear-active {
   animation-name: miho-modal-in !important;
+  animation-duration: var(--dur-fast) !important;
+}
+
+/* Chưa mở xong thì chưa nhận bấm: lúc mở xong modal tự lấy focus về mình, nếu từ đó đã kịp mở modal con thì
+   ô đang chọn ở modal con mất focus, danh sách tự đóng. .ant-modal hứng cú bấm để không lọt ra nền (đóng modal). */
+.ant-modal.ant-zoom-enter,
+.ant-modal.ant-zoom-appear {
+  pointer-events: auto;
+}
+
+.ant-modal.ant-zoom-enter .ant-modal-content,
+.ant-modal.ant-zoom-appear .ant-modal-content {
+  pointer-events: none;
 }
 
 /* AntD đặt sẵn scale(0) ở khung hình đầu, trước khi animation chạy */
