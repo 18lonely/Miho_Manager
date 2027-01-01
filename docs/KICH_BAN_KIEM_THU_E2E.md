@@ -731,6 +731,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `23-data-checks` | Kiểm số liệu qua API: phân trang sổ công nợ khi chèn chứng từ giữa chừng, chi tiết khách hàng khớp màn gốc, ảnh riêng của SKU |
 | `24-search` | Tìm kiếm Ctrl+K: đối tác, sản phẩm, 14 loại chứng từ; quyền và phạm vi kho; bàn phím, mở thẳng chi tiết, mạng chậm / lỗi |
 | `25-operations` | Xử lý đơn & giao hàng, hiệu suất nhân viên / bộ phận: tự tính lại từ lịch sử từng đơn rồi đối chiếu, khớp báo cáo Bán hàng, Chi phí, Tổng quan; quyền, Excel, giao diện |
+| `27-print` | Mẫu in xếp theo khối: mẫu gốc mọi loại phiếu, dựng trang (thoát HTML, ẩn hiện, sang trang, K80), API và quyền, nút In dùng mẫu mặc định / mẫu gốc, màn thiết kế |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 

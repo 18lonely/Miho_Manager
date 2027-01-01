@@ -35,6 +35,7 @@ pub mod partners;
 pub mod payrolls;
 pub mod periods;
 pub mod price_lists;
+pub mod print_templates;
 pub mod products;
 pub mod purchase_orders;
 pub mod report_finance;
@@ -64,6 +65,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/attachments", attachments::router())
         .nest("/imports", imports::router())
         .nest("/partners", partners::router())
+        .nest("/print-templates", print_templates::router())
         .nest("/products", products::router())
         .nest("/price-lists", price_lists::router())
         .nest("/inventory", inventory::router())

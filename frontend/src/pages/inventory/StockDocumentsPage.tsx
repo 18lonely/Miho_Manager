@@ -7,14 +7,14 @@ import { Package, Plus, Printer, Trash } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
-import { useCompany, useLookups, usePaged } from '@/api/hooks';
-import type { CompanyInfo } from '@/api/hooks';
+import { useLookups, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import CrudPopup from '@/components/ui/CrudPopup';
 import EmptyState from '@/components/ui/EmptyState';
 import FormSection from '@/components/ui/FormSection';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { printDocument, printError, stockDocData } from '@/print';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
@@ -119,57 +119,6 @@ const TEXT: Record<Kind, { title: string; noun: string; reasonType: string; perm
   issue: { title: 'Phiếu xuất kho', noun: 'phiếu xuất', reasonType: 'STOCK_OUT_REASON', perm: 'inventory.issue' },
 };
 
-/** In phiếu nhập kho (01-VT) / phiếu xuất kho (02-VT) qua hộp thoại in của trình duyệt. */
-function printDoc(d: DocDetail, reason: string, company?: CompanyInfo) {
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-  const n = (v: string | number | null | undefined) => (v == null ? '' : esc(fmtNumber(v)));
-  const receipt = d.kind === 'receipt';
-  const rows = d.lines.map((l, i) => {
-    const extra = [
-      l.lot_no && `Lô ${l.lot_no}${l.exp_date ? ` · HSD ${fmtDate(l.exp_date)}` : ''}`,
-      l.serial_nos?.length && `Serial: ${l.serial_nos.join(', ')}`,
-      l.stock_status === 'DEFECTIVE' && 'Hàng lỗi',
-      l.note,
-    ].filter(Boolean).map((x) => `<div class="s">${esc(x)}</div>`).join('');
-    // Đơn giá theo ĐVT trên dòng: phiếu nhập lấy giá nhập, phiếu xuất suy từ giá vốn đã chốt.
-    const price = receipt ? l.unit_price : l.total_cost != null && Number(l.qty) ? Number(l.total_cost) / Number(l.qty) : null;
-    return `<tr><td class="c">${i + 1}</td><td>${esc(l.variant_name)}${extra}</td><td>${esc(l.sku)}</td><td class="c">${esc(l.unit_name)}</td>
-      <td class="r">${n(l.qty)}</td><td class="r">${n(price == null ? null : Math.round(Number(price)))}</td><td class="r">${n(l.total_cost)}</td></tr>`;
-  }).join('');
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${esc(d.code)}</title><style>
-    body{font-family:'Times New Roman',serif;font-size:14px;margin:24px}h1{text-align:center;font-size:20px;margin:4px 0}
-    .c{text-align:center}.r{text-align:right}.row{margin:4px 0}.s{font-size:12px;font-style:italic}
-    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #333;padding:4px 6px;vertical-align:top}
-    .sign{display:flex;justify-content:space-between;margin-top:24px;text-align:center}.sign div{flex:1}</style></head><body>
-    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> ${esc(company?.name ?? 'Miho')}${company?.address ? `<br><b>Địa chỉ:</b> ${esc(company.address)}` : ''}<br><b>Kho:</b> ${esc(d.warehouse_name)}</div>
-    <div class="c"><b>Mẫu số ${receipt ? '01-VT' : '02-VT'}</b></div></div>
-    <h1>${receipt ? 'PHIẾU NHẬP KHO' : 'PHIẾU XUẤT KHO'}</h1>
-    <div class="c">Ngày ${esc(fmtDate(d.doc_date))} — Số: <b>${esc(d.code)}</b></div>
-    ${d.reversal_of_code ? `<div class="c"><i>Phiếu đảo, huỷ phiếu ${esc(d.reversal_of_code)}</i></div>` : ''}
-    ${d.status === 'CANCELLED' || d.reversed_by_code ? `<div class="c"><i>Đã huỷ${d.reversed_by_code ? ` bằng phiếu ${esc(d.reversed_by_code)}` : ''}</i></div>` : ''}
-    <div class="row">${receipt ? 'Họ tên người giao' : 'Họ tên người nhận hàng'}: <b>${esc(d.partner_name)}</b></div>
-    <div class="row">${receipt ? 'Lý do nhập' : 'Lý do xuất kho'}: ${esc(reason)}${d.note ? ` — ${esc(d.note)}` : ''}</div>
-    ${receipt && d.supplier_invoice_no ? `<div class="row">Theo hoá đơn số ${esc(d.supplier_invoice_no)} ngày ${esc(fmtDate(d.supplier_invoice_date))}</div>` : ''}
-    <div class="row">${receipt ? 'Nhập tại kho' : 'Xuất tại kho'}: ${esc(d.warehouse_name)}</div>
-    <table><thead><tr><th>STT</th><th>Tên, nhãn hiệu, quy cách, phẩm chất</th><th>Mã số</th><th>ĐVT</th><th>Số lượng</th>
-    <th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td colspan="6" class="r"><b>Cộng</b></td><td class="r"><b>${n(d.total_value)}</b></td></tr></tfoot></table>
-    ${d.total_in_words ? `<div class="row">Tổng số tiền (viết bằng chữ): <i>${esc(d.total_in_words)}</i></div>` : ''}
-    <div class="row">Số chứng từ gốc kèm theo: ................</div>
-    <div class="r"><i>Ngày ..... tháng ..... năm .........</i></div>
-    <div class="sign"><div><b>Người lập phiếu</b><br><i>(Ký, họ tên)</i><br><br><br><br>${esc(d.created_by_name)}</div>
-    <div><b>${receipt ? 'Người giao hàng' : 'Người nhận hàng'}</b><br><i>(Ký, họ tên)</i></div>
-    <div><b>Thủ kho</b><br><i>(Ký, họ tên)</i></div>
-    <div><b>Kế toán trưởng</b><br><i>(Ký, họ tên)</i></div>
-    ${receipt ? '' : '<div><b>Giám đốc</b><br><i>(Ký, họ tên)</i></div>'}</div>
-    <script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (w) {
-    w.document.write(html);
-    w.document.close();
-  }
-}
-
 /** Tên loại chứng từ kho; phiếu nhập tay là "Nhập khác" / "Xuất khác", phiếu đảo ghi "Huỷ …". */
 export function DocTypeLabel({ doc_type, source_type, reversal_of_code }: {
   doc_type: string; source_type: string | null; reversal_of_code?: string | null;
@@ -245,7 +194,6 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const { data: lookups } = useLookups();
-  const { data: company } = useCompany();
   const [form] = Form.useForm();
   // Mặc định 90 ngày gần đây (§3.5 đặc tả); xoá khoảng ngày để xem toàn bộ.
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
@@ -532,10 +480,10 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         extra={(
           <Space>
             {detail && detail.status !== 'DRAFT' && can(`${t.perm}.print`) && (
-              <Button icon={<Printer />} onClick={() => printDoc(detail, (
+              <Button icon={<Printer />} onClick={() => void printDocument(detail.kind === 'receipt' ? 'STOCK_RECEIPT' : 'STOCK_ISSUE', stockDocData(detail, (
                 lookups?.[t.reasonType]?.find((x) => x.id === detail.reason_id)
                 ?? lookups?.STOCK_DOC_TYPE?.find((x) => x.code === detail.doc_type)
-              )?.name ?? '', company)}>In</Button>
+              )?.name ?? '')).catch((e: unknown) => void message.error(printError(e)))}>In</Button>
             )}
             {detail?.status === 'DRAFT' && can(`${t.perm}.delete`) && (
               <Popconfirm title={`Xoá ${t.noun} nháp ${detail.code}?`} okText="Xoá" cancelText="Không" okButtonProps={{ danger: true }}

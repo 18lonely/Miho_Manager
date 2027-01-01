@@ -21,8 +21,8 @@ const MODULES: { label: string; tabs: string[]; soon?: string[] }[] = [
   },
   {
     label: 'Hệ thống',
-    tabs: ['Người dùng', 'Vai trò & quyền', 'Danh mục nền', 'Lookup chung', 'Cấu hình', 'Nhật ký HĐ', 'Sao lưu', 'Quy tắc IP'],
-    soon: ['Mẫu in', 'Nhật ký KT'],
+    tabs: ['Người dùng', 'Vai trò & quyền', 'Danh mục nền', 'Lookup chung', 'Cấu hình', 'Mẫu in', 'Nhật ký HĐ', 'Sao lưu', 'Quy tắc IP'],
+    soon: ['Nhật ký KT'],
   },
 ];
 

@@ -7,13 +7,13 @@ import { Bank, ListChecks, Plus, Printer, Trash, UserSwitch, Wallet } from '@pho
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, problemOf } from '@/api/client';
-import { useCompany, useLookups, usePaged } from '@/api/hooks';
+import { useLookups, usePaged } from '@/api/hooks';
 import CrudPopup from '@/components/ui/CrudPopup';
 import ResponsiveRangePicker from '@/components/ui/ResponsiveRangePicker';
 import FormSection from '@/components/ui/FormSection';
-import type { CompanyInfo } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { cashVoucherData, printDocument, printError } from '@/print';
 import AttachmentsPanel from '@/components/AttachmentsPanel';
 import DataTable from '@/components/DataTable';
 import { ReportExportButton } from '@/pages/reports/reportCommon';
@@ -108,39 +108,8 @@ const money = {
   parser: (x?: string) => Number((x ?? '').replace(/\D/g, '')),
 };
 
-/** In phiếu thu (01-TT) / phiếu chi (02-TT) rút gọn. */
-function printVoucher(v: Voucher, company?: CompanyInfo) {
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-  const receipt = v.voucher_type === 'RECEIPT';
-  const who = receipt ? 'Họ tên người nộp tiền' : 'Họ tên người nhận tiền';
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${esc(v.code)}</title><style>
-    body{font-family:'Times New Roman',serif;font-size:14px;margin:24px}h1{text-align:center;font-size:20px;margin:4px 0}
-    .c{text-align:center}.row{margin:6px 0}.sign{display:flex;justify-content:space-between;margin-top:30px;text-align:center}
-    .sign div{width:20%}</style></head><body>
-    <div style="display:flex;justify-content:space-between"><div><b>Đơn vị:</b> ${esc(company?.name ?? 'Miho')}${company?.address ? `<br><b>Địa chỉ:</b> ${esc(company.address)}` : ''}</div>
-    <div class="c"><b>Mẫu số ${receipt ? '01-TT' : '02-TT'}</b></div></div>
-    <h1>${receipt ? 'PHIẾU THU' : v.voucher_type === 'PAYMENT' ? 'PHIẾU CHI' : 'PHIẾU CHUYỂN QUỸ'}</h1>
-    <div class="c">Ngày ${esc(fmtDate(v.doc_date))} — Số: <b>${esc(v.code)}</b></div>
-    <div class="c">Nợ: ${esc(v.debit_account_code)} — Có: ${esc(v.credit_account_code)}</div>
-    <div class="row">${who}: <b>${esc(v.payer_receiver_name ?? v.partner_name ?? v.employee_name)}</b></div>
-    <div class="row">Địa chỉ: ${esc(v.payer_receiver_address)}</div>
-    <div class="row">Lý do ${receipt ? 'nộp' : 'chi'}: ${esc(v.reason)}</div>
-    <div class="row">Số tiền: <b>${esc(fmtNumber(v.amount))} đồng</b> (Viết bằng chữ: <i>${esc(v.amount_in_words)}</i>)</div>
-    <div class="row">Kèm theo: ${esc(v.attached_doc_count)} chứng từ gốc.</div>
-    <div class="sign"><div><b>Giám đốc</b><br><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br><i>(Ký, họ tên)</i></div>
-    <div><b>Thủ quỹ</b><br><i>(Ký, họ tên)</i></div><div><b>Người lập phiếu</b><br><i>(Ký, họ tên)</i><br><br><br>${esc(v.created_by_name)}</div>
-    <div><b>${receipt ? 'Người nộp tiền' : 'Người nhận tiền'}</b><br><i>(Ký, họ tên)</i></div></div>
-    <script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (w) {
-    w.document.write(html);
-    w.document.close();
-  }
-}
-
 export default function CashVouchersPage() {
   const { can } = useAuth();
-  const { data: company } = useCompany();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm();
@@ -358,7 +327,7 @@ export default function CashVouchersPage() {
               <Button danger onClick={() => { cancelForm.resetFields(); setCancelling(true); }}>Huỷ phiếu</Button>
             )}
             {detail && detail.status !== 'DRAFT' && can('cash.voucher.print') && (
-              <Button icon={<Printer />} onClick={() => printVoucher(detail, company)}>In</Button>
+              <Button icon={<Printer />} onClick={() => void printDocument(`CASH_${detail.voucher_type}`, cashVoucherData(detail)).catch((e: unknown) => void message.error(printError(e)))}>In</Button>
             )}
           </Space>
         )}

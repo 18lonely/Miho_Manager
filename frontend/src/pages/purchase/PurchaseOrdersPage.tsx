@@ -10,6 +10,7 @@ import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { printDocument, printError, purchaseOrderData } from '@/print';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct } from '@/components/ProductPickerPopup';
 import DataTable from '@/components/DataTable';
@@ -125,41 +126,6 @@ function preview(lines: { qty?: number; unit_price?: number; discount_amount?: n
   rows.forEach((r) => { r.tax = round((r.net - r.alloc) * r.rate); });
   const tax = rows.reduce((s, r) => s + r.tax, 0);
   return { rows, subtotal, tax, total: subtotal - od + tax };
-}
-
-/** In đơn mua hàng (mẫu mặc định) qua hộp thoại in của trình duyệt. */
-function printPo(d: PoDetail) {
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-  const n = (v: string | number) => esc(fmtNumber(v));
-  const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.variant_name)}</td><td>${esc(l.unit_name)}</td>
-    <td class="r">${n(l.qty)}</td><td class="r">${n(l.unit_price)}</td><td class="r">${n(Number(l.discount_amount) + Number(l.order_discount_amount))}</td>
-    <td class="r">${n(Number(l.tax_rate) * 100)}%</td><td class="r">${n(l.line_total)}</td></tr>`).join('');
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${esc(d.code)}</title><style>
-    body{font-family:Arial,sans-serif;font-size:13px;margin:24px}h1{text-align:center;font-size:20px;margin:8px 0}
-    table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #999;padding:4px 6px}th{background:#f0f0f0}
-    .r{text-align:right}.info td{border:none;padding:2px 0}.sign{display:flex;justify-content:space-around;margin-top:40px;text-align:center}
-  </style></head><body>
-    <h1>ĐƠN MUA HÀNG</h1><div style="text-align:center">Số: <b>${esc(d.code)}</b> — Ngày ${esc(fmtDate(d.order_date))}</div>
-    <table class="info"><tr><td>Nhà cung cấp: <b>${esc(d.supplier_name)}</b> (${esc(d.supplier_code)})</td><td>MST: ${esc(d.supplier_tax_code)}</td></tr>
-    <tr><td>Địa chỉ: ${esc(d.supplier_address)}</td><td>Điện thoại: ${esc(d.supplier_phone)}</td></tr>
-    <tr><td>Kho nhận: ${esc(d.warehouse_name)}</td><td>Ngày dự kiến nhận: ${esc(fmtDate(d.expected_date))}</td></tr>
-    <tr><td colspan="2">Điều khoản thanh toán: ${esc(d.payment_terms)}</td></tr></table>
-    <table><thead><tr><th>#</th><th>SKU</th><th>Tên hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Chiết khấu</th><th>VAT</th><th>Thành tiền</th></tr></thead>
-    <tbody>${rows}</tbody><tfoot>
-    <tr><td colspan="8" class="r">Tạm tính</td><td class="r">${n(d.subtotal)}</td></tr>
-    <tr><td colspan="8" class="r">Chiết khấu đơn</td><td class="r">${n(d.discount_amount)}</td></tr>
-    <tr><td colspan="8" class="r">Thuế GTGT</td><td class="r">${n(d.vat_amount)}</td></tr>
-    <tr><td colspan="8" class="r"><b>Tổng thanh toán</b></td><td class="r"><b>${n(d.total_amount)}</b></td></tr></tfoot></table>
-    <p>Ghi chú: ${esc(d.note)}</p>
-    <div class="sign"><div><b>Người lập</b><br><i>(Ký, họ tên)</i><br><br><br>${esc(d.created_by_name)}</div>
-    <div><b>Người duyệt</b><br><i>(Ký, họ tên)</i><br><br><br>${esc(d.approved_by_name)}</div>
-    <div><b>Nhà cung cấp</b><br><i>(Ký, họ tên)</i></div></div>
-    <script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (w) {
-    w.document.write(html);
-    w.document.close();
-  }
 }
 
 /** Nhập kho theo PO: điền sẵn phần còn lại của từng dòng. */
@@ -541,7 +507,7 @@ export default function PurchaseOrdersPage() {
               </Popconfirm>
             )}
             {detail && can('purchase.order.print') && (
-              <Button icon={<Printer />} onClick={() => printPo(detail)}>In</Button>
+              <Button icon={<Printer />} onClick={() => void printDocument('PURCHASE_ORDER', purchaseOrderData(detail)).catch((e: unknown) => void message.error(printError(e)))}>In</Button>
             )}
           </Space>
         )}

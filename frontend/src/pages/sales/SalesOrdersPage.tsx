@@ -13,6 +13,7 @@ import { api, problemOf } from '@/api/client';
 import { useLookups, useOptions, usePaged } from '@/api/hooks';
 import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, LookupSelect, LookupTag, RefSelect, SELECT_SUFFIX_ICON, applyFormErrors, fmtDateTime, fmtNumber, useOpenParam } from '@/components/common';
+import { printDocument, printError, salesOrderData, type DocType } from '@/print';
 import { fetchVariants, type VariantOption } from '@/components/VariantSelect';
 import CustomerPickerPopup, { CustomerPickerTrigger, type CustomerPickerItem, type CustomerSummary } from '@/components/CustomerPickerPopup';
 import ProductPickerPopup, { ProductLineCell, type PickedProduct, type VariantPickerItem } from '@/components/ProductPickerPopup';
@@ -340,66 +341,8 @@ function preview(
   return { rows, subtotal, od, tax, total: subtotal - od + tax + round(shipping ?? 0) };
 }
 
-/** In đơn (A4), phiếu giao (A5) hoặc bill K80 bằng mẫu mặc định qua hộp thoại in của trình duyệt. */
-function printOrder(d: SoDetail, kind: 'A4' | 'A5' | 'K80') {
-  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-  const n = (v: string | number) => esc(fmtNumber(v));
-  const lineName = (l: SoLine) => (l.stock_status === 'DEFECTIVE' ? `${l.variant_name} (hàng thanh lý)` : l.variant_name);
-  const date = esc(dayjs(d.order_date).format('DD/MM/YYYY HH:mm'));
-  const totals = (cols: number) => `
-    <tr><td colspan="${cols}" class="r">Tạm tính</td><td class="r">${n(d.subtotal)}</td></tr>
-    <tr><td colspan="${cols}" class="r">Chiết khấu đơn</td><td class="r">${n(d.order_discount_amount)}</td></tr>
-    <tr><td colspan="${cols}" class="r">Thuế GTGT</td><td class="r">${n(d.vat_amount)}</td></tr>
-    <tr><td colspan="${cols}" class="r">Phí vận chuyển</td><td class="r">${n(d.shipping_fee)}</td></tr>
-    <tr><td colspan="${cols}" class="r"><b>Tổng thanh toán</b></td><td class="r"><b>${n(d.total_amount)}</b></td></tr>`;
-  let body: string;
-  let page: string;
-  if (kind === 'K80') {
-    page = '@page{size:80mm auto;margin:3mm}body{width:72mm;font-size:12px;margin:0}td{padding:2px 0}';
-    const rows = d.lines.map((l) => `<tr><td colspan="3">${esc(lineName(l))}</td></tr>
-      <tr><td>${n(l.qty)} ${esc(l.unit_name)} x ${n(l.unit_price)}</td><td></td><td class="r">${n(l.line_total)}</td></tr>`).join('');
-    body = `<h1>HOÁ ĐƠN BÁN HÀNG</h1><div class="c">${esc(d.code)} — ${date}</div>
-      <div>KH: ${esc(d.customer_name)} — ${esc(d.shipping_phone)}</div>
-      <table class="k"><tbody>${rows}</tbody><tfoot>${totals(2)}</tfoot></table>
-      <div class="c" style="margin-top:8px">Cảm ơn quý khách!</div>`;
-  } else if (kind === 'A5') {
-    page = '@page{size:A5 landscape;margin:8mm}body{font-size:12px}';
-    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(lineName(l))}</td>
-      <td>${esc(l.unit_name)}</td><td class="r">${n(l.qty)}</td></tr>`).join('');
-    body = `<h1>PHIẾU GIAO HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
-      <table class="info"><tr><td>Người nhận: <b>${esc(d.receiver_name)}</b></td><td>Điện thoại: <b>${esc(d.shipping_phone)}</b></td></tr>
-      <tr><td colspan="2">Địa chỉ: ${esc(d.shipping_address)}</td></tr>
-      <tr><td>ĐVVC: ${esc(d.carrier_name)}</td><td>Mã vận đơn: ${esc(d.tracking_no)}</td></tr>
-      <tr><td colspan="2">Thu hộ (COD): <b style="font-size:16px">${d.collection_method === 'COD' ? n(d.cod_amount) : '0'}</b></td></tr></table>
-      <table><thead><tr><th>#</th><th>SKU</th><th>Tên hàng</th><th>ĐVT</th><th>SL</th></tr></thead><tbody>${rows}</tbody></table>
-      <p>Ghi chú: ${esc(d.note)}</p>
-      <div class="sign"><div><b>Người giao</b><br><i>(Ký, họ tên)</i></div><div><b>Người nhận</b><br><i>(Ký, họ tên)</i></div></div>`;
-  } else {
-    page = '@page{size:A4;margin:12mm}body{font-size:13px}';
-    const rows = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(lineName(l))}</td><td>${esc(l.unit_name)}</td>
-      <td class="r">${n(l.qty)}</td><td class="r">${n(l.unit_price)}</td><td class="r">${n(Number(l.discount_amount) + Number(l.order_discount_alloc))}</td>
-      <td class="r">${n(Number(l.tax_rate) * 100)}%</td><td class="r">${n(l.line_total)}</td></tr>`).join('');
-    body = `<h1>ĐƠN BÁN HÀNG</h1><div class="c">Số: <b>${esc(d.code)}</b> — ${date}</div>
-      <table class="info"><tr><td>Khách hàng: <b>${esc(d.customer_name)}</b> (${esc(d.customer_code)})</td><td>MST: ${esc(d.customer_tax_code)}</td></tr>
-      <tr><td>Người nhận: ${esc(d.receiver_name)} — ${esc(d.shipping_phone)}</td><td>NV phụ trách: ${esc(d.salesperson_name)}</td></tr>
-      <tr><td colspan="2">Địa chỉ giao: ${esc(d.shipping_address)}</td></tr></table>
-      <table><thead><tr><th>#</th><th>SKU</th><th>Tên hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Chiết khấu</th><th>VAT</th>
-      <th>Thành tiền</th></tr></thead><tbody>${rows}</tbody><tfoot>${totals(8)}</tfoot></table>
-      <p>Ghi chú: ${esc(d.note)}</p>
-      <div class="sign"><div><b>Người lập</b><br><i>(Ký, họ tên)</i><br><br><br>${esc(d.created_by_name)}</div>
-      <div><b>Khách hàng</b><br><i>(Ký, họ tên)</i></div></div>`;
-  }
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${esc(d.code)}</title><style>
-    body{font-family:Arial,sans-serif}h1{text-align:center;font-size:18px;margin:6px 0}.c{text-align:center}
-    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #999;padding:4px 6px}th{background:#f0f0f0}
-    .r{text-align:right}.info td,.k td{border:none;padding:2px 0}.sign{display:flex;justify-content:space-around;margin-top:30px;text-align:center}
-    ${page}</style></head><body>${body}<script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (w) {
-    w.document.write(html);
-    w.document.close();
-  }
-}
+/** Mục trong nút In của đơn bán → loại mẫu in. */
+const SALES_PRINT: Record<string, DocType> = { A4: 'SALES_ORDER', A5: 'DELIVERY_NOTE', K80: 'SALES_BILL' };
 
 /** Xuất kho theo đơn: chọn lô (gợi ý theo lô đang giữ, FEFO) / serial cho từng dòng; số lượng theo ĐVT cơ sở. */
 function ShipDrawer({ so, onClose, onDone }: { so: SoDetail | null; onClose: () => void; onDone: (d: SoDetail) => void }) {
@@ -1044,7 +987,7 @@ export default function SalesOrdersPage() {
             {detail && can('sales.order.print') && (
               <Dropdown menu={{
                 items: [{ key: 'A4', label: 'Đơn hàng (A4)' }, { key: 'A5', label: 'Phiếu giao (A5)' }, { key: 'K80', label: 'Bill K80' }],
-                onClick: ({ key }) => printOrder(detail, key as 'A4' | 'A5' | 'K80'),
+                onClick: ({ key }) => void printDocument(SALES_PRINT[key], salesOrderData(detail)).catch((e: unknown) => void message.error(printError(e))),
               }}>
                 <Button icon={<Printer size={16} />}>In</Button>
               </Dropdown>

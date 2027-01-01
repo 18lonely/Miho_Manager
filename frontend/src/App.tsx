@@ -60,6 +60,7 @@ const LookupsPage = lazy(() => import('@/pages/admin/LookupsPage'));
 const UsersPage = lazy(() => import('@/pages/admin/UsersPage'));
 const RolesPage = lazy(() => import('@/pages/admin/RolesPage'));
 const SettingsPage = lazy(() => import('@/pages/admin/SettingsPage'));
+const PrintTemplatesPage = lazy(() => import('@/pages/admin/PrintTemplatesPage'));
 
 const ActivityPage = lazy(() => import('@/pages/monitor/ActivityPage'));
 const BackupsPage = lazy(() => import('@/pages/monitor/BackupsPage'));
@@ -120,6 +121,7 @@ export default function App() {
         <Route path="/admin/roles" element={<Lazy><RolesPage /></Lazy>} />
         <Route path="/admin/lookups" element={<Lazy><LookupsPage /></Lazy>} />
         <Route path="/admin/settings" element={<Lazy><SettingsPage /></Lazy>} />
+        <Route path="/admin/print-templates" element={<Lazy><PrintTemplatesPage /></Lazy>} />
         <Route path="/inventory/warehouses" element={<Lazy><WarehousesPage /></Lazy>} />
         <Route path="/inventory/stock" element={<Lazy><StockPage /></Lazy>} />
         <Route path="/inventory/receipts" element={<Lazy><StockDocumentsPage key="receipt" kind="receipt" /></Lazy>} />
