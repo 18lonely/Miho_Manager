@@ -437,6 +437,24 @@ export function fmtPercentCell(v?: NumStr | null): string {
   return v == null || v === '' ? DASH : `${fmtNumber(v)}%`;
 }
 
+/** Hiển thị thời lượng theo giờ: dưới 1 giờ → phút ("36 phút"), dưới 48 giờ → "5,5 giờ", từ 48 giờ → "3,2 ngày". */
+export function fmtHours(v?: NumStr | null): string {
+  if (v == null || v === '') return DASH;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return DASH;
+  const abs = Math.abs(n);
+  if (abs < 1) {
+    const mins = Math.round(n * 60);
+    return `${(Object.is(mins, -0) ? 0 : mins).toLocaleString('vi-VN')} phút`;
+  }
+  if (abs < 48) {
+    const hrs = Number(n.toFixed(1));
+    return `${(Object.is(hrs, -0) ? 0 : hrs).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giờ`;
+  }
+  const days = Number((n / 24).toFixed(1));
+  return `${(Object.is(days, -0) ? 0 : days).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} ngày`;
+}
+
 /** Định dạng ngày YYYY-MM-DD sang dd/MM/yyyy; `null` hiện "—". */
 export function fmtDateCell(v?: string | null): string {
   return v ? dayjs(v).format('DD/MM/YYYY') : DASH;

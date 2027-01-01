@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Card, Select } from 'antd';
+import { Card, Select, Tabs } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -7,6 +7,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { FilterBar, RefSelect } from '@/components/common';
 import DataTable, { type TotalRow } from '@/components/DataTable';
 import EmptyState from '@/components/ui/EmptyState';
+import FulfillmentTab from './FulfillmentTab';
+import StaffTab from './StaffTab';
 import {
   ChangeCell,
   CompareNote,
@@ -73,11 +75,17 @@ const GROUP_TITLE: Record<SalesGroup, string> = {
   month: 'Tháng',
 };
 
-export default function SalesReportPage() {
-  const { can } = useAuth();
-  const canView = can('report.sales.view');
-  const canExport = can('report.sales.export');
-  const canViewCost = can('sales.order.view_cost');
+type SalesTabKey = 'revenue' | 'fulfillment' | 'staff';
+
+function SalesRevenueTab({
+  canView,
+  canExport,
+  canViewCost,
+}: {
+  canView: boolean;
+  canExport: boolean;
+  canViewCost: boolean;
+}) {
 
   const [groupBy, setGroupBy] = useState<SalesGroup>('product');
   const [compare, setCompare] = useState<CompareMode>('');
@@ -371,21 +379,11 @@ export default function SalesReportPage() {
     [page, pageSize, query.data?.page.total],
   );
 
-  if (!canView) {
-    return (
-      <ReportNoAccess
-        title="Báo cáo bán hàng"
-        description="Bạn chưa được cấp quyền xem báo cáo bán hàng. Liên hệ quản trị viên để được cấp quyền."
-      />
-    );
-  }
-
   const activeFilterCount = [warehouseId, channelId, salespersonId, categoryId].filter((v) => v != null).length;
 
   return (
-    <Card
-      title="Báo cáo bán hàng"
-      extra={
+    <div>
+      <div className="miho-report-tab-toolbar">
         <ReportHeaderExtra>
           <ReportPeriodPicker
             range={period.range}
@@ -408,8 +406,8 @@ export default function SalesReportPage() {
             disabled={query.isFetching && !query.data}
           />
         </ReportHeaderExtra>
-      }
-    >
+      </div>
+
       <FilterBar
         hideSearch
         activeFilterCount={activeFilterCount}
@@ -489,6 +487,57 @@ export default function SalesReportPage() {
         totals={totals}
         pagination={pagination}
         locale={{ emptyText: <EmptyState description="Không có dữ liệu bán hàng trong kỳ đã chọn" /> }}
+      />
+    </div>
+  );
+}
+
+export default function SalesReportPage() {
+  const { can } = useAuth();
+  const canView = can('report.sales.view');
+  const canExport = can('report.sales.export');
+  const canViewCost = can('sales.order.view_cost');
+
+  const [activeTab, setActiveTab] = useState<SalesTabKey>('revenue');
+
+  if (!canView) {
+    return (
+      <ReportNoAccess
+        title="Báo cáo bán hàng"
+        description="Bạn chưa được cấp quyền xem báo cáo bán hàng. Liên hệ quản trị viên để được cấp quyền."
+      />
+    );
+  }
+
+  return (
+    <Card title="Báo cáo bán hàng">
+      <Tabs
+        activeKey={activeTab}
+        onChange={(k) => setActiveTab(k as SalesTabKey)}
+        destroyOnHidden
+        items={[
+          {
+            key: 'revenue',
+            label: 'Doanh số',
+            children: (
+              <SalesRevenueTab
+                canView={canView}
+                canExport={canExport}
+                canViewCost={canViewCost}
+              />
+            ),
+          },
+          {
+            key: 'fulfillment',
+            label: 'Xử lý đơn & giao hàng',
+            children: <FulfillmentTab canExport={canExport} />,
+          },
+          {
+            key: 'staff',
+            label: 'Hiệu suất nhân viên',
+            children: <StaffTab canExport={canExport} />,
+          },
+        ]}
       />
     </Card>
   );

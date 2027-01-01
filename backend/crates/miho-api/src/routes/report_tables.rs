@@ -467,6 +467,34 @@ pub async fn product_sales(
         .collect())
 }
 
+/// Doanh thu thuần, lãi gộp theo nhân viên phụ trách, cho báo cáo hiệu suất.
+pub struct StaffSale {
+    pub user_id: u64,
+    pub net_revenue: Decimal,
+    pub gross_profit: Option<Decimal>,
+}
+
+/// Cùng số liệu với báo cáo Bán hàng nhóm theo nhân viên; lãi gộp chỉ có khi được xem giá vốn.
+pub async fn staff_sales(db: &MySqlPool, user: &AuthUser, from: NaiveDate, to: NaiveDate) -> ApiResult<Vec<StaffSale>> {
+    let q = SalesQuery {
+        from,
+        to,
+        group_by: SalesGroup::Salesperson,
+        compare: None,
+        warehouse_id: None,
+        channel_id: None,
+        salesperson_id: None,
+        category_id: None,
+        page: None,
+        page_size: None,
+    };
+    let (rows, _) = sales_data(db, user, &q).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| StaffSale { user_id: r.key, net_revenue: r.net_revenue, gross_profit: r.gross_profit })
+        .collect())
+}
+
 async fn sales(State(state): State<AppState>, user: AuthUser, Query(q): Query<SalesQuery>) -> ApiResult<Json<Value>> {
     user.require("report.sales.view")?;
     let (rows, totals, range) = sales_compared(&state.db, &user, &q).await?;
