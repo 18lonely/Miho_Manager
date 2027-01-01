@@ -18,6 +18,7 @@ mod common;
 mod error;
 mod idempotency;
 mod middleware;
+mod migrations;
 mod notify;
 mod routes;
 mod state;
@@ -36,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
     let cfg = Config::from_env()?;
 
     let db = connect_db(&cfg).await?;
-    sqlx::migrate!("../../migrations").run(&db).await?;
+    migrations::run(&db).await?;
     tracing::info!("migration CSDL hoàn tất");
 
     let n = miho_core::permissions::sync(&db).await?;
