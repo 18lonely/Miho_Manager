@@ -231,7 +231,7 @@ export const NAV_MODULES: NavModule[] = [
       { path: '/monitor/activity', label: 'Nhật ký HĐ', Icon: ClockCounterClockwise, permission: 'monitor.activity.view', keywords: 'nhat ky hoat dong audit' },
       { path: '/monitor/backups', label: 'Sao lưu', Icon: Database, permission: 'monitor.backup.view', keywords: 'sao luu backup' },
       { path: '/monitor/ip-rules', label: 'Quy tắc IP', Icon: ShieldCheck, permission: 'monitor.ip.view', keywords: 'ip rate limit' },
-      { path: '/monitor/tech', label: 'Nhật ký KT', Icon: Terminal, permission: 'monitor.tech.view', comingSoon: true, keywords: 'nhat ky ky thuat' },
+      { path: '/monitor/tech', label: 'Nhật ký KT', Icon: Terminal, permission: 'monitor.tech.view', keywords: 'nhat ky ky thuat' },
     ],
   },
 ];
@@ -344,6 +344,7 @@ const PREFETCHERS: Record<string, () => Promise<unknown>> = {
   '/monitor/activity': () => import('@/pages/monitor/ActivityPage'),
   '/monitor/backups': () => import('@/pages/monitor/BackupsPage'),
   '/monitor/ip-rules': () => import('@/pages/monitor/IpRulesPage'),
+  '/monitor/tech': () => import('@/pages/monitor/TechLogsPage'),
 };
 
 const prefetched = new Set<string>();
