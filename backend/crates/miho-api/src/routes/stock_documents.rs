@@ -100,6 +100,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -166,11 +168,15 @@ fn push_filters(
     if let Some(d) = q.to {
         qb.push(" AND d.doc_date < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
-    let key = match dir {
+    list_filter::push(qb, filter_key(dir), q.conditions.as_deref(), user)
+}
+
+/// Khoá bộ lọc của màn theo chiều phiếu.
+fn filter_key(dir: Direction) -> &'static str {
+    match dir {
         Direction::In => "stock-documents-receipt",
         Direction::Out => "stock-documents-issue",
-    };
-    list_filter::push(qb, key, q.conditions.as_deref(), user)
+    }
 }
 
 /// Giá trị / giá vốn phiếu xuất chỉ hiện với quyền xem giá trị tồn; phiếu nhập hiện giá nhập.
@@ -195,15 +201,16 @@ async fn list_rows(
            FROM (SELECT d.id FROM stock_documents d",
     );
     push_filters(&mut qb, q, dir, user)?;
-    qb.push(" ORDER BY d.doc_date DESC, d.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    let order = list_filter::order_by(filter_key(dir), q.sort.as_deref(), user, "d.id", "d.doc_date DESC, d.id DESC")?;
+    qb.push(&order).push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") pg JOIN stock_documents d ON d.id = pg.id
            JOIN warehouses w ON w.id = d.warehouse_id
            LEFT JOIN partners p ON p.id = d.partner_id
            LEFT JOIN stock_documents r ON r.id = d.reversal_of_id
-           LEFT JOIN users u ON u.id = d.created_by
-          ORDER BY d.doc_date DESC, d.id DESC",
+           LEFT JOIN users u ON u.id = d.created_by",
     );
+    qb.push(&order);
     let mut rows = qb.build_query_as::<ListRow>().fetch_all(&state.db).await?;
     if !can_see_cost(user, dir) {
         rows.iter_mut().for_each(|r| r.total_value = None);

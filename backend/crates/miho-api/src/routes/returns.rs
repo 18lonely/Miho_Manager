@@ -112,6 +112,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -194,12 +196,16 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
     if let Some(d) = q.to {
         qb.push(" AND r.created_at < ").push_bind(vn_day_start(d) + Duration::days(1));
     }
-    let key = match q.return_type.as_str() {
+    list_filter::push(qb, filter_key(q), q.conditions.as_deref(), user)
+}
+
+/// Khoá bộ lọc của màn theo loại phiếu.
+fn filter_key(q: &ListQuery) -> &'static str {
+    match q.return_type.as_str() {
         SUPPLIER => "returns-supplier",
         EXCHANGE => "returns-exchange",
         _ => "returns-customer",
-    };
-    list_filter::push(qb, key, q.conditions.as_deref(), user)
+    }
 }
 
 async fn list_rows(
@@ -217,7 +223,8 @@ async fn list_rows(
            {from} JOIN warehouses w ON w.id = r.warehouse_id LEFT JOIN users u ON u.id = r.created_by"
     ));
     push_filters(&mut qb, q, user)?;
-    qb.push(" ORDER BY r.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(list_filter::order_by(filter_key(q), q.sort.as_deref(), user, "r.id", "r.id DESC")?);
+    qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
 

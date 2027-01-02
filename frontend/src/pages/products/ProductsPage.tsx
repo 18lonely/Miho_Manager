@@ -84,6 +84,7 @@ export default function ProductsPage() {
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -95,18 +96,23 @@ export default function ProductsPage() {
   const images = (Form.useWatch('images', form) as ImageItem[] | undefined) ?? [];
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
   const canExport = can('product.product.view') && can('product.product.export');
   const canCreate = can('product.product.create');
 
-  const list = usePaged<ProductListItem>('/products', { ...filters, conditions: condParam, page, page_size: pageSize });
+  const list = usePaged<ProductListItem>('/products', { ...filters, conditions: condParam, sort, page, page_size: pageSize });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/products'] });
   const editable = editing === 'new' ? can('product.product.create') : can('product.product.update');
 
@@ -246,6 +252,7 @@ export default function ProductsPage() {
         <ListFilterTools module="products" tableKey="products" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ProductListItem> tableKey="products"
+        sorting={{ module: 'products', value: sort, onChange: handleSortChange }}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

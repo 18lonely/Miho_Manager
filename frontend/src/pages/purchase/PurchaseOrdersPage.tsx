@@ -247,6 +247,7 @@ export default function PurchaseOrdersPage() {
   const [viewPartner, setViewPartner] = useState<number | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -276,18 +277,23 @@ export default function PurchaseOrdersPage() {
   const totalQty = useMemo(() => (lines ?? []).reduce((s, l) => s + Number(l?.qty ?? 0), 0), [lines]);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
   const canExport = can('purchase.order.view') && can('purchase.order.export');
   const canCreate = can('purchase.order.create');
 
-  const list = usePaged<PoRow>('/purchase-orders', { ...filters, conditions: condParam, page, page_size: 20 });
+  const list = usePaged<PoRow>('/purchase-orders', { ...filters, conditions: condParam, sort, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/purchase-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
   const editable = (status === 'DRAFT' || status === 'PENDING_APPROVAL')
@@ -449,6 +455,7 @@ export default function PurchaseOrdersPage() {
         <ListFilterTools module="purchase-orders" tableKey="purchase-orders" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<PoRow> tableKey="purchase-orders"
+        sorting={{ module: 'purchase-orders', value: sort, onChange: handleSortChange }}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

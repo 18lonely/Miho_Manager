@@ -197,6 +197,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReturnDetail | null>(null);
@@ -245,18 +246,23 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
   }, [newLines, variantMeta]);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
-  const exportParams = useMemo(() => ({ ...filters, return_type: t.type, conditions: condParam }), [filters, t.type, condParam]);
+  const exportParams = useMemo(() => ({ ...filters, return_type: t.type, conditions: condParam, sort }), [filters, t.type, condParam, sort]);
   const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
   const canCreate = can(`${t.perm}.create`);
 
-  const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, conditions: condParam, page, page_size: 20 });
+  const list = usePaged<ReturnRow>('/returns', { ...filters, return_type: t.type, conditions: condParam, sort, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/returns'] });
   const status = detail?.status;
   const editable = editing === 'new' ? can(`${t.perm}.create`) : status === 'DRAFT' && can(`${t.perm}.update`);
@@ -496,6 +502,7 @@ export default function ReturnsPage({ kind }: { kind: Kind }) {
         <ListFilterTools module={`returns-${kind}`} tableKey="returns" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ReturnRow> tableKey="returns"
+        sorting={{ module: `returns-${kind}`, value: sort, onChange: handleSortChange }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

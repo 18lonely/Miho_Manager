@@ -171,18 +171,24 @@ export default function StockPage() {
   const showValue = can('inventory.stock.view_value');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [card, setCard] = useState<{ variantId: number; warehouseId?: number } | null>(null);
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
     setPage(1);
   }, []);
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
   const canExport = can('inventory.stock.view') && can('inventory.stock.export');
-  const list = usePaged<BalanceRow>('/inventory/balances', { ...filters, conditions: condParam, page, page_size: 50 });
+  const list = usePaged<BalanceRow>('/inventory/balances', { ...filters, conditions: condParam, sort, page, page_size: 50 });
   const setFilter = (k: string, v: unknown) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); };
 
   return (
@@ -225,6 +231,7 @@ export default function StockPage() {
         <ListFilterTools module="stock-balances" tableKey="stock-balances" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<BalanceRow> tableKey="stock-balances"
+        sorting={{ module: 'stock-balances', value: sort, onChange: handleSortChange }}
         defaultHidden={['location_code', 'lot_no', 'exp_date', 'min_qty', 'qty_reserved']}
         rowKey="id"
         size="middle"

@@ -463,6 +463,7 @@ export default function SalesOrdersPage() {
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -503,23 +504,28 @@ export default function SalesOrdersPage() {
   }, [lines]);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions, sort }), [filters, range, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setRange(v.range ?? null);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
   const exportParams = useMemo(
-    () => ({ ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam }),
-    [filters, range, condParam],
+    () => ({ ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, sort }),
+    [filters, range, condParam, sort],
   );
   const canExport = can('sales.order.view') && can('sales.order.export');
   const canCreate = can('sales.order.create');
 
   const list = usePaged<SoRow>('/sales-orders', {
-    ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, page, page_size: 20,
+    ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, sort, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/sales-orders'] });
   const status = editing === 'new' ? 'DRAFT' : detail?.status;
@@ -898,6 +904,7 @@ export default function SalesOrdersPage() {
         <ListFilterTools module="sales-orders" tableKey="sales-orders" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<SoRow> tableKey="sales-orders"
+        sorting={{ module: 'sales-orders', value: sort, onChange: handleSortChange }}
         defaultHidden={['tracking_no', 'salesperson_name']}
         rowKey="id"
         size="middle"

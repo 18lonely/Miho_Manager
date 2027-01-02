@@ -55,6 +55,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -66,18 +67,23 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
   const isSupplier = Form.useWatch('is_supplier', form);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
-  const exportParams = useMemo(() => ({ kind, ...filters, conditions: condParam }), [kind, filters, condParam]);
+  const exportParams = useMemo(() => ({ kind, ...filters, conditions: condParam, sort }), [kind, filters, condParam, sort]);
   const canExport = can(`${cfg.perm}.view`) && can(`${cfg.perm}.export`);
   const canCreate = can(`${cfg.perm}.create`);
 
-  const list = usePaged<PartnerRow>('/partners', { kind, ...filters, conditions: condParam, page, page_size: pageSize });
+  const list = usePaged<PartnerRow>('/partners', { kind, ...filters, conditions: condParam, sort, page, page_size: pageSize });
   const reload = () => {
     qc.invalidateQueries({ queryKey: ['paged', '/partners'] });
     qc.invalidateQueries({ queryKey: ['partner', kind] });
@@ -187,6 +193,7 @@ export default function PartnersPage({ kind }: { kind: PartnerKind }) {
         <ListFilterTools module={`partners-${kind}`} tableKey={`partners-${kind}`} value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<PartnerRow> tableKey={`partners-${kind}`}
+        sorting={{ module: `partners-${kind}`, value: sort, onChange: handleSortChange }}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

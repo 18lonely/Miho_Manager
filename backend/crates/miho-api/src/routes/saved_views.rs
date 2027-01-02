@@ -1,4 +1,4 @@
-//! Bộ lọc đã lưu của các màn danh sách: ô lọc nhanh, khoảng ngày, điều kiện nâng cao (`list_filter`), tuỳ chọn kèm cài đặt cột.
+//! Bộ lọc đã lưu của các màn danh sách: ô lọc nhanh, khoảng ngày, điều kiện nâng cao (`list_filter`), cột sắp xếp, tuỳ chọn kèm cài đặt cột.
 //! - Mỗi người có bộ lọc riêng; người có quyền `admin.saved_view.share` chia sẻ được cho vai trò.
 //! - Người được chia sẻ chỉ dùng, không sửa / xoá. ADMIN thấy và xoá được mọi bộ lọc đang chia sẻ.
 //! - Chỉ lưu điều kiện, không lưu dữ liệu: mở bộ lọc vẫn theo quyền và phạm vi của người đang xem.
@@ -108,6 +108,9 @@ struct Filters {
     range: Option<Range>,
     #[serde(default)]
     conditions: Vec<Value>,
+    /// Cột sắp xếp như tham số `sort` của danh sách.
+    #[serde(default)]
+    sort: Option<String>,
 }
 
 /// Khoảng ngày của thanh lọc: N ngày gần nhất (chạy theo hôm nay) hoặc từ – đến cố định.
@@ -124,7 +127,12 @@ fn parse_filters(v: &Value) -> Result<Filters, AppError> {
     let scalar = |v: &Value| !v.is_object() && !v.is_array();
     let simple = |v: &Value| scalar(v) || v.as_array().is_some_and(|a| a.iter().all(scalar));
     // serde nhận cả mảng cho struct nên phải kiểm riêng là object.
-    if !v.is_object() || f.basic.len() > 30 || !f.basic.values().all(simple) || v.to_string().len() > 8_000 {
+    if !v.is_object()
+        || f.basic.len() > 30
+        || f.sort.as_ref().is_some_and(|s| s.len() > 64)
+        || !f.basic.values().all(simple)
+        || v.to_string().len() > 8_000
+    {
         return Err(AppError::field("filters", "Bộ lọc không hợp lệ"));
     }
     let range_ok = match &f.range {
@@ -292,6 +300,7 @@ mod tests {
             json!({ "basic": { "q": "abc", "warehouse_id": 1, "status": ["A"] }, "range": { "last_days": 90 } }),
             json!({ "range": { "from": "2027-01-01", "to": "2027-01-31" }, "conditions": [{ "field": "code" }] }),
             json!({ "range": null }),
+            json!({ "sort": "-total_amount" }),
         ] {
             assert!(parse_filters(&ok).is_ok(), "{ok}");
         }
@@ -300,6 +309,7 @@ mod tests {
             json!({ "x": 1 }),
             json!({ "basic": { "a": { "b": 1 } } }),
             json!({ "range": { "last_days": "x" } }),
+            json!({ "sort": 1 }),
             json!({ "range": { "last_days": 0 } }),
             json!({ "range": { "from": "2027-02-01", "to": "2027-01-31" } }),
             json!({ "basic": { "q": "a".repeat(9000) } }),

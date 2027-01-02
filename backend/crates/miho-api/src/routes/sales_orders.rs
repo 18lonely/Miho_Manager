@@ -106,6 +106,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -230,13 +232,15 @@ async fn list_rows(
          FROM (SELECT so.id FROM sales_orders so",
     );
     push_filters(&mut qb, q, user, customers)?;
-    qb.push(" ORDER BY so.order_date DESC, so.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    let order =
+        list_filter::order_by("sales-orders", q.sort.as_deref(), user, "so.id", "so.order_date DESC, so.id DESC")?;
+    qb.push(&order).push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") p JOIN sales_orders so ON so.id = p.id JOIN partners c ON c.id = so.customer_id
          JOIN sales_channels ch ON ch.id = so.channel_id JOIN warehouses w ON w.id = so.warehouse_id
-         LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id LEFT JOIN users u ON u.id = so.salesperson_id
-         ORDER BY so.order_date DESC, so.id DESC",
+         LEFT JOIN shipping_carriers sc ON sc.id = so.carrier_id LEFT JOIN users u ON u.id = so.salesperson_id",
     );
+    qb.push(&order);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
 

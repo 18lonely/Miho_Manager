@@ -92,6 +92,7 @@ export default function CountsPage() {
   const [addForm] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -107,15 +108,20 @@ export default function CountsPage() {
   const scope = Form.useWatch('scope_type', form) as Scope | undefined;
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
     setPage(1);
   }, []);
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
 
-  const list = usePaged<CountRow>('/stock-counts', { ...filters, conditions: condParam, page, page_size: 20 });
+  const list = usePaged<CountRow>('/stock-counts', { ...filters, conditions: condParam, sort, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-counts'] });
   const canExport = can('inventory.count.view') && can('inventory.count.export');
   const canCreate = can('inventory.count.create');
@@ -239,6 +245,7 @@ export default function CountsPage() {
         <ListFilterTools module="stock-counts" tableKey="stock-counts" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<CountRow> tableKey="stock-counts"
+        sorting={{ module: 'stock-counts', value: sort, onChange: handleSortChange }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

@@ -41,19 +41,10 @@ import {
 import type { TableSettings } from '@/components/DataTable';
 import CrudPopup from '@/components/ui/CrudPopup';
 import { FilterBarChipsContext } from '@/components/ui/FilterBar';
+import { useListFilterMeta, type FieldKind, type FilterField } from './useListFilterMeta';
 import './filters.css';
 
-export type FieldKind = 'text' | 'number' | 'date' | 'bool' | 'option' | 'ref';
-
-export interface FilterField {
-  key: string;
-  label: string;
-  nullable: boolean;
-  kind: FieldKind;
-  options?: { value: string | number; label: string }[];
-  catalog?: string;
-  params?: Record<string, unknown>;
-}
+export type { FieldKind, FilterField };
 
 export interface Condition {
   field: string;
@@ -67,6 +58,7 @@ export interface SavedViewFilters {
   basic?: Record<string, unknown>;
   range?: SavedRange;
   conditions?: Condition[];
+  sort?: string;
 }
 
 export interface SavedView {
@@ -90,6 +82,7 @@ export interface FilterValue {
   basic: Record<string, unknown>;
   range?: [Dayjs, Dayjs] | null;
   conditions: Condition[];
+  sort?: string;
 }
 
 export interface ListFilterToolsProps {
@@ -251,6 +244,7 @@ function snapshotValue(v: FilterValue): string {
     basic: cleanBasic(v.basic),
     range: hasRange ? serializeRange(v.range) : undefined,
     conditions: v.conditions,
+    sort: v.sort || undefined,
   });
 }
 
@@ -398,18 +392,6 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
     return `r-${uidSeqRef.current}`;
   };
 
-  // Chỉ tải danh sách trường khi mở popup bộ lọc nâng cao hoặc đang có điều kiện (để hiện chip).
-  const fieldsQuery = useQuery({
-    queryKey: ['list-filters', module],
-    enabled: advOpen || value.conditions.length > 0,
-    staleTime: 5 * 60_000,
-    queryFn: async () => (await api.get<{ fields: FilterField[] }>(`/list-filters/${module}`)).data.fields,
-  });
-
-  const fields = fieldsQuery.data ?? EMPTY_FIELDS;
-  const fieldMap = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
-  const fieldOptions = useMemo(() => fields.map((f) => ({ value: f.key, label: f.label })), [fields]);
-
   const viewsQuery = useQuery({
     queryKey: ['saved-views', module],
     staleTime: 60_000,
@@ -420,6 +402,19 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
   const views = viewsQuery.data?.items ?? EMPTY_VIEWS;
   const myViews = useMemo(() => views.filter((v) => v.mine), [views]);
   const sharedViews = useMemo(() => views.filter((v) => !v.mine), [views]);
+
+  // Dùng chung hook & queryKey ['list-filters', module] với DataTable để không tải hai lần.
+  const needsMeta =
+    advOpen
+    || value.conditions.length > 0
+    || Boolean(value.sort)
+    || views.some((v) => Boolean(v.filters?.sort));
+  const metaQuery = useListFilterMeta(module, needsMeta);
+
+  const fields = metaQuery.data?.fields ?? EMPTY_FIELDS;
+  const allowedSorts = metaQuery.data?.sorts;
+  const fieldMap = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
+  const fieldOptions = useMemo(() => fields.map((f) => ({ value: f.key, label: f.label })), [fields]);
 
   const rolesQuery = useQuery({
     queryKey: ['saved-views-roles'],
@@ -495,11 +490,22 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
 
   const hasRange = 'range' in value;
 
+  const resolveAllowedSort = useCallback(
+    (raw: unknown): string | undefined => {
+      if (typeof raw !== 'string' || !raw) return undefined;
+      const col = raw.startsWith('-') ? raw.slice(1) : raw;
+      if (!col || !allowedSorts || !allowedSorts.includes(col)) return undefined;
+      return raw;
+    },
+    [allowedSorts],
+  );
+
   const applySavedView = useCallback(
     (view: SavedView, withColumns: boolean) => {
       const next: FilterValue = {
         basic: { ...(view.filters?.basic ?? {}) },
         conditions: Array.isArray(view.filters?.conditions) ? view.filters.conditions : [],
+        sort: resolveAllowedSort(view.filters?.sort),
         ...(hasRange ? { range: deserializeRange(view.filters?.range) } : {}),
       };
       onApply(next);
@@ -515,7 +521,7 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
         });
       }
     },
-    [hasRange, message, onApply, qc, tableKey],
+    [hasRange, message, onApply, qc, resolveAllowedSort, tableKey],
   );
 
   // Áp bộ lọc mặc định đúng một lần khi mở màn (hoặc khi đổi module), chỉ khi người dùng chưa đổi gì và không có ?open=.
@@ -539,12 +545,13 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
   useEffect(() => {
     if (appliedModuleRef.current === module) return;
     if (!viewsQuery.isSuccess || !viewsQuery.data) return;
+    const def = viewsQuery.data.items.find((v) => v.mine && v.is_default);
+    if (def?.filters?.sort && !metaQuery.isFetched) return;
     appliedModuleRef.current = module;
     if (hadOpenRef.current || userChangedRef.current) return;
-    const def = viewsQuery.data.items.find((v) => v.mine && v.is_default);
     if (!def) return;
     applySavedView(def, false);
-  }, [module, viewsQuery.isSuccess, viewsQuery.data, applySavedView]);
+  }, [module, viewsQuery.isSuccess, viewsQuery.data, metaQuery.isFetched, applySavedView]);
 
   // --- Popup Bộ lọc nâng cao ---
   const openAdvPopup = () => {
@@ -672,6 +679,7 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
         basic: cleanBasic(value.basic),
         range: hasRange ? serializeRange(value.range) : null,
         conditions: value.conditions,
+        ...(value.sort ? { sort: value.sort } : {}),
       };
       const filtersPayload = editingView && !vals.update_filters ? editingView.filters : currentFilters;
 
@@ -713,8 +721,10 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
     onError: (e) => {
       const p = problemOf(e);
       const condErr = p.errors?.conditions?.[0];
+      const sortErr = p.errors?.sort?.[0];
       const msg = applyFormErrors(saveForm, e);
       if (condErr) message.error(condErr);
+      else if (sortErr) message.error(sortErr);
       else if (msg) message.error(msg);
     },
   });
@@ -1069,7 +1079,7 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
           </div>
         }
       >
-        <Spin spinning={fieldsQuery.isLoading}>
+        <Spin spinning={metaQuery.isLoading}>
           <div className="miho-adv-filter-body">
             <p className="miho-adv-filter-note">Các điều kiện phải cùng đúng.</p>
 
@@ -1127,7 +1137,7 @@ export default function ListFilterTools({ module, tableKey, value, onApply }: Li
               <Button
                 type="dashed"
                 icon={<Plus size={15} />}
-                disabled={draftRows.length >= MAX_CONDITIONS || fieldsQuery.isLoading}
+                disabled={draftRows.length >= MAX_CONDITIONS || metaQuery.isLoading}
                 onClick={addDraftRow}
               >
                 Thêm điều kiện

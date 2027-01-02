@@ -114,6 +114,7 @@ export default function DamagesPage() {
   const [form] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ReportDetail | null>(null);
@@ -146,15 +147,20 @@ export default function DamagesPage() {
   }), [lines, variants]);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
     setPage(1);
   }, []);
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
 
-  const list = usePaged<ReportRow>('/damage-reports', { ...filters, conditions: condParam, page, page_size: 20 });
+  const list = usePaged<ReportRow>('/damage-reports', { ...filters, conditions: condParam, sort, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/damage-reports'] });
   const canExport = can('inventory.damage.view') && can('inventory.damage.export');
   const canCreate = can('inventory.damage.create');
@@ -292,6 +298,7 @@ export default function DamagesPage() {
         <ListFilterTools module="damage-reports" tableKey="damage-reports" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ReportRow> tableKey="damage-reports"
+        sorting={{ module: 'damage-reports', value: sort, onChange: handleSortChange }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

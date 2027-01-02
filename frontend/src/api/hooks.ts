@@ -80,9 +80,11 @@ export function usePaged<T>(url: string, params: Record<string, unknown>, enable
     placeholderData: (prev) => prev,
   });
   const condErr = params.conditions && query.error ? problemOf(query.error).errors?.conditions?.[0] : undefined;
+  const sortErr = params.sort && query.error ? problemOf(query.error).errors?.sort?.[0] : undefined;
   useEffect(() => {
     if (condErr) message.error(condErr);
-  }, [condErr, query.errorUpdatedAt, message]);
+    else if (sortErr) message.error(sortErr);
+  }, [condErr, sortErr, query.errorUpdatedAt, message]);
   return query;
 }
 

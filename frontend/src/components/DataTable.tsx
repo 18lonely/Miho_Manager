@@ -36,6 +36,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, problemOf } from '@/api/client';
+import { useListFilterMeta } from '@/components/filters/useListFilterMeta';
 import EmptyState from '@/components/ui/EmptyState';
 import { PressableCard } from '@/motion/primitives';
 import { useIsMobile } from '@/theme';
@@ -60,6 +61,13 @@ export interface TotalRow {
   values: Record<string, ReactNode>;
 }
 
+/** Cấu hình sắp xếp phía máy chủ cho bảng dữ liệu. */
+export interface DataTableSorting {
+  module: string;
+  value?: string;
+  onChange: (sort: string | undefined) => void;
+}
+
 export interface DataTableProps<T extends object> extends TableProps<T> {
   tableKey: string;
   totals?: TotalRow[];
@@ -70,6 +78,8 @@ export interface DataTableProps<T extends object> extends TableProps<T> {
    * footer luôn ghim dưới đáy khung bảng. Đặt `false` cho bảng con trong popup hoặc trang nhiều khối.
    */
   fillViewport?: boolean;
+  /** Sắp xếp theo cột phía máy chủ (dựa trên danh sách cột cho phép từ `/list-filters/{module}`). */
+  sorting?: DataTableSorting;
   /** Các nút thao tác hàng loạt hiển thị trong Floating Selection Toolbar khi chọn >= 1 dòng. */
   selectionActions?: ReactNode;
   /** Tóm tắt nhanh các dòng đang chọn (vd tổng tiền / tổng số lượng kiểu Arc UI DataGrid). */
@@ -145,6 +155,7 @@ type ResizableHeaderProps = ThHTMLAttributes<HTMLTableCellElement> & {
 /** Ô tiêu đề cột có tay cầm kéo trực quan + double-click để đưa về độ rộng mặc định. */
 function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: ResizableHeaderProps) {
   const ref = useRef<HTMLTableCellElement>(null);
+  const suppressClickRef = useRef(false);
   const [active, setActive] = useState(false);
 
   const handleMouseEnter = (e: ReactMouseEvent<HTMLTableCellElement>) => {
@@ -165,14 +176,27 @@ function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: Resiza
   const start = (e: ReactMouseEvent<HTMLSpanElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    suppressClickRef.current = true;
     setActive(true);
     const w0 = ref.current?.getBoundingClientRect().width ?? DEFAULT_COL_WIDTH;
     onResizeStart(e.clientX, w0, ref.current);
     const clear = () => {
       setActive(false);
       window.removeEventListener('mouseup', clear);
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
     };
     window.addEventListener('mouseup', clear);
+  };
+
+  const handleClick = (e: ReactMouseEvent<HTMLTableCellElement>) => {
+    if (suppressClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    rest.onClick?.(e);
   };
 
   return (
@@ -180,6 +204,7 @@ function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: Resiza
       {...rest}
       ref={ref}
       title={title}
+      onClick={handleClick}
       onMouseEnter={handleMouseEnter}
     >
       {rest.children}
@@ -193,7 +218,11 @@ function ResizableTitle({ onResizeStart, onResizeReset, title, ...rest }: Resiza
         onDoubleClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          suppressClickRef.current = true;
           onResizeReset?.();
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
         }}
         onClick={(e) => e.stopPropagation()}
       />
@@ -274,6 +303,7 @@ export default function DataTable<T extends object>({
   totals,
   defaultHidden,
   fillViewport = true,
+  sorting,
   selectionActions,
   selectionSummary,
   rowContextMenu,
@@ -289,6 +319,22 @@ export default function DataTable<T extends object>({
   const [mobileView, setMobileView] = useState<MobileView>('card');
   const all = useAllSettings();
   const saved: TableSettings = all.data?.[tableKey] ?? {};
+
+  const filterMeta = useListFilterMeta(sorting?.module, Boolean(sorting));
+  const sortableSet = useMemo(
+    () => new Set(sorting ? (filterMeta.data?.sorts ?? []) : []),
+    [sorting, filterMeta.data?.sorts],
+  );
+  const activeSortCol = sorting?.value
+    ? sorting.value.startsWith('-')
+      ? sorting.value.slice(1)
+      : sorting.value
+    : undefined;
+  const activeSortOrder: 'ascend' | 'descend' | null = sorting?.value
+    ? sorting.value.startsWith('-')
+      ? 'descend'
+      : 'ascend'
+    : null;
 
   const frameRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -447,11 +493,19 @@ export default function DataTable<T extends object>({
       const groupChildren: ColumnType<T>[] = (col.children as ColumnType<T>[]).map((ch, j) => {
         const cid = colId(ch, j);
         const cw = saved.widths?.[cid] ?? numericWidth(ch.width, 120);
+        const canSort = Boolean(sorting && sortableSet.has(cid));
         return {
           ...ch,
           key: cid,
           width: cw,
           ellipsis: ch.ellipsis === false ? false : { showTitle: false },
+          ...(canSort
+            ? {
+                sorter: true,
+                sortOrder: activeSortCol === cid ? activeSortOrder : null,
+                sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
+              }
+            : {}),
           onHeaderCell: (c) => ({
             ...ch.onHeaderCell?.(c),
             onResizeStart: (clientX: number, w0: number, el: HTMLTableCellElement | null) =>
@@ -465,12 +519,20 @@ export default function DataTable<T extends object>({
 
     const leaf = col as ColumnType<T>;
     const width = saved.widths?.[id] ?? numericWidth(leaf.width, DEFAULT_COL_WIDTH);
+    const canSort = Boolean(sorting && sortableSet.has(id));
     return {
       ...leaf,
       key: id,
       width,
       fixed: pin === 'none' ? undefined : pin,
       ellipsis: leaf.ellipsis === false ? false : { showTitle: false },
+      ...(canSort
+        ? {
+            sorter: true,
+            sortOrder: activeSortCol === id ? activeSortOrder : null,
+            sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
+          }
+        : {}),
       onHeaderCell: (c) => ({
         ...leaf.onHeaderCell?.(c),
         onResizeStart: (clientX: number, w0: number, el: HTMLTableCellElement | null) =>
@@ -686,8 +748,61 @@ export default function DataTable<T extends object>({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedCount, props.rowSelection?.onChange, clearSelection]);
 
+  // Danh sách cột có thể sắp xếp ở chế độ thẻ di động (gồm cả cột đang ẩn).
+  const mobileSortableCols: { value: string; label: string }[] = sorting
+    ? ordered.flatMap(({ id, col }) => {
+        if ('children' in col && Array.isArray(col.children)) {
+          const groupTitle = typeof col.title === 'string' ? col.title : '';
+          return (col.children as ColumnType<T>[])
+            .map((ch, j) => {
+              const cid = colId(ch, j);
+              const childTitle = colLabel(ch, cid);
+              return {
+                value: cid,
+                label: groupTitle ? `${groupTitle} · ${childTitle}` : childTitle,
+              };
+            })
+            .filter((item) => sortableSet.has(item.value));
+        }
+        return sortableSet.has(id) ? [{ value: id, label: colLabel(col, id) }] : [];
+      })
+    : [];
+  const activeMobileSortCol =
+    activeSortCol && mobileSortableCols.some((c) => c.value === activeSortCol) ? activeSortCol : '';
+  const showMobileSort =
+    isMobile && mobileView === 'card' && !props.rowSelection && Boolean(sorting) && mobileSortableCols.length > 0;
+
   const mobileSwitcher = isMobile && (
     <div className="miho-dt-mobile-switcher">
+      {showMobileSort && sorting && (
+        <div className="miho-dt-mobile-sort">
+          <Select<string>
+            size="small"
+            aria-label="Sắp xếp"
+            className="miho-dt-mobile-sort-select"
+            value={activeMobileSortCol}
+            options={[{ value: '', label: 'Mặc định' }, ...mobileSortableCols]}
+            onChange={(colKey) => {
+              if (!colKey) sorting.onChange(undefined);
+              else sorting.onChange(colKey);
+            }}
+          />
+          {activeMobileSortCol && (
+            <Button
+              size="small"
+              className="miho-dt-mobile-sort-dir"
+              aria-label="Đổi chiều sắp xếp"
+              title={activeSortOrder === 'descend' ? 'Đang sắp xếp giảm dần' : 'Đang sắp xếp tăng dần'}
+              icon={activeSortOrder === 'descend' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+              onClick={() =>
+                sorting.onChange(
+                  activeSortOrder === 'descend' ? activeMobileSortCol : `-${activeMobileSortCol}`,
+                )
+              }
+            />
+          )}
+        </div>
+      )}
       <Segmented<MobileView>
         size="small"
         value={mobileView}
@@ -864,6 +979,33 @@ export default function DataTable<T extends object>({
     }
     : props.onRow;
 
+  const mergedLocale = {
+    ...props.locale,
+    triggerAsc: props.locale?.triggerAsc ?? 'Bấm để sắp xếp tăng dần',
+    triggerDesc: props.locale?.triggerDesc ?? 'Bấm để sắp xếp giảm dần',
+    cancelSort: props.locale?.cancelSort ?? 'Bấm để bỏ sắp xếp',
+  };
+
+  const handleTableChange: TableProps<T>['onChange'] = (pag, filters, sorter, extra) => {
+    props.onChange?.(pag, filters, sorter, extra);
+    if (!sorting || extra.action !== 'sort') return;
+    const s = Array.isArray(sorter) ? sorter[0] : sorter;
+    if (!s || !s.order) {
+      sorting.onChange(undefined);
+      return;
+    }
+    const key =
+      s.columnKey != null
+        ? String(s.columnKey)
+        : Array.isArray(s.field)
+          ? s.field.join('.')
+          : s.field != null
+            ? String(s.field)
+            : undefined;
+    if (!key || !sortableSet.has(key)) return;
+    sorting.onChange(s.order === 'descend' ? `-${key}` : key);
+  };
+
   return (
     <div className={`miho-dt-root${activeFill ? ' miho-dt-viewport' : ''}`} data-size={resolvedSize}>
       {mobileSwitcher}
@@ -871,6 +1013,8 @@ export default function DataTable<T extends object>({
         <div ref={slotRef} className="miho-dt-body-slot">
           <Table<T>
             {...props}
+            locale={mergedLocale}
+            onChange={handleTableChange}
             onRow={mergedOnRow}
             className={`miho-dt-inner${props.className ? ` ${props.className}` : ''}`}
             dataSource={displayedRows}
