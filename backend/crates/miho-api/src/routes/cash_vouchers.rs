@@ -16,7 +16,7 @@ use miho_core::journal;
 use miho_core::sequence::next_number;
 use miho_core::stock::{open_period, vn_date};
 use miho_core::text::amount_in_words;
-use miho_core::AppError;
+use miho_core::{totals, AppError};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1088,6 +1088,7 @@ pub async fn cancel_in_tx(tx: &mut Tx<'_>, user: &AuthUser, id: u64, reason: &st
     .bind(id)
     .execute(&mut **tx)
     .await?;
+    totals::cancel_cash(tx, id).await?;
     journal::cancel_cash_voucher(tx, id, today, Some(user.id)).await?;
     log_change(
         &mut **tx,

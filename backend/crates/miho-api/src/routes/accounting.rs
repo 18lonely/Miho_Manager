@@ -15,6 +15,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use miho_core::journal::{rebuild_open_periods, roll_up, split_balance, TbAmounts, CONDITION_KEYS, EVENTS};
+use miho_core::totals::gl_amounts;
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -755,24 +756,10 @@ async fn tb_rows(state: &AppState, q: &RangeQuery) -> ApiResult<(Vec<TbRow>, [De
         sqlx::query_as("SELECT id, code, name, level, parent_id, is_postable = 1 FROM gl_accounts ORDER BY code")
             .fetch_all(&state.db)
             .await?;
-    let sums: Vec<(u64, Decimal, Decimal, Decimal)> = sqlx::query_as(
-        "SELECT l.gl_account_id,
-                COALESCE(SUM(CASE WHEN e.entry_date < ? OR e.source_type = 'OPENING' THEN l.debit - l.credit ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.debit ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.credit ELSE 0 END), 0)
-           FROM journal_lines l FORCE INDEX (ix_jl_account_amount) STRAIGHT_JOIN journal_entries e ON e.id = l.entry_id
-          WHERE e.status <> 'DRAFT' AND e.entry_date <= ?
-          GROUP BY l.gl_account_id",
-    )
-    .bind(q.from)
-    .bind(q.from)
-    .bind(q.from)
-    .bind(q.to)
-    .fetch_all(&state.db)
-    .await?;
+    let mut tx = state.db.begin().await?;
+    let own = gl_amounts(&mut tx, q.from, q.to, None).await?;
+    tx.rollback().await?;
     let parents: BTreeMap<u64, Option<u64>> = accounts.iter().map(|a| (a.0, a.4)).collect();
-    let own: BTreeMap<u64, TbAmounts> =
-        sums.into_iter().map(|(id, opening, debit, credit)| (id, TbAmounts { opening, debit, credit })).collect();
     let totals = roll_up(&parents, &own);
 
     let mut rows = Vec::new();
@@ -903,6 +890,17 @@ struct Ledger {
     page: CursorPage<LedgerLine>,
 }
 
+/// TK có không quá chừng này dòng bút toán thì sổ cái đọc thẳng theo TK.
+const LEDGER_SMALL: i64 = 50_000;
+
+fn sum_amounts(accounts: BTreeMap<u64, TbAmounts>) -> TbAmounts {
+    accounts.into_values().fold(TbAmounts::default(), |s, a| TbAmounts {
+        opening: s.opening + a.opening,
+        debit: s.debit + a.debit,
+        credit: s.credit + a.credit,
+    })
+}
+
 /// Sổ cái một TK (gồm TK con): số dư đầu kỳ, từng dòng phát sinh kèm TK đối ứng và số dư luỹ kế, số dư cuối kỳ.
 /// Phân trang keyset (§3.5 đặc tả): `after` là id dòng cuối trang trước, `LIMIT n + 1`, không đếm tổng;
 /// số dư đầu trang = số dư đầu kỳ + phát sinh trong kỳ tới hết dòng con trỏ.
@@ -931,33 +929,39 @@ async fn ledger_page(state: &AppState, q: &LedgerQuery, size: u32) -> ApiResult<
         }
         None => None,
     };
-    let (cur_date, cur_entry, cur_line) = (cursor.map(|c| c.0), cursor.map(|c| c.1), cursor.map(|c| c.2));
 
-    // Một lượt quét các dòng của TK tới cuối kỳ: số dư đầu kỳ (bút toán trước kỳ và số dư đầu kỳ TK `OPENING`),
-    // phát sinh Nợ / Có trong kỳ, phát sinh trong kỳ tới hết dòng con trỏ (con trỏ NULL làm điều kiện CASE sai, tổng = 0).
-    let (opening, debit, credit, upto): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
-        "SELECT COALESCE(SUM(CASE WHEN e.entry_date < ? OR e.source_type = 'OPENING' THEN l.debit - l.credit END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.debit END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING' THEN l.credit END), 0),
-                COALESCE(SUM(CASE WHEN e.entry_date >= ? AND COALESCE(e.source_type, '') <> 'OPENING'
-                                   AND (e.entry_date < ? OR (e.entry_date = ? AND (e.id < ? OR (e.id = ? AND l.id <= ?))))
-                                  THEN l.debit - l.credit END), 0)
-           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
-          WHERE a.code LIKE ? AND e.status <> 'DRAFT' AND e.entry_date <= ?",
-    )
-    .bind(q.from)
-    .bind(q.from)
-    .bind(q.from)
-    .bind(q.from)
-    .bind(cur_date)
-    .bind(cur_date)
-    .bind(cur_entry)
-    .bind(cur_entry)
-    .bind(cur_line)
-    .bind(&prefix)
-    .bind(q.to)
-    .fetch_one(&state.db)
-    .await?;
+    // Kỳ đã đóng lấy số cộng sẵn, phần còn lại cộng trực tiếp, trong một ảnh chụp. Số dư trước con trỏ = số dư tới hết
+    // ngày liền trước ngày con trỏ + các dòng trong ngày đó tới hết dòng con trỏ.
+    let mut tx = state.db.begin().await?;
+    let t = sum_amounts(gl_amounts(&mut tx, q.from, q.to, Some(&code)).await?);
+    let upto = match cursor {
+        Some((date, entry, line)) => {
+            let before = match date.pred_opt().filter(|d| *d >= q.from) {
+                Some(prev) => {
+                    let b = sum_amounts(gl_amounts(&mut tx, q.from, prev, Some(&code)).await?);
+                    b.debit - b.credit
+                }
+                None => Decimal::ZERO,
+            };
+            let (day,): (Decimal,) = sqlx::query_as(
+                "SELECT COALESCE(SUM(l.debit - l.credit), 0)
+                   FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN gl_accounts a ON a.id = l.gl_account_id
+                  WHERE e.entry_date = ? AND e.status <> 'DRAFT' AND COALESCE(e.source_type, '') <> 'OPENING' AND a.code LIKE ?
+                    AND (e.id < ? OR (e.id = ? AND l.id <= ?))",
+            )
+            .bind(date)
+            .bind(&prefix)
+            .bind(entry)
+            .bind(entry)
+            .bind(line)
+            .fetch_one(&mut *tx)
+            .await?;
+            before + day
+        }
+        None => Decimal::ZERO,
+    };
+    tx.rollback().await?;
+    let (opening, debit, credit) = (t.opening, t.debit, t.credit);
 
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT l.id AS line_id, e.id AS entry_id, e.entry_date, e.code AS entry_code, e.source_id, e.source_code, {LINK_SQL},
@@ -974,10 +978,37 @@ async fn ledger_page(state: &AppState, q: &LedgerQuery, size: u32) -> ApiResult<
            JOIN journal_entries e ON e.id = l.entry_id
            JOIN gl_accounts a ON a.id = l.gl_account_id
            LEFT JOIN partners p ON p.id = l.partner_id
-           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id
-          WHERE a.code LIKE ",
+           LEFT JOIN stock_documents sd ON e.source_type = 'STOCK_DOC' AND sd.id = e.source_id",
     );
-    qb.push_bind(&prefix).push(" AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ").push_bind(q.from);
+    // TK nhiều dòng: chọn trước các bút toán của trang theo index ngày (mỗi bút toán có ít nhất một dòng của TK, bút toán
+    // của con trỏ có thể đã hết dòng nên lấy dư một). TK ít dòng thì đọc thẳng các dòng của TK nhanh hơn.
+    let (lines,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM journal_lines l JOIN gl_accounts a ON a.id = l.gl_account_id WHERE a.code LIKE ? LIMIT ?) t",
+    )
+    .bind(&prefix)
+    .bind(LEDGER_SMALL + 1)
+    .fetch_one(&state.db)
+    .await?;
+    if lines > LEDGER_SMALL {
+        qb.push(
+            " JOIN (SELECT pe.id FROM journal_entries pe FORCE INDEX (ix_je_date)
+                     WHERE pe.status <> 'DRAFT' AND COALESCE(pe.source_type, '') <> 'OPENING' AND pe.entry_date BETWEEN ",
+        );
+        qb.push_bind(cursor.map_or(q.from, |c| c.0)).push(" AND ").push_bind(q.to);
+        if let Some((date, entry, _)) = cursor {
+            qb.push(" AND (pe.entry_date > ").push_bind(date).push(" OR pe.id >= ").push_bind(entry).push(")");
+        }
+        qb.push(
+            " AND EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM journal_lines pl JOIN gl_accounts pa ON pa.id = pl.gl_account_id
+                           WHERE pl.entry_id = pe.id AND pa.code LIKE ",
+        );
+        qb.push_bind(&prefix).push(") ORDER BY pe.entry_date, pe.id LIMIT ").push_bind(size as i64 + 2);
+        qb.push(") pick ON pick.id = e.id");
+    }
+    qb.push(" WHERE a.code LIKE ")
+        .push_bind(&prefix)
+        .push(" AND e.status <> 'DRAFT' AND e.entry_date BETWEEN ")
+        .push_bind(q.from);
     qb.push(" AND ").push_bind(q.to).push(" AND COALESCE(e.source_type, '') <> 'OPENING'");
     if let Some((date, entry, line)) = cursor {
         qb.push(" AND (e.entry_date > ").push_bind(date);
@@ -987,7 +1018,7 @@ async fn ledger_page(state: &AppState, q: &LedgerQuery, size: u32) -> ApiResult<
     qb.push(" ORDER BY e.entry_date, e.id, l.id LIMIT ").push_bind(size as i64 + 1);
     let rows = qb.build_query_as::<LedgerLine>().fetch_all(&state.db).await?;
     let mut page = CursorPage::new(rows, size, |l| l.line_id);
-    let mut balance = if cursor.is_some() { opening + upto } else { opening };
+    let mut balance = opening + upto;
     for l in page.items.iter_mut() {
         balance += l.debit - l.credit;
         l.balance = balance;

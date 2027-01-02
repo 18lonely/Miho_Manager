@@ -25,5 +25,6 @@ pub mod security;
 pub mod sequence;
 pub mod stock;
 pub mod text;
+pub mod totals;
 
 pub use error::{AppError, AppResult};
