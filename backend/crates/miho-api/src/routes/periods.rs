@@ -5,6 +5,7 @@
 //! - Đóng kỳ: chạy checklist (mục chặn phải đạt), ghi bút toán kết chuyển 911 → 421 ngày cuối kỳ, kỳ thành CLOSED.
 //!   Kỳ đã đóng thì mọi bút toán / phiếu kho / phiếu thu chi có ngày trong kỳ bị chặn (`PERIOD_CLOSED`).
 //! - Mở lại: bắt buộc lý do, xoá bút toán kết chuyển của kỳ, ghi nhật ký.
+//! - Đóng kỳ ghi số cộng sẵn của kỳ cho sổ sách / báo cáo, mở lại thì xoá (`miho_core::totals`).
 
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
@@ -12,7 +13,7 @@ use axum::{Json, Router};
 use chrono::{Duration, NaiveDate, Utc};
 use miho_core::journal::{closing_accounts, closing_lines, pnl_balances, post_period_close, remove_period_close};
 use miho_core::stock::vn_date;
-use miho_core::AppError;
+use miho_core::{totals, AppError};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -276,6 +277,7 @@ async fn close(State(state): State<AppState>, user: AuthUser, Path(id): Path<u64
         return Err(AppError::business("PERIOD_CHECKLIST", format!("{}: {}", c.label, c.detail)).into());
     }
     let profit = post_period_close(&mut tx, p.id, &p.code, p.end_date, Some(user.id)).await?;
+    totals::store(&mut tx, p.id, p.end_date).await?;
     sqlx::query(
         "UPDATE fiscal_periods SET status = 'CLOSED', closed_by = ?, closed_at = CURRENT_TIMESTAMP(3) WHERE id = ?",
     )
@@ -333,6 +335,7 @@ async fn reopen(
         return Err(AppError::business("PERIOD_ORDER", format!("Mở lại các kỳ sau trước: {c}")).into());
     }
     let removed = remove_period_close(&mut tx, p.id).await?;
+    totals::clear(&mut tx, p.id).await?;
     sqlx::query("UPDATE fiscal_periods SET status = 'OPEN', closed_by = NULL, closed_at = NULL WHERE id = ?")
         .bind(p.id)
         .execute(&mut *tx)

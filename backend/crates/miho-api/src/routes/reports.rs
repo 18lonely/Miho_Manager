@@ -11,6 +11,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use miho_core::metrics::{change_percent, Compare};
 use miho_core::report::{build_pnl, pnl_prefixes, recon_by_key, PnlAccount, PnlCell, PnlRow, ReconLine};
 use miho_core::stock::{cost_method_at, vn_date};
+use miho_core::totals::{cash_amounts, closed_through, FIRST_DAY, LAST_DAY};
 use miho_core::AppError;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::auth::{AuthUser, DataScope};
 use crate::error::ApiResult;
 use crate::routes::cash_accounts::movement_sql;
+use crate::routes::debts::push_owner_scope;
 use crate::routes::inventory::{unit_cost_sql, WH_GOOD};
 use crate::routes::stock_documents::{push_warehouse_scope, vn_day_start};
 use crate::state::AppState;
@@ -32,12 +34,13 @@ pub fn router() -> Router<AppState> {
         .route("/reconciliation", get(reconciliation))
 }
 
+/// Đọc bút toán theo ngày trước (`STRAIGHT_JOIN`) để không quét mọi dòng của TK từ đầu sổ.
 /// Phát sinh các TK của báo cáo lãi lỗ trong khoảng ngày; `monthly` thì cột = tháng − 1, không thì một cột.
 async fn pnl_cells(db: &MySqlPool, from: NaiveDate, to: NaiveDate, monthly: bool) -> ApiResult<Vec<PnlCell>> {
     let col = if monthly { "MONTH(e.entry_date) - 1" } else { "0" };
     let mut qb = QueryBuilder::<MySql>::new(format!(
         "SELECT a.code, CAST({col} AS UNSIGNED), SUM(l.debit), SUM(l.credit)
-           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN gl_accounts a ON a.id = l.gl_account_id
+           FROM journal_entries e STRAIGHT_JOIN journal_lines l ON l.entry_id = e.id JOIN gl_accounts a ON a.id = l.gl_account_id
           WHERE e.status <> 'DRAFT' AND e.entry_date BETWEEN "
     ));
     qb.push_bind(from).push(" AND ").push_bind(to).push(" AND (");
@@ -165,27 +168,40 @@ pub fn push_order_scope(qb: &mut QueryBuilder<'_, MySql>, user: &AuthUser) {
 
 /// Số dư và phần quá hạn của công nợ phải thu (AR) / phải trả (AP); Sales (OWN) chỉ KH mình phụ trách.
 async fn debt_totals(state: &AppState, user: &AuthUser, side: &str, today: NaiveDate) -> ApiResult<Value> {
-    let (due_col, balance) =
-        if side == "AR" { ("debit", "e.debit - e.credit") } else { ("credit", "e.credit - e.debit") };
-    let mut qb = QueryBuilder::<MySql>::new(format!(
-        "SELECT COALESCE(SUM({balance}), 0),
-                COALESCE(SUM(CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
-    ));
-    qb.push_bind(today).push(format!(
-        " THEN e.open_amount ELSE 0 END), 0),
-                COUNT(DISTINCT CASE WHEN e.{due_col} > 0 AND e.open_amount > 0 AND COALESCE(e.due_date, e.doc_date) < "
-    ));
-    qb.push_bind(today)
-        .push(
-            " THEN e.partner_id END)
-           FROM debt_entries e JOIN partners p ON p.id = e.partner_id WHERE e.side = ",
-        )
-        .push_bind(side.to_string());
-    if side == "AR" && user.authz.data_scope == DataScope::Own {
-        qb.push(" AND p.owner_user_id = ").push_bind(user.id);
+    let due_col = if side == "AR" { "debit" } else { "credit" };
+    let sign = if side == "AR" { Decimal::ONE } else { Decimal::NEGATIVE_ONE };
+    let mut tx = state.db.begin().await?;
+    let through = closed_through(&mut tx).await?;
+    // Số dư: kỳ đã đóng lấy số cộng sẵn, sau đó cộng trực tiếp.
+    let mut qb = QueryBuilder::<MySql>::new("SELECT COALESCE(SUM(t.amount), 0) FROM (");
+    for (i, (table, cond)) in
+        [("period_debt_totals", ""), ("debt_entries", " AND e.doc_date > ")].into_iter().enumerate()
+    {
+        if i > 0 {
+            qb.push(" UNION ALL ");
+        }
+        qb.push(format!(
+            "SELECT SUM(e.debit - e.credit) AS amount FROM {table} e JOIN partners p ON p.id = e.partner_id"
+        ));
+        qb.push(" WHERE e.side = ").push_bind(side.to_string());
+        if !cond.is_empty() {
+            qb.push(cond).push_bind(through);
+        }
+        push_owner_scope(&mut qb, user, side);
     }
-    let (balance, overdue, overdue_partners): (Decimal, Decimal, i64) =
-        qb.build_query_as().fetch_one(&state.db).await?;
+    qb.push(") t");
+    let (balance,): (Decimal,) = qb.build_query_as().fetch_one(&mut *tx).await?;
+    // Quá hạn: chỉ đọc các khoản tăng nợ còn mở.
+    let mut qb = QueryBuilder::<MySql>::new(format!(
+        "SELECT COALESCE(SUM(e.open_amount), 0), COUNT(DISTINCT e.partner_id)
+           FROM debt_entries e JOIN partners p ON p.id = e.partner_id
+          WHERE e.open_amount > 0 AND e.{due_col} > 0 AND COALESCE(e.due_date, e.doc_date) < "
+    ));
+    qb.push_bind(today).push(" AND e.side = ").push_bind(side.to_string());
+    push_owner_scope(&mut qb, user, side);
+    let (overdue, overdue_partners): (Decimal, i64) = qb.build_query_as().fetch_one(&mut *tx).await?;
+    tx.rollback().await?;
+    let balance = balance * sign;
     Ok(json!({ "balance": balance, "overdue": overdue, "overdue_partners": overdue_partners }))
 }
 
@@ -274,13 +290,17 @@ async fn overview(
 
     // Tiền hiện có các quỹ đang dùng.
     if user.can("cash.account.view") || user.can("cash.book.view") {
-        let rows: Vec<(u64, String, Decimal)> = sqlx::query_as(&format!(
-            "SELECT a.id, a.name, a.opening_balance + {} FROM cash_accounts a WHERE a.is_active = 1
-              ORDER BY a.is_default DESC, a.code",
-            movement_sql(false)
-        ))
-        .fetch_all(&state.db)
+        let mut tx = state.db.begin().await?;
+        let mut rows: Vec<(u64, String, Decimal)> = sqlx::query_as(
+            "SELECT id, name, opening_balance FROM cash_accounts WHERE is_active = 1 ORDER BY is_default DESC, code",
+        )
+        .fetch_all(&mut *tx)
         .await?;
+        let moves = cash_amounts(&mut tx, FIRST_DAY, LAST_DAY, None).await?;
+        tx.rollback().await?;
+        for r in rows.iter_mut() {
+            r.2 += moves.get(&r.0).map_or(Decimal::ZERO, |m| m.receipt - m.payment);
+        }
         let total: Decimal = rows.iter().map(|r| r.2).sum();
         let accounts: Vec<Value> =
             rows.into_iter().map(|(id, name, balance)| json!({ "id": id, "name": name, "balance": balance })).collect();
