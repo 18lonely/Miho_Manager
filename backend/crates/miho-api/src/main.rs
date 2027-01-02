@@ -10,7 +10,10 @@ use tokio::sync::RwLock;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Layer};
 
 mod auth;
 mod bootstrap;
@@ -23,22 +26,26 @@ mod notify;
 mod routes;
 mod state;
 mod storage;
+mod tech_log;
 
 use state::{AppState, RateLimitSettings};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-        .json()
-        .with_current_span(false)
+    // RUST_LOG chỉ lọc log in ra; bảng tech_logs luôn nhận WARN trở lên.
+    let env = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().json().with_current_span(false).with_filter(env))
+        .with(tech_log::TechLogLayer.with_filter(LevelFilter::WARN))
         .init();
+    tech_log::install_panic_hook();
 
     let cfg = Config::from_env()?;
 
     let db = connect_db(&cfg).await?;
     migrations::run(&db).await?;
     tracing::info!("migration CSDL hoàn tất");
+    tech_log::spawn_writer(db.clone());
 
     let n = miho_core::permissions::sync(&db).await?;
     tracing::info!(permissions = n, "đã đồng bộ danh mục quyền");
@@ -75,6 +82,7 @@ async fn main() -> anyhow::Result<()> {
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(RequestBodyLimitLayer::new(cfg.max_upload_bytes + 64 * 1024))
         .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn_with_state(state.clone(), tech_log::track))
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .with_state(state);

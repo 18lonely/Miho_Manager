@@ -1509,6 +1509,89 @@
   gap: var(--space-3);
 }
 
+/* Nhật ký kỹ thuật (TechLogsPage.tsx) */
+.miho-tech-log-ips {
+  margin-top: var(--space-1);
+  word-break: break-word;
+}
+
+.miho-tech-log-expand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  white-space: normal;
+}
+
+.miho-tech-log-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.miho-tech-log-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.miho-tech-log-message {
+  margin: 0;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.miho-tech-log-req-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.miho-tech-log-req-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  text-align: left;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .miho-tech-log-req-btn:hover {
+    color: var(--color-primary-hover);
+    text-decoration: underline;
+  }
+}
+
+.miho-tech-log-stack {
+  margin: 0;
+  padding: var(--space-3);
+  width: 100%;
+  max-width: 100%;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
 /* ============================================================================
  * Báo cáo quản trị (5 màn báo cáo: Bán hàng, XNT, Công nợ, Dòng tiền, Chi phí)
  * ============================================================================ */

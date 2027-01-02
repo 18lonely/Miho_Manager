@@ -65,6 +65,7 @@ const PrintTemplatesPage = lazy(() => import('@/pages/admin/PrintTemplatesPage')
 const ActivityPage = lazy(() => import('@/pages/monitor/ActivityPage'));
 const BackupsPage = lazy(() => import('@/pages/monitor/BackupsPage'));
 const IpRulesPage = lazy(() => import('@/pages/monitor/IpRulesPage'));
+const TechLogsPage = lazy(() => import('@/pages/monitor/TechLogsPage'));
 
 const BASE_CATALOG_PATHS = [
   '/admin/channels',
@@ -167,6 +168,7 @@ export default function App() {
         <Route path="/monitor/activity" element={<Lazy><ActivityPage /></Lazy>} />
         <Route path="/monitor/backups" element={<Lazy><BackupsPage /></Lazy>} />
         <Route path="/monitor/ip-rules" element={<Lazy><IpRulesPage /></Lazy>} />
+        <Route path="/monitor/tech" element={<Lazy><TechLogsPage /></Lazy>} />
         <Route path="/products/categories" element={<Lazy><CatalogPage key="product-categories" catalogKey="product-categories" /></Lazy>} />
         {BASE_CATALOG_PATHS.map((path) => (
           <Route key={path} path={path} element={<Lazy><BaseCatalogsPage /></Lazy>} />

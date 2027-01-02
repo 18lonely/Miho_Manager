@@ -54,6 +54,7 @@ pub mod stock_counts;
 pub mod stock_documents;
 pub mod stock_transfers;
 pub mod table_settings;
+pub mod tech_logs;
 pub mod users;
 
 pub fn api_router() -> Router<AppState> {
@@ -106,6 +107,7 @@ pub fn api_router() -> Router<AppState> {
         .nest("/search", search::router())
         .nest("/settings", settings::router())
         .nest("/monitor/activity", activity::router())
+        .nest("/monitor/tech", tech_logs::router())
         .nest("/monitor/backups", backups::router())
         .nest("/monitor/ip-rules", ip_rules::router())
 }

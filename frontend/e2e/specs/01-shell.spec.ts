@@ -4,7 +4,7 @@ import { btn, click, dialog, expectError, field } from '../ui';
 
 /** Mục 1 kịch bản: đăng nhập, điều hướng, tìm nhanh, theme, trang Sắp có. */
 
-const MODULES: { label: string; tabs: string[]; soon?: string[] }[] = [
+const MODULES: { label: string; tabs: string[] }[] = [
   { label: 'Bán hàng', tabs: ['Đơn bán hàng', 'Khách trả hàng', 'Khách đổi hàng', 'Đối soát COD / sàn', 'Bảng giá'] },
   { label: 'Đối tác', tabs: ['Khách hàng', 'Nhà cung cấp', 'ĐVVC & sàn thu hộ'] },
   { label: 'Mua hàng', tabs: ['Đơn mua PO', 'Chi phí mua hàng', 'Trả hàng NCC'] },
@@ -21,8 +21,7 @@ const MODULES: { label: string; tabs: string[]; soon?: string[] }[] = [
   },
   {
     label: 'Hệ thống',
-    tabs: ['Người dùng', 'Vai trò & quyền', 'Danh mục nền', 'Lookup chung', 'Cấu hình', 'Mẫu in', 'Nhật ký HĐ', 'Sao lưu', 'Quy tắc IP'],
-    soon: ['Nhật ký KT'],
+    tabs: ['Người dùng', 'Vai trò & quyền', 'Danh mục nền', 'Lookup chung', 'Cấu hình', 'Mẫu in', 'Nhật ký HĐ', 'Sao lưu', 'Quy tắc IP', 'Nhật ký KT'],
   },
 ];
 
@@ -75,7 +74,7 @@ test.describe('Đăng nhập (trình duyệt riêng)', () => {
 });
 
 test.describe.serial('Khung ứng dụng', () => {
-  test('TC-NAV-01..04: mọi phân hệ, mọi tab, các tab Sắp có', async ({ page }) => {
+  test('TC-NAV-01..04: mọi phân hệ, mọi tab đều có màn', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.ant-card').first()).toBeVisible();
     const top = page.getByRole('navigation', { name: 'Danh sách phân hệ' });
@@ -85,10 +84,6 @@ test.describe.serial('Khung ứng dụng', () => {
         await page.getByRole('tab', { name: t, exact: true }).click();
         await expect(page.locator('.miho-content .ant-card').first(), `${m.label} › ${t}`).toBeVisible();
         await expect(page.getByText('Chức năng đang được xây dựng'), `${m.label} › ${t} không được là trang Sắp có`).toHaveCount(0);
-      }
-      for (const t of m.soon ?? []) {
-        await page.getByRole('tab', { name: t, exact: true }).click();
-        await expect(page.getByText('Chức năng đang được xây dựng'), `${m.label} › ${t}`).toBeVisible();
       }
     }
     await page.getByRole('button', { name: 'Trang chủ Miho Manager' }).first().click();

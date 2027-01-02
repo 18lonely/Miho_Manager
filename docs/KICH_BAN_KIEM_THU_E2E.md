@@ -87,7 +87,7 @@ Không lặp lại ở từng dòng, nhưng phải để ý ở mọi thao tác:
 | TC-NAV-01 | Bấm logo / **Trang chủ** | Về Tổng quan | |
 | TC-NAV-02 | Bấm lần lượt từng phân hệ trên thanh trên (Bán hàng, Đối tác, Mua hàng, Sản phẩm, Kho vận, Tài chính, Kế toán, Báo cáo, Hệ thống) | Mở tab đầu tiên của phân hệ; thanh menu cấp 2 hiện đúng các tab | |
 | TC-NAV-03 | Bấm từng tab menu cấp 2 của mọi phân hệ (danh sách ở mục 14) | Mỗi trang mở không lỗi, tiêu đề đúng | |
-| TC-NAV-04 | Bấm tab có nhãn "(Sắp có)": Mẫu in, Nhật ký KT | Trang "Sắp có" (Placeholder), không lỗi | |
+| TC-NAV-04 | Bấm mọi tab của phân hệ Hệ thống, gồm Mẫu in và Nhật ký KT | Mở đúng màn, không còn trang "Sắp có" | |
 | TC-NAV-05 | Bấm nút **Thu gọn chỉ hiện icon** / **Mở rộng hiện tên mục** ở thanh trên và menu cấp 2 | Chuyển chế độ, F5 vẫn giữ | |
 | TC-NAV-06 | Bấm **Thu gọn lên viền trên**, **Thu gọn vào viền trái**, **Thu gọn vào viền phải** | Thanh tương ứng ẩn vào mép; bấm / rê vào mép để mở lại | |
 | TC-NAV-07 | Bấm **Tìm nhanh** (hoặc `Ctrl K`) → gõ "kiem ke" → mũi tên xuống → `Enter` | Mở trang Kiểm kê; `Esc` đóng palette | |
@@ -667,7 +667,7 @@ Ghi lại mọi chênh lệch so với số kỳ vọng kèm số chứng từ.
 - [ ] Tài chính: Phiếu thu / chi, Sổ quỹ, Tài khoản quỹ, Phải thu, Phải trả, Chi phí HĐ; Đối chiếu CN, Phân bổ CP, Bảng lương
 - [ ] Kế toán: Sổ NKC, Bút toán tay, Kỳ kế toán, Hệ thống TK, Định khoản tự động, Số dư đầu kỳ
 - [ ] Báo cáo: Lãi lỗ, Sổ cái & CĐPS, Đối chiếu sổ; 5 báo cáo Sắp có
-- [ ] Hệ thống: Người dùng, Vai trò & quyền, Danh mục nền (6 tab), Lookup chung, Cấu hình, Nhật ký HĐ, Sao lưu, Quy tắc IP; Mẫu in / Nhật ký KT (Sắp có)
+- [ ] Hệ thống: Người dùng, Vai trò & quyền, Danh mục nền (6 tab), Lookup chung, Cấu hình, Nhật ký HĐ, Sao lưu, Quy tắc IP, Mẫu in, Nhật ký KT
 - [ ] Khung: thanh trên, menu cấp 2, thanh tiện ích, chuông, Ctrl K, theme, mobile
 
 ## 16. Dọn dữ liệu sau kiểm thử
@@ -734,6 +734,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `27-print` | Mẫu in xếp theo khối: mẫu gốc mọi loại phiếu, dựng trang (thoát HTML, ẩn hiện, sang trang, K80), API và quyền, nút In dùng mẫu mặc định / mẫu gốc, màn thiết kế |
 | `26-list-filter` | Bộ lọc nâng cao: mọi trường của 19 danh sách (phép lọc bù nhau cộng lại bằng tổng), đối chiếu tự lọc, Excel, quyền và phạm vi kho; bộ lọc đã lưu: mặc định, chia sẻ theo vai trò; giao diện 18 màn |
 | `28-list-sort` | Sắp xếp theo cột: mọi cột của 19 danh sách đủ dòng, đúng thứ tự hai chiều, ô trống cuối; phân trang khi giá trị bằng nhau, Excel cùng thứ tự, quyền; giao diện 18 màn, lưu cùng bộ lọc, 390px |
+| `29-tech-logs` | Nhật ký kỹ thuật: cảnh báo thật (file EICAR) được ghi kèm mã yêu cầu, tìm / lọc / phân trang, quyền, giao diện, 390px |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 
