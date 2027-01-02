@@ -125,6 +125,7 @@ export default function CodSettlementsPage() {
   const [receiveForm] = Form.useForm();
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -134,15 +135,20 @@ export default function CodSettlementsPage() {
   const [reason, setReason] = useState('');
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions }), [filters, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, conditions, sort }), [filters, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setConditions(v.conditions);
+    setSort(v.sort);
     setPage(1);
   }, []);
-  const exportParams = useMemo(() => ({ ...filters, conditions: condParam }), [filters, condParam]);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
+    setPage(1);
+  }, []);
+  const exportParams = useMemo(() => ({ ...filters, conditions: condParam, sort }), [filters, condParam, sort]);
 
-  const list = usePaged<Row>('/cod-settlements', { ...filters, conditions: condParam, page, page_size: 20 });
+  const list = usePaged<Row>('/cod-settlements', { ...filters, conditions: condParam, sort, page, page_size: 20 });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cod-settlements'] });
   const canExport = can('sales.cod.view') && can('sales.cod.export');
   const canCreate = can('sales.cod.create');
@@ -286,6 +292,7 @@ export default function CodSettlementsPage() {
         <ListFilterTools module="cod-settlements" tableKey="cod-settlements" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<Row> tableKey="cod-settlements"
+        sorting={{ module: 'cod-settlements', value: sort, onChange: handleSortChange }}
         defaultHidden={['partner_statement_no', 'note']}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}

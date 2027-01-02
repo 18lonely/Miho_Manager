@@ -119,6 +119,7 @@ export default function CashVouchersPage() {
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | VType | null>(null);
   const [detail, setDetail] = useState<Voucher | null>(null);
@@ -148,23 +149,28 @@ export default function CashVouchersPage() {
   });
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions, sort }), [filters, range, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setRange(v.range ?? null);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
   const exportParams = useMemo(
-    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam }),
-    [filters, range, condParam],
+    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, sort }),
+    [filters, range, condParam, sort],
   );
   const canExport = can('cash.voucher.view') && can('cash.voucher.export');
   const canCreate = can('cash.voucher.create');
 
   const list = usePaged<VoucherRow>('/cash-vouchers', {
-    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, page, page_size: 20,
+    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, sort, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/cash-vouchers'] });
 
@@ -294,6 +300,7 @@ export default function CashVouchersPage() {
         <ListFilterTools module="cash-vouchers" tableKey="cash-vouchers" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<VoucherRow> tableKey="cash-vouchers"
+        sorting={{ module: 'cash-vouchers', value: sort, onChange: handleSortChange }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{
           current: page, pageSize: 20, total: list.data?.total, onChange: setPage,

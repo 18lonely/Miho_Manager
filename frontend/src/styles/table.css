@@ -69,6 +69,77 @@
   display: none !important;
 }
 
+/* Sắp xếp theo cột: mũi tên không đè chữ, cột canh phải vẫn canh phải, đồng bộ token sáng/tối */
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-has-sorters {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-has-sorters:hover {
+    background: var(--bg-subtle) !important;
+    color: var(--text-primary) !important;
+  }
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-sort,
+.ant-table-wrapper .ant-table-thead > tr > th[aria-sort] {
+  background: var(--table-header-bg) !important;
+  color: var(--text-primary) !important;
+}
+
+.ant-table-wrapper .ant-table-column-sorters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+}
+
+.ant-table-wrapper .ant-table-column-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ant-table-wrapper .ant-table-column-sorter {
+  flex-shrink: 0;
+  margin-inline-start: 0;
+  color: var(--text-muted);
+}
+
+.ant-table-wrapper .ant-table-column-sorter-up.active,
+.ant-table-wrapper .ant-table-column-sorter-down.active {
+  color: var(--color-primary);
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-column-sort {
+  background: var(--bg-surface);
+}
+
+/* Ô sắp xếp cạnh nút chuyển Thẻ / Bảng trên di động */
+.miho-dt-mobile-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-end: auto;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.miho-dt-mobile-sort-select {
+  min-width: 132px;
+  max-width: 220px;
+  flex: 1 1 auto;
+}
+
+.miho-dt-mobile-sort-dir {
+  flex-shrink: 0;
+}
+
 /* Ô dữ liệu (Value): chiều cao thoáng, 1 dòng gọn gàng, chỉ kẻ ngang siêu mảnh */
 .ant-table-wrapper .ant-table-tbody > tr > td {
   height: var(--miho-row-h);

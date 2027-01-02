@@ -200,6 +200,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(89, 'day'), dayjs()]);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -230,23 +231,28 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
   }), [lines, variants]);
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions, sort }), [filters, range, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setRange(v.range ?? null);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
 
   const exportParams = useMemo(
-    () => ({ kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam }),
-    [kind, filters, range, condParam],
+    () => ({ kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, sort }),
+    [kind, filters, range, condParam, sort],
   );
   const canExport = can(`${t.perm}.view`) && can(`${t.perm}.export`);
   const canCreate = can(`${t.perm}.create`);
 
   const list = usePaged<DocRow>('/stock-documents', {
-    kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, page, page_size: 20,
+    kind, ...filters, from: range?.[0].format(DATE), to: range?.[1].format(DATE), conditions: condParam, sort, page, page_size: 20,
   });
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/stock-documents'] });
   const isDraft = editing === 'new' || detail?.status === 'DRAFT';
@@ -462,6 +468,7 @@ export default function StockDocumentsPage({ kind }: { kind: Kind }) {
         <ListFilterTools module={`stock-documents-${kind}`} tableKey={`stock-documents-${kind}`} value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<DocRow> tableKey={`stock-documents-${kind}`}
+        sorting={{ module: `stock-documents-${kind}`, value: sort, onChange: handleSortChange }}
         rowKey="id"
         size="middle"
         loading={list.isFetching}

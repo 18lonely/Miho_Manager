@@ -79,6 +79,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -223,13 +225,15 @@ async fn list_rows(
            FROM (SELECT v.id FROM cash_vouchers v",
     );
     push_filters(&mut qb, q, user, &partners)?;
-    qb.push(" ORDER BY v.posting_date DESC, v.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    let order =
+        list_filter::order_by("cash-vouchers", q.sort.as_deref(), user, "v.id", "v.posting_date DESC, v.id DESC")?;
+    qb.push(&order).push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     qb.push(
         ") pg JOIN cash_vouchers v ON v.id = pg.id JOIN cash_accounts a ON a.id = v.cash_account_id
            LEFT JOIN cash_accounts ta ON ta.id = v.to_cash_account_id LEFT JOIN partners p ON p.id = v.partner_id
-           LEFT JOIN users u ON u.id = v.created_by
-          ORDER BY v.posting_date DESC, v.id DESC",
+           LEFT JOIN users u ON u.id = v.created_by",
     );
+    qb.push(&order);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
 

@@ -135,6 +135,8 @@ struct ListQuery {
     tag_id: Option<u64>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -164,12 +166,16 @@ fn push_filters(qb: &mut QueryBuilder<'_, MySql>, q: &ListQuery, user: &AuthUser
             .push_bind(v)
             .push(")");
     }
-    let key = match q.kind {
+    list_filter::push(qb, filter_key(q.kind), q.conditions.as_deref(), user)
+}
+
+/// Khoá bộ lọc của màn theo loại đối tác.
+fn filter_key(kind: Kind) -> &'static str {
+    match kind {
         Kind::Customer => "partners-customer",
         Kind::Supplier => "partners-supplier",
         Kind::Collector => "partners-collector",
-    };
-    list_filter::push(qb, key, q.conditions.as_deref(), user)
+    }
 }
 
 async fn list_rows(
@@ -181,7 +187,8 @@ async fn list_rows(
 ) -> ApiResult<Vec<PartnerRow>> {
     let mut qb = QueryBuilder::<MySql>::new(SELECT);
     push_filters(&mut qb, q, user)?;
-    qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(list_filter::order_by(filter_key(q.kind), q.sort.as_deref(), user, "p.id", "p.code")?);
+    qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<PartnerRow>().fetch_all(&state.db).await?)
 }
 

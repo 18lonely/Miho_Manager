@@ -51,6 +51,8 @@ struct ListQuery {
     has_image: Option<bool>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -149,7 +151,8 @@ async fn list_rows(
            LEFT JOIN product_categories pc ON pc.id = p.category_id",
     );
     push_filters(&mut qb, q, user)?;
-    qb.push(" ORDER BY p.code LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(list_filter::order_by("products", q.sort.as_deref(), user, "p.id", "p.code")?);
+    qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
 

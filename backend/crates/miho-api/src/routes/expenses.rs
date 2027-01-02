@@ -60,6 +60,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -140,7 +142,8 @@ struct ListOut {
 async fn list_rows(state: &AppState, user: &AuthUser, q: &ListQuery, limit: u32, offset: u64) -> ApiResult<Vec<Row>> {
     let mut qb = QueryBuilder::<MySql>::new(ROW_SQL);
     push_filter(&mut qb, q, user)?;
-    qb.push(" ORDER BY x.expense_date DESC, x.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(list_filter::order_by("expenses", q.sort.as_deref(), user, "x.id", "x.expense_date DESC, x.id DESC")?);
+    qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<Row>().fetch_all(&state.db).await?)
 }
 

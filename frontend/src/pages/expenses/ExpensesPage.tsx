@@ -94,6 +94,7 @@ export default function ExpensesPage() {
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [sort, setSort] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [detail, setDetail] = useState<ExpDetail | null>(null);
@@ -101,23 +102,28 @@ export default function ExpensesPage() {
   const [reason, setReason] = useState('');
 
   const condParam = conditionsQuery(conditions);
-  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions }), [filters, range, conditions]);
+  const filterValue = useMemo<FilterValue>(() => ({ basic: filters, range, conditions, sort }), [filters, range, conditions, sort]);
   const handleApplyFilter = useCallback((v: FilterValue) => {
     setFilters(v.basic);
     setRange(v.range ?? null);
     setConditions(v.conditions);
+    setSort(v.sort);
+    setPage(1);
+  }, []);
+  const handleSortChange = useCallback((nextSort: string | undefined) => {
+    setSort(nextSort);
     setPage(1);
   }, []);
   const exportParams = useMemo(
-    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam }),
-    [filters, range, condParam],
+    () => ({ ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, sort }),
+    [filters, range, condParam, sort],
   );
 
   const canExport = can('expense.expense.view') && can('expense.expense.export');
   const canCreate = can('expense.expense.create');
 
   const list = usePaged<ExpRow>('/expenses', {
-    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, page, page_size: 20,
+    ...filters, from: range?.[0].format('YYYY-MM-DD'), to: range?.[1].format('YYYY-MM-DD'), conditions: condParam, sort, page, page_size: 20,
   });
   const sums = list.data as unknown as ExpList | undefined;
   const reload = () => qc.invalidateQueries({ queryKey: ['paged', '/expenses'] });
@@ -225,6 +231,7 @@ export default function ExpensesPage() {
         <ListFilterTools module="expenses" tableKey="expenses" value={filterValue} onApply={handleApplyFilter} />
       </FilterBar>
       <DataTable<ExpRow> tableKey="expenses"
+        sorting={{ module: 'expenses', value: sort, onChange: handleSortChange }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={list.data?.items}
         pagination={{ current: page, pageSize: 20, total: list.data?.total, onChange: setPage, showSizeChanger: false }}
         onRow={(r) => ({ onDoubleClick: () => open(r.id) })}

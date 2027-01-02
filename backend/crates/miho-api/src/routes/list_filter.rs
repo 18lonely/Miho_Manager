@@ -424,6 +424,119 @@ fn module(key: &str) -> Option<(&'static str, &'static [Field])> {
     })
 }
 
+// Cột chỉ để sắp xếp (khoá = mã cột trên bảng): tên lấy từ bảng khác, hoặc cột không có trong bộ lọc.
+const SALES_ORDERS_SORTS: &[Field] = &[
+    f("customer_name", "Khách hàng", "(SELECT sn.name FROM partners sn WHERE sn.id = so.customer_id)", Text),
+    f("channel_name", "Kênh", "(SELECT sn.name FROM sales_channels sn WHERE sn.id = so.channel_id)", Text),
+    f("warehouse_name", "Kho", "(SELECT sn.name FROM warehouses sn WHERE sn.id = so.warehouse_id)", Text),
+    f("salesperson_name", "NV phụ trách", "(SELECT sn.full_name FROM users sn WHERE sn.id = so.salesperson_id)", Text)
+        .null(),
+];
+const PURCHASE_ORDERS_SORTS: &[Field] = &[
+    f("supplier_name", "Nhà cung cấp", "s.name", Text),
+    f("warehouse_name", "Kho nhận", "w.name", Text),
+    f("buyer_name", "NV mua hàng", "u.full_name", Text).null(),
+];
+const RETURNS_CUSTOMER_SORTS: &[Field] = &[
+    f("partner_name", "Đối tác", "p.name", Text),
+    f("warehouse_name", "Kho", "w.name", Text),
+    f("return_date", "Ngày", "r.return_date", Date),
+    f("new_goods_amount", "Hàng mới", "r.new_goods_amount", Number),
+    f("difference_amount", "Chênh lệch", "r.difference_amount", Number),
+    f("created_by_name", "Người lập", "u.full_name", Text).null(),
+];
+const PARTNERS_CUSTOMER_SORTS: &[Field] =
+    &[f("owner_name", "NV phụ trách", "(SELECT sn.full_name FROM users sn WHERE sn.id = p.owner_user_id)", Text)
+        .null()];
+const PRODUCTS_SORTS: &[Field] = &[
+    f("category_name", "Danh mục", "pc.name", Text).null(),
+    f(
+        "price",
+        "Giá niêm yết",
+        "(SELECT MIN(sv.list_price) FROM product_variants sv WHERE sv.product_id = p.id)",
+        Number,
+    )
+    .null(),
+];
+const STOCK_DOCUMENTS_RECEIPT_SORTS: &[Field] = &[
+    f("warehouse_name", "Kho", "(SELECT sn.name FROM warehouses sn WHERE sn.id = d.warehouse_id)", Text),
+    f("partner_name", "Đối tác", "(SELECT sn.name FROM partners sn WHERE sn.id = d.partner_id)", Text).null(),
+    f("created_by_name", "Người lập", "(SELECT sn.full_name FROM users sn WHERE sn.id = d.created_by)", Text).null(),
+];
+const STOCK_BALANCES_SORTS: &[Field] =
+    &[f("product", "Sản phẩm / SKU", "v.sku", Text), f("warehouse_name", "Kho", "w.name", Text)];
+const STOCK_TRANSFERS_SORTS: &[Field] = &[
+    f("from_warehouse_name", "Kho nguồn", "fw.name", Text),
+    f("to_warehouse_name", "Kho đích", "tw.name", Text),
+    f("created_by_name", "Người lập", "u.full_name", Text).null(),
+];
+const STOCK_COUNTS_SORTS: &[Field] = &[
+    f("warehouse_name", "Kho", "w.name", Text),
+    f("snapshot_at", "Chụp sổ", "c.snapshot_at", DateTime).null(),
+    f("created_by_name", "Người lập", "u.full_name", Text).null(),
+];
+const DAMAGE_REPORTS_SORTS: &[Field] = &[
+    f("warehouse_name", "Kho", "w.name", Text),
+    f("approved_by_name", "Người duyệt", "a.full_name", Text).null(),
+    f("created_by_name", "Người lập", "u.full_name", Text).null(),
+];
+const CASH_VOUCHERS_SORTS: &[Field] =
+    &[f("created_by_name", "Người lập", "(SELECT sn.full_name FROM users sn WHERE sn.id = v.created_by)", Text).null()];
+const EXPENSES_SORTS: &[Field] = &[
+    f("category_name", "Danh mục", "c.name", Text),
+    f("department_name", "Bộ phận", "d.name", Text).null(),
+    f("amount", "Chưa VAT", "x.amount", Number),
+];
+const COD_SETTLEMENTS_SORTS: &[Field] = &[f("partner_name", "Đối tác", "pt.name", Text)];
+
+fn extra_sorts(key: &str) -> &'static [Field] {
+    match key {
+        "sales-orders" => SALES_ORDERS_SORTS,
+        "purchase-orders" => PURCHASE_ORDERS_SORTS,
+        "returns-customer" | "returns-exchange" | "returns-supplier" => RETURNS_CUSTOMER_SORTS,
+        "partners-customer" => PARTNERS_CUSTOMER_SORTS,
+        "products" => PRODUCTS_SORTS,
+        "stock-documents-receipt" | "stock-documents-issue" => STOCK_DOCUMENTS_RECEIPT_SORTS,
+        "stock-balances" => STOCK_BALANCES_SORTS,
+        "stock-transfers" => STOCK_TRANSFERS_SORTS,
+        "stock-counts" => STOCK_COUNTS_SORTS,
+        "damage-reports" => DAMAGE_REPORTS_SORTS,
+        "cash-vouchers" => CASH_VOUCHERS_SORTS,
+        "expenses" => EXPENSES_SORTS,
+        "cod-settlements" => COD_SETTLEMENTS_SORTS,
+        _ => &[],
+    }
+}
+
+/// Các cột sắp xếp được của màn: trường chữ, số, ngày của bộ lọc và `extra_sorts`.
+fn sort_fields(key: &str) -> impl Iterator<Item = &'static Field> {
+    let fields = module(key).map_or(&[][..], |m| m.1);
+    fields.iter().chain(extra_sorts(key)).filter(|f| matches!(f.kind, Text | Number | Date | DateTime))
+}
+
+/// ` ORDER BY ...` của danh sách. `sort`: `cột` tăng dần, `-cột` giảm dần, trống thì theo `default`. Ô trống luôn nằm cuối;
+/// `id` (cột khoá của bảng chính) giữ thứ tự cố định giữa các trang khi giá trị bằng nhau.
+pub fn order_by(key: &str, sort: Option<&str>, user: &AuthUser, id: &str, default: &str) -> Result<String, AppError> {
+    build_order(key, sort, id, default, |f| f.allowed(user))
+}
+
+fn build_order(
+    key: &str,
+    sort: Option<&str>,
+    id: &str,
+    default: &str,
+    allowed: impl Fn(&Field) -> bool,
+) -> Result<String, AppError> {
+    let Some(sort) = sort.filter(|s| !s.is_empty()) else { return Ok(format!(" ORDER BY {default}")) };
+    let (name, dir) = sort.strip_prefix('-').map_or((sort, "ASC"), |n| (n, "DESC"));
+    let field = sort_fields(key)
+        .find(|f| f.key == name && allowed(f))
+        .ok_or_else(|| AppError::field("sort", "Không sắp xếp được theo cột này"))?;
+    let col = field.col;
+    let blank = if field.nullable { format!("{col} IS NULL, ") } else { String::new() };
+    Ok(format!(" ORDER BY {blank}{col} {dir}, {id} {dir}"))
+}
+
 /// Kiểm màn có bộ lọc và người dùng xem được màn đó.
 pub fn require_module(user: &AuthUser, key: &str) -> ApiResult<()> {
     let (perm, _) = module(key).ok_or_else(|| AppError::NotFound("Không có bộ lọc cho màn hình này".into()))?;
@@ -463,7 +576,8 @@ async fn fields(State(state): State<AppState>, user: AuthUser, Path(key): Path<S
             merge(base, extra)
         })
         .collect();
-    Ok(Json(json!({ "fields": items })))
+    let sorts: Vec<&str> = sort_fields(&key).filter(|f| f.allowed(&user)).map(|f| f.key).collect();
+    Ok(Json(json!({ "fields": items, "sorts": sorts })))
 }
 
 fn merge(mut a: Value, b: Value) -> Value {
@@ -701,6 +815,24 @@ mod tests {
             " AND so.order_date >= ? AND so.order_date < ?"
         );
         assert_eq!(one("due_date", "preset", json!("before_today")).unwrap(), " AND so.due_date <= ?");
+    }
+
+    #[test]
+    fn order_by_known_columns_only() {
+        let order = |key, sort| build_order(key, sort, "so.id", "so.id DESC", |f| f.perm.is_none());
+        assert_eq!(order("sales-orders", None).unwrap(), " ORDER BY so.id DESC");
+        assert_eq!(order("sales-orders", Some("")).unwrap(), " ORDER BY so.id DESC");
+        assert_eq!(order("sales-orders", Some("-total_amount")).unwrap(), " ORDER BY so.total_amount DESC, so.id DESC");
+        assert_eq!(
+            order("sales-orders", Some("tracking_no")).unwrap(),
+            " ORDER BY so.tracking_no IS NULL, so.tracking_no ASC, so.id ASC"
+        );
+        for bad in ["khong_co", "status", "--code", "code DESC", "code; DROP TABLE x", "-"] {
+            assert!(order("sales-orders", Some(bad)).is_err(), "{bad}");
+        }
+        // Cột cần quyền riêng thì không sắp xếp được khi thiếu quyền (thứ tự làm lộ giá trị).
+        assert!(order("stock-documents-issue", Some("total_value")).is_err());
+        assert!(order("khong-co-man", Some("code")).is_err());
     }
 
     #[test]

@@ -733,6 +733,7 @@ npm run e2e:report                  # mở báo cáo HTML (ảnh, trace của te
 | `25-operations` | Xử lý đơn & giao hàng, hiệu suất nhân viên / bộ phận: tự tính lại từ lịch sử từng đơn rồi đối chiếu, khớp báo cáo Bán hàng, Chi phí, Tổng quan; quyền, Excel, giao diện |
 | `27-print` | Mẫu in xếp theo khối: mẫu gốc mọi loại phiếu, dựng trang (thoát HTML, ẩn hiện, sang trang, K80), API và quyền, nút In dùng mẫu mặc định / mẫu gốc, màn thiết kế |
 | `26-list-filter` | Bộ lọc nâng cao: mọi trường của 19 danh sách (phép lọc bù nhau cộng lại bằng tổng), đối chiếu tự lọc, Excel, quyền và phạm vi kho; bộ lọc đã lưu: mặc định, chia sẻ theo vai trò; giao diện 18 màn |
+| `28-list-sort` | Sắp xếp theo cột: mọi cột của 19 danh sách đủ dòng, đúng thứ tự hai chiều, ô trống cuối; phân trang khi giá trị bằng nhau, Excel cùng thứ tự, quyền; giao diện 18 màn, lưu cùng bộ lọc, 390px |
 | `17-defective-sale` | Bán thanh lý hàng lỗi: luôn duyệt, giữ / xuất / hoàn đúng tình trạng, khách trả về Lỗi; thao tác trên màn đơn bán |
 | `15-payroll-reports` | 5 màn báo cáo dạng bảng (dòng tổng khớp API, xuất Excel, dự kiến thu chi), Bảng lương trọn luồng, 6 màn ở 390px |
 

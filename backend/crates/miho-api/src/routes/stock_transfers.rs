@@ -61,6 +61,8 @@ struct ListQuery {
     to: Option<NaiveDate>,
     /// Bộ lọc nâng cao (JSON), xem `list_filter`.
     conditions: Option<String>,
+    /// Cột sắp xếp: `cột` tăng dần, `-cột` giảm dần, xem `list_filter::order_by`.
+    sort: Option<String>,
     page: Option<u32>,
     page_size: Option<u32>,
 }
@@ -146,7 +148,8 @@ async fn list_rows(
            LEFT JOIN users u ON u.id = t.created_by",
     );
     push_filters(&mut qb, q, user)?;
-    qb.push(" ORDER BY t.id DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    qb.push(list_filter::order_by("stock-transfers", q.sort.as_deref(), user, "t.id", "t.id DESC")?);
+    qb.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     Ok(qb.build_query_as::<ListRow>().fetch_all(&state.db).await?)
 }
 
